@@ -1,0 +1,92 @@
+{
+  "_说明": "御三家协商通用默认配置。本机路径与个性设置请写入同目录 config.local.json（已在 .gitignore 中忽略，不入库）或 ~/.gosanke/config.local.json。议题目录里的 config.json 会按键深度覆盖这里的值。路径里的 ~ 和 %VAR% 会展开。model/effort/timeout_sec/sandbox 可写单值，也可按 deliberate（协商）/execute（执行）/review（审查与收尾）分别写。",
+  "record_root": "~/.gosanke/topics",
+  "index_file": "",
+  "mode": "work",
+  "policy": "plan",
+  "chair": "antigravity",
+  "chair_fallback": ["claude", "codex"],
+  "finalizer": "",
+  "critique": true,
+  "parallel": true,
+  "max_revisions": 3,
+  "max_rework": 2,
+  "max_calls": 40,
+  "call_retries": 1,
+  "invalid_json_retries": 1,
+  "executor_order": ["antigravity", "codex", "claude"],
+  "reviewer_of": {"antigravity": "codex", "codex": "antigravity", "claude": "codex"},
+  "members": {
+    "claude": {
+      "enabled": true,
+      "display": "Claude",
+      "exe": "",
+      "model": "",
+      "_model说明": "留空使用 Claude Code 默认模型；推荐使用 Opus（复杂协商与审查的质量及 token 效率通常优于小模型），由使用者自行选择。",
+      "effort": {"deliberate": "high", "execute": "high", "review": "high"},
+      "max_calls": 14,
+      "timeout_sec": {"deliberate": 1500, "execute": 3600, "review": 1800},
+      "oauth_token_dpapi": ""
+    },
+    "codex": {
+      "enabled": true,
+      "display": "Codex",
+      "adapter": "exec",
+      "exe": "",
+      "model": "",
+      "effort": {"deliberate": "high", "execute": "high", "review": "high"},
+      "sandbox": {"deliberate": "workspace-write", "execute": "workspace-write", "review": "workspace-write"},
+      "disable_fast_mode": true,
+      "max_calls": 30,
+      "timeout_sec": {"deliberate": 1800, "execute": 3600, "review": 2400}
+    },
+    "antigravity": {
+      "enabled": true,
+      "display": "反重力",
+      "exe": "%LOCALAPPDATA%\\agy\\bin\\agy.exe",
+      "model": "",
+      "_安全": "只调用 Google 签名的官方 agy.exe，不碰其登录凭据、不走任何代理；同一时间只跑一个 agy（跨议题），两次调用至少隔 min_interval_sec 秒。",
+      "verify_signature": true,
+      "serial": true,
+      "min_interval_sec": 10,
+      "queue_timeout_sec": 14400,
+      "max_calls": 40,
+      "timeout_sec": {"deliberate": 1800, "execute": 3600, "review": 2400}
+    }
+  },
+  "labor": {
+    "enabled": false,
+    "max_per_phase": 3,
+    "max_total": 10,
+    "timeout_sec": 900,
+    "_exclude说明": "安全排除（正则，不分大小写）：避免经第三方代理误触 Gemini/Google 系、来源不明的 auto/ 渠道或挤占 openai/ 订阅额度。命中的模型不当力工，成员点名也不放行。",
+    "exclude": ["gemini", "google", "antigravity", "vertex", "^auto/", "^openai/"],
+    "workers": [
+      {
+        "id": "magpie",
+        "kind": "magpie",
+        "enabled": false,
+        "display": "本地代理示例（可选）",
+        "base_url": "http://127.0.0.1:3425",
+        "model": "pick:deepseek",
+        "task_script": "",
+        "note": "可选组件。启用后每次现查可用模型，pick:关键字1,关键字2 按先后挑选；未配置 task_script 时仅支持 text 模式。"
+      },
+      {
+        "id": "api-example",
+        "kind": "openai",
+        "enabled": false,
+        "display": "OpenAI 兼容接口示例（可选）",
+        "base_url": "https://example.com/v1",
+        "model": "model-id",
+        "api_key_env": "",
+        "api_key_dpapi": "~/.gosanke/keys/api-example.xml",
+        "note": "密钥二选一：环境变量名（api_key_env），或用 tools\\save-key.ps1 存的 Windows DPAPI 文件。"
+      }
+    ]
+  },
+  "notify": {
+    "email": false,
+    "mail_script": ""
+  }
+}

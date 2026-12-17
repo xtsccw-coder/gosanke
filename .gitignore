@@ -1,0 +1,12 @@
+# 运行时文件（反重力调用间隔等），不入库
+.runtime/
+# Python 缓存与构建产物
+__pycache__/
+*.py[co]
+build/
+dist/
+*.egg-info/
+# 本机专属配置（路径、密钥文件位置等），不入库
+config.local.json
+# 本机开关：关掉 Codex 自动复审
+.codex-review-off

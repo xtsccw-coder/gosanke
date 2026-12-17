@@ -1,0 +1,73 @@
+# 路线图：修复与发布
+
+每修一项均配套可复现原问题的离线单元测试，并经独立交叉审查后落库。
+
+## 第一批：严重问题（v0.2 必修，已完成）
+
+| # | 问题 | 改法要点 |
+|---|---|---|
+| 1 | 人工回复被宽松放行：`reject` 误开工/记完成、空回复算同意、`approve` 附言丢失、`A.` 不算选 A | 每种待办建立允许操作白名单；不认识的回复报错且状态不变；附言一律记下 ✅ 已修（`test_reply_whitelist`） |
+| 2 | 追加预算：拒绝反而加次数，负数照减 | 只接受正整数，其他报错 ✅ 已修（`test_budget_positive_only`） |
+| 3 | 只剩一家时自己批准自己；执行前不查有没有审查者 | 综合、表决、执行前检查人数和独立审查者，不够就暂停 ✅ 已修（`test_quorum_before_work`） |
+| 4 | 无效票直接消失，仍记“全票同意” | 记应投、实投、无效、缺席；账本写清楚 ✅ 已修（`test_invalid_vote_not_unanimous`、`test_absent_vote_is_disclosed`、`test_resume_counts_saved_dissent`） |
+| 5 | 审查判通过却列了阻塞级问题也算完成 | 校验矛盾并要求补交；修正模板示例 ✅ 已修（`test_review_conflict_needs_fix`） |
+| 6 | 运行锁竞态；取锁前读状态；`revive` 不加锁 | 按议题路径哈希的命名互斥量；拿锁后重读状态；所有写状态命令共用锁 ✅ 已修（`test_mutex_and_reload`、`test_cli_writers_share_lock`、`test_topic_lock_across_processes`、`test_same_thread_cannot_reenter_topic`） |
+| 7 | 并发读 `state.json` 时 `os.replace` 报拒绝访问 | 替换失败退避重试；临时文件名带 PID/TID ✅ 已修（`test_state_io_retry`、`test_state_replace_while_reading`） |
+| 8 | 执行后、拍快照前中断导致续跑丢改动清单 | 执行前把快照存盘，续跑沿用 ✅ 已修（`test_resume_keeps_before_snapshot`、`test_legacy_state_defaults`） |
+| 9 | 可写阶段超时重试或补交遇预算暂停导致重复执行 | 可写阶段失败先核对现场不盲目重派；补交状态持久化 ✅ 已修（`test_no_write_retry_after_timeout`、`test_budget_resumes_fix_only`、`test_interrupted_writer_never_relaunched`） |
+| 10 | 失败调用留下的旧文件被复用，作者记错 | 每次尝试独立输出文件，带调用者和尝试号 ✅ 已修（`test_attempt_files_are_isolated`、`test_failed_chair_output_not_reused`） |
+| 11 | 换主席后原主席恢复导致计划作者给自己投票 | 记录每版计划的实际作者 ✅ 已修（`test_plan_author_cannot_vote`） |
+| 12 | Codex 收尾时派活记录写到上层目录 | `CallSpec` 显式带议题目录 ✅ 已修（`test_finalize_log_in_topic`） |
+| 13 | `revision` 混作版本号和表决修订次数 | 拆成版本号与 `vote_revisions` ✅ 已修（`test_human_revision_not_vote_revision`） |
+| 14 | 收尾 JSON 不合格时兜底覆盖原 `结论.md` | 保留原稿，兜底追加 ✅ 已修（`test_finalize_keeps_draft`） |
+| 15 | `.runtime\` 放在代码目录里触发自身越界告警 | 默认移到 `~/.gosanke`；快照排除 ✅ 已修（`test_runtime_outside_project`） |
+
+### 第一批审查后小修（全部完成）
+
+1. ✅ 重做和成员重试时释放该任务的审查者（`test_redo_resets_review_skip`、`test_retry_clears_only_blocked_reviewers`）
+2. ✅ 个人额度用尽后，历史无效票不再卡住表决（`test_retry_exhausted_invalid_voter`）
+3. ✅ 首次回复不能抹掉否决，补交可用合法回复纠正结果并写回（`test_initial_reply_cannot_hide_review`、`test_review_fix_accepts_reply_only`、`test_review_fix_can_correct_severity`）
+4. ✅ 统一中英文阻塞级严重度（`test_blocking_severity_aliases`）
+5. ✅ 时间记录默认放在用户主目录，支持顶层 `runtime_dir` 覆盖（`test_runtime_home_and_override`）
+6. ✅ 执行记录错位时暂停，核实后可重做或跳过（`test_execution_mismatch_answer_or_skip`、`test_mismatch_does_not_reopen_completed_task`）
+7. ✅ 分歧裁决支持整句明确同意（`test_escalation_exact_agreement`）
+8. ✅ 补交错误详情随预算暂停保存（`test_fix_error_survives_budget_pause`）
+9. ✅ 通过预算检查后才保存执行现场（`test_budget_before_dispatch_has_no_active`）
+10. ✅ 保留只在补交文件中出现的收尾草稿（`test_finalize_preserves_fix_only_draft`）
+11. ✅ 提案前先核对可用人数和个人额度（`test_propose_checks_limits_first`）
+12. ✅ 成员配置缺项时使用默认值（`test_quorum_missing_member_settings`）
+13. ✅ 力工开工前补建执行目录（`test_labor_recreates_execution_dir`）
+14. ✅ 跳过任务不接受附言，帮助与参数一致（`test_skip_help_rejects_note`）
+
+## 第二批：一般问题与观察台（已完成）
+
+- ✅ **越界检测与 diff**：Git 根目录与子目录换算、暂存改动、点文件/Windows 大小写/通配符、非 Git 超上限补扫（`test_git_subdir_watch_diff`、`test_scope_segments`、`test_watch_beyond_limit`、`test_git_index_prefix_case_rename`、`test_walk_watch_case_dedup`、`test_walk_case_across_cutoffs`、`test_wildcard_directory_descendants`）
+- ✅ **JSON 协议**：围栏宽度与倒序解析、禁止从截断对象提取局部结果、尾逗号与字段类型校验、提案/评审/投票最低内容与任务 ID 限制（`test_json_priority_and_truncation`、`test_json_reverse_complete_blocks`、`test_unfinished_file_needs_fix`、`test_json_strings_and_types`、`test_json_invalid_fields_are_errors`、`test_minimum_content`、`test_critique_must_review_real_peer`、`test_task_ids_and_reviewer`、`test_fence_width_and_bare_objects`、`test_agree_empty_dissent_list`）
+- ✅ **状态机细节**：跳过前置暂停与恢复、审查卡住仅重审、自动返工清空 `review_skip`、严格策略人工任务仅确认一次（`test_skipped_dependency_pauses`、`test_restore_skipped_prerequisite`、`test_retry_review_only`、`test_auto_rework_resets_reviewers`、`test_strict_human_once`、`test_empty_index_no_io`、`test_skip_review_then_redo_execution`、`test_skip_dependency_branch_preserves_done`、`test_pending_action_beats_stale_flags`）
+- ✅ **失败处理**：只读失败快照、补交额度即停、续接失败清会话免费重试一次、词边界防误判、混合编码逐行解码（`test_readonly_failures_snapshot`、`test_fix_quota_stops`、`test_resume_free_retry_and_sessions`、`test_resume_write_and_fix`、`test_resume_error_after_writing_stops`、`test_resume_budget_rechecks_project`、`test_adapter_empty_and_limits`、`test_decode_mixed_lines`、`test_resume_word_boundaries`）
+- ✅ **力工与 CLI**：统一计费与持久限额、现查模型不静默改派、支持阶段白名单、`doctor`/`revive`/`--set` 校验、后台启动 3 秒取锁确认（`test_labor_budget_resume_and_status`、`test_labor_limits_persist`、`test_labor_lookup_and_bad_payload`、`test_labor_request_phases`、`test_doctor_worker_verdict`、`test_revive_only_releases_members`、`test_set_conflict`、`test_start_checks_child`、`test_fast_child_exit_codes`）
+- ✅ **反重力安全**：精确核对 `O=Google LLC` 签名、排队 0.5s 分片与中断取消、时间记录异常保守等待（`test_agy_exact_signer_before_version`、`test_agy_queue_and_cancellation`、`test_parallel_interrupt_cancels_queue`、`test_agy_interval_io_failure`）
+- ✅ **只读本地观察台（`gosanke web`）**：`127.0.0.1` 绑定、Host 防重绑定、只读文件沙盒、Edge/Chrome 独立窗口与自动退出（`tests/test_webui.py` 全量测试）
+
+## 第三批：设计改进（已完成）
+
+1. **按阶段切分会话**：协商共用会话；每项任务执行独立会话；每次审查与收尾开新会话。 ✅ 已完成（`test_sessions_split_by_phase_and_task`、`test_legacy_flat_session_migrates_only_for_deliberate`、`test_read_fix_after_budget_uses_new_session`）
+2. **盲写真隔离**：`propose` 隐藏账本与议题目录；缺席与告警等整轮结束后统一写账本。 ✅ 已完成（`test_propose_blind_prompt_hides_ledger_and_topic_dir`、`test_propose_defers_absent_ledger_until_round_end`）
+3. **立项固定配置快照**：续跑展示配置变化；安全限制始终以最新全局为准。 ✅ 已完成（`test_config_snapshot_freezes_defaults_and_applies_latest_security`）
+4. **提示模板清洗**：示例自洽、`agree` 写核实项与残留风险、表决带修订轮次/上限、交叉评审按成员列待评名单与缺席名单、补交替换原块、理清继续/停下边界、Windows/PowerShell 与 `python -B` 提醒、力工边界说明。 ✅ 已完成（`test_prompt_templates_batch3_cleaning`、`test_vote_agree_checked_and_residual_risk`）
+5. **快速模式预设**：`--fast` / `--preset fast` 两家参与、跳过交叉评审、保留表决和执行后交叉审查，拒绝单家模式。 ✅ 已完成（`test_fast_preset_picks_two_members_skips_critique_keeps_review`、`test_fast_preset_with_chair_and_custom_members`、`test_single_member_rejected`、`test_strict_preset_and_conflict`）
+6. **越界分级熔断与 Git 安全点**：`auto` 下只读越界或执行清单外改动暂停（先完成只读审查再暂停），开工前留 `git stash create` 安全点，绝不自动回滚。 ✅ 已完成（`test_git_safe_point_clean_dirty_and_non_git`、`test_auto_readonly_violation_pauses_without_rollback`、`test_auto_execute_outside_scope_reviews_then_pauses`、`test_readonly_labor_and_budget_pause`）
+7. **独立收尾核验人**：`--finalizer` 可指定另一家做最终核验，缺席回退主席。 ✅ 已完成（`test_custom_finalizer_runs_independent_finalize`、`test_custom_finalizer_absent_falls_back_to_chair`、`test_cli_finalizer_option_and_disabled_error`）
+8. **主席留痕**：计划与结论固定记录已定事项、关键异议、待验证项及真实参与/缺席成员（含执行/审查阶段缺席跟踪）。 ✅ 已完成（`test_chair_audit_trail_injected_and_normalized`、`test_batch3_review_polish_fixes`）
+9. 暂不做：`git worktree` 并行执行；强制唱反调（魔鬼代言人）。
+
+## 开源发布前清单
+
+1. ✅ **去掉本机专属内容**：`config.json` 仅保留通用默认值并同步包内 `gosanke/config.default.json`；本机路径与模型分层到 gitignored `config.local.json`（及 `~/.gosanke/config.local.json`）；默认推荐 Claude 用 Opus、模型由使用者自选（`test_config_local_layering_and_sync`）。
+2. ✅ **不依赖私人脚本**：`CodexMember` 默认直连官方 `codex exec --json`（支持 `PATH` 与 Microsoft Store `OpenAI.Codex` 自动定位），保留可选 `script` 适配器与可选网关；`labor` 默认关闭，本地代理与 OpenAI 兼容接口均改为可选（`test_codex_exec_adapter_new_resume_and_errors`、`test_optional_labor_without_script`）。
+3. ✅ **只用官方命令行声明**：中英文 README 明确仅调用官方 CLI、不抽取不转发凭据、ToS 与账号风险由使用者自担。
+4. ✅ **说明平台限制**：文档、`pyproject.toml` 与 CLI 入口明示当前仅支持 Windows（命名互斥量、作业对象、Authenticode、PowerShell），非 Windows 平台给出清晰提示（`test_non_windows_friendly_exit`）。
+5. ✅ **文档与内部材料整理**：新增英文 `README_EN.md` 并保留更新后的中文 `README.md`；泛化 `docs/design.md` 冒烟记录、`docs/review-brief.md` 与 `claude-skill/SKILL.md`；新增静态隐私门禁 `tools/check_release_hygiene.py`。
+6. ✅ **工程化**：新增 `pyproject.toml`（`gosanke` / `gosanke-observer` 入口、包内 `prompts/`/`static/`/`config.default.json`）、`-m gosanke` 后台启动，以及 `.github/workflows/ci.yml`（`windows-latest` Python 3.12 离线单测 + 静态门禁 + wheel 脱离源码目录安装冒烟）。
+7. ⬜ **许可证**：待维护者选定 `MIT` 或 `Apache-2.0` 后添加 `LICENSE` 文件并更新 `pyproject.toml`。
+8. ⬜ **发布历史**：正式公开前经维护者确认，用干净的新历史（orphan 单提交分支）推送，不公开早期含本机路径的本地提交历史。

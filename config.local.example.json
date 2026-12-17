@@ -1,0 +1,32 @@
+{
+  "_说明": "复制本文件为 config.local.json（放在仓库根目录或 ~/.gosanke/config.local.json）并按需填写本机路径与模型；config.local.json 已加入 .gitignore，不会入库。",
+  "record_root": "~/.gosanke/topics",
+  "index_file": "",
+  "members": {
+    "claude": {
+      "model": "opus"
+    },
+    "codex": {
+      "adapter": "exec",
+      "model": "",
+      "sandbox": "workspace-write"
+    },
+    "antigravity": {
+      "model": ""
+    }
+  },
+  "labor": {
+    "enabled": false,
+    "workers": [
+      {
+        "id": "my-api",
+        "kind": "openai",
+        "enabled": false,
+        "display": "OpenAI 兼容接口",
+        "base_url": "https://api.example.com/v1",
+        "model": "deepseek-chat",
+        "api_key_env": "MY_LABOR_API_KEY"
+      }
+    ]
+  }
+}

@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gosanke"
+version = "0.3.0"
+description = "Multi-model CLI orchestrator for Claude, Codex, and Antigravity: blind proposals, cross-critique, voting, scoped execution, cross-review, and a read-only local web observer."
+readme = "README_EN.md"
+requires-python = ">=3.12"
+dependencies = []
+# license = ...  # 待项目维护者选定 MIT 或 Apache-2.0 后与 LICENSE 文件一并补充
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+]
+
+[project.scripts]
+gosanke = "gosanke.cli:main"
+
+[project.gui-scripts]
+gosanke-observer = "gosanke.cli:main_web"
+
+[tool.setuptools.packages.find]
+include = ["gosanke*"]
+
+[tool.setuptools.package-data]
+gosanke = [
+    "config.default.json",
+    "prompts/*.md",
+    "static/*",
+]

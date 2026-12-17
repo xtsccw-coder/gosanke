@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  offline-tests:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run offline unit tests
+        shell: pwsh
+        run: python -B -X utf8 -m unittest discover -s tests -v
+
+      - name: Run release hygiene static check
+        shell: pwsh
+        run: python -B -X utf8 tools/check_release_hygiene.py
+
+      - name: Validate PowerShell 5.1 syntax and encoding of tools/save-key.ps1
+        shell: powershell
+        run: |
+          $path = (Resolve-Path 'tools\save-key.ps1').Path
+          $bytes = [System.IO.File]::ReadAllBytes($path)
+          if ($bytes.Length -lt 3 -or $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) {
+            throw "tools/save-key.ps1 must have UTF-8 BOM for Windows PowerShell 5.1"
+          }
+          $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+          if ($text.Replace("`r`n", "").Contains("`n")) {
+            throw "tools/save-key.ps1 must use CRLF line endings"
+          }
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Output "POWERSHELL51_PARSE_OK"
+
+      - name: Smoke test wheel installation outside source tree
+        shell: pwsh
+        run: |
+          $venv = Join-Path $env:RUNNER_TEMP "gosanke-wheel-smoke"
+          python -B -m venv $venv
+          if ($LASTEXITCODE -ne 0) { throw "venv creation failed" }
+          $py = Join-Path $venv "Scripts\python.exe"
+          $exe = Join-Path $venv "Scripts\gosanke.exe"
+          $obs = Join-Path $venv "Scripts\gosanke-observer.exe"
+          & $py -B -m pip install --no-deps --no-cache-dir .
+          if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
+          if (-not (Test-Path $exe)) { throw "gosanke.exe not installed" }
+          if (-not (Test-Path $obs)) { throw "gosanke-observer.exe not installed" }
+          Push-Location $env:RUNNER_TEMP
+          try {
+            $env:GOSANKE_NO_LOCAL_CONFIG = "1"
+            $null = & $exe --help
+            if ($LASTEXITCODE -ne 0) { throw "gosanke --help failed" }
+            $null = & $py -B -X utf8 -m gosanke --help
+            if ($LASTEXITCODE -ne 0) { throw "python -m gosanke --help failed" }
+            & $py -B -X utf8 -c @"
+          from importlib.metadata import entry_points
+          import gosanke.config as gcfg
+          from gosanke.cli import main_web
+          from gosanke.protocol import template
+          from gosanke.webui import STATIC
+          cs = {ep.name: ep.value for ep in entry_points(group="console_scripts")}
+          gs = {ep.name: ep.value for ep in entry_points(group="gui_scripts")}
+          assert cs.get("gosanke") == "gosanke.cli:main", cs
+          assert gs.get("gosanke-observer") == "gosanke.cli:main_web", gs
+          gui_ep = next(iter(entry_points(group="gui_scripts").select(name="gosanke-observer")))
+          assert gui_ep.load() is main_web and callable(main_web)
+          assert gcfg.DEFAULT_CONFIG.resolve() == (gcfg.PKG_DIR / "config.default.json").resolve()
+          cfg = gcfg.load_config(include_local=False)
+          assert cfg["members"]["codex"]["adapter"] == "exec"
+          assert cfg["labor"]["enabled"] is False
+          expected_prompts = {
+              "common.md", "critique.md", "deliver.md", "execute.md", "finalize_discuss.md",
+              "finalize_work.md", "fix_json.md", "header.md", "labor_agent_extra.md",
+              "labor_read.md", "labor_requests.md", "labor_text.md", "propose.md",
+              "review.md", "synthesize_discuss.md", "synthesize_work.md", "system.md", "vote.md",
+          }
+          actual_prompts = {p.name for p in gcfg.PROMPTS.glob("*.md")}
+          assert actual_prompts == expected_prompts, f"prompt mismatch: {actual_prompts ^ expected_prompts}"
+          for name in sorted(expected_prompts):
+              assert template(name[:-3]).strip(), f"empty prompt: {name}"
+          expected_static = {"index.html", "style.css", "app.js", "icon.svg", "icon.ico"}
+          actual_static = {p.name for p in STATIC.iterdir() if p.is_file()}
+          assert expected_static.issubset(actual_static), f"missing static: {expected_static - actual_static}"
+          print("WHEEL_SMOKE_OK", gcfg.DEFAULT_CONFIG, len(actual_prompts), sorted(actual_static))
+          "@
+            if ($LASTEXITCODE -ne 0) { throw "wheel import/resource smoke failed" }
+          } finally {
+            Pop-Location
+          }
