@@ -30,7 +30,8 @@ class Workbench(unittest.TestCase):
     def setUp(self):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
-        self.tmp = Path(td.name)
+        # resolve：GitHub 的 Windows 机器上 TEMP 是 8.3 短路径（RUNNER~1），服务端会展开成长路径
+        self.tmp = Path(td.name).resolve()
         self.local = self.tmp / "config.local.json"
         self.project = self.tmp / "project"
         self.project.mkdir()
