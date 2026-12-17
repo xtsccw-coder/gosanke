@@ -1,13 +1,18 @@
 ---
 name: gosanke
-description: 御三家协商：让 Claude、Codex、反重力（Antigravity / Gemini）三家作为平等主体协商、表决计划、分工执行、交叉审查，必要时调用可选力工模型。当用户说“御三家”“三家一起商量/协商/干活”“开个议题”时使用；也用于查看议题进度、转达批准或裁决、核实并汇报结论。
+description: 用 gosanke 组织多模型协商、表决、执行和交叉审查。当用户提到“御三家”“三家一起商量”“开个议题”或要求查看进度、转达决定与核验结论时使用。
 ---
 
-# 御三家协商（gosanke）
+# gosanke 协商
 
-命令行入口为 `gosanke <命令> ...`（未安装时可用 `python -B -X utf8 gosanke.py <命令> ...`），详细说明见 `README.md`，设计文档见 `docs/design.md`。
+使用 `gosanke <命令>`，未安装时可用 `python -B -X utf8 gosanke.py <命令>`。当前会话负责立项、启动、转达、核实和汇报。参与模型看不到当前对话，议题书要自包含。
 
-当前会话里的你不是协商成员，而是用户的经纪人：立项、启动、转达、核实、汇报。三家都以官方命令行子进程参与（Claude 为 `claude -p`、Codex 为 `codex exec`、反重力为 `agy -p`），它们没有当前交互会话的上下文。
+## 先确认角色和权限
+
+- 从 `gosanke doctor --offline` 和已授权的配置中核对名单。`models` 登记接口，`brains` 至少选两位大脑讨论、表决，`workers` 选力工帮忙或执行。默认是 Claude、Codex、Antigravity 三位大脑，型号随各自 CLI，力工为空。兼任共享个人调用额度。不要擅自增加模型或授权。
+- `claude-cli` 和 `agy` 用 `--effort`，agy 也可保留完整标签。`codex-cli` 默认直连 `exec`，用 `model_reasoning_effort`。`openai-api` 用 `reasoning_effort`。`anthropic-api` 官方 HTTP 默认用 `adaptive` 与 `output_config.effort`。`magpie` 文本模式不传强度，工具模式须支持 `claude -p --bare`。按 `deliberate / execute / review / assist` 分别设置协商、执行、审查与收尾、临时求助的强度。
+- 只有 API key 时参考 README 的双 HTTP 大脑和 magpie 文本力工示例。`config.local.example.json` 展示了可写力工，需要本地代理与支持 `--bare` 的 Claude Code。纯文本接口只接无需命令的 `text` 任务。不要把密钥写入议题、配置或回复。
+- 旧 `members`、`labor.workers` 按层兼容，不要在同一层混写 v2 角色。旧无脚本 magpie 仍为文本权限。无需手改历史状态。
 
 ## 1. 立项
 
@@ -15,14 +20,20 @@ description: 御三家协商：让 Claude、Codex、反重力（Antigravity / Ge
 2. 定模式、预设和策略（拿不准用默认）：
    - `--mode work`（默认，协商后执行）或 `--mode discuss`（只出结论，适合方案选型、评审、调研）。
    - `--policy plan`（默认，计划需人工批准）；用户明确说“全自动”“不用问我”才用 `auto`（遇越界仍会暂停）；要逐个任务把关用 `strict`。
-   - 小议题可用 `--fast`（两家参与、跳过交叉评审，保留表决和执行后交叉审查，不做单家模式）或 `--no-critique`；指定成员用 `--members claude,antigravity`；指定独立收尾核验人用 `--finalizer claude`。
-   - 用户点名的强度或模型用 `--set`，例如 `--set members.codex.effort=high`。
-3. 把议题写成自包含的 Markdown 文件（立项时会复制进议题目录），格式见 `README.md`“议题文件与目录结构”。
+   - 小议题可用 `--fast`（两家参与、跳过交叉评审，保留表决和执行后交叉审查，不做单家模式）或 `--no-critique`；指定成员用 `--brains claude,antigravity`（旧别名 `--members`），本次力工用 `--workers helper`，不用力工加 `--no-labor`；指定独立收尾核验人用 `--finalizer claude`。
+   - 用户点名的强度或模型用 `--set`，例如 `--set models.codex.effort.review=high`。
+3. 把议题写成自包含的 Markdown 文件（立项时会复制进议题目录），写清约束、允许改动的范围和验收命令。
 4. **在 Windows 上用 PowerShell 运行**（Bash 起的后台进程脱离不了宿主应用的作业对象，应用重启时会被清掉）：
    ```powershell
    gosanke new --title "标题" --dir "项目目录" --brief "议题文件" [选项] --start
    ```
    启动和回复后的自动续跑共用返回码：返回 `0` 且输出后台 PID 才挂等待，已完结时直接核实结论；返回 `3` 表示正常暂停，按提示转达待办；返回 `1` 表示启动失败或 3 秒内未确认；返回 `5` 表示锁忙，先看 `status` 和 `run.log`，不要重复启动。
+
+### 通过工作台操作
+
+`gosanke web` 打开本地工作台。设置页保存的是后续议题的本机默认，先预览差异。新建议题时在“本次覆盖”调整名单与预算，已有议题的冻结快照只读。选择近期项目或确认新目录，预览风险和启动选项。仅创建不发生成请求，启动和续跑会花费额度，有写权限时可能改动项目。
+
+工作台只监听 `127.0.0.1`，校验 Host、同源 Origin、随机令牌、动作与字段白名单。网页和 CLI 共用启动互斥，写请求去重并单独审计。用户可直接在网页批准、打回或回答。网页提交后先刷新状态，避免再用 CLI 重复回复。过期待办要重新核对，不能照搬先前的批准。
 
 ## 2. 等待
 
@@ -35,14 +46,16 @@ description: 御三家协商：让 Claude、Codex、反重力（Antigravity / Ge
 
 | 场景 | 命令 |
 |---|---|
-| 批准计划 / 任务开工 / 人工任务做完 / 确认越界改动 | `gosanke approve "<议题>" ["附言"]` |
+| 批准计划 / 任务开工 / 人工任务做完 / 确认越界改动 / 本地核验通过 | `gosanke approve "<议题>" ["附言"]` |
 | 回答主席的问题、裁决分歧（`A`/`A.`/`选A` 按主席计划，其余按选项字母或直接写裁决）、给卡住或越界重做任务指示 | `gosanke answer "<议题>" "内容"` |
 | 用户同意追加调用次数（只接受正整数） | `gosanke answer "<议题>" "20"` |
-| 打回待批准的计划 | `gosanke reject "<议题>" "意见"` |
+| 打回计划或本地核验中的任务 | `gosanke reject "<议题>" "意见"` |
 | 跳过卡住、待批准、越界待确认或人工任务，不带附言 | `gosanke skip "<议题>"` |
 | 成员不足或表决无效，确认清除缺席标记并重试 | `gosanke answer "<议题>" "重试"` |
 
 转达用户原话，批准时保留附言，用户没表态的批准一律不发。回答和打回意见不能为空，操作与待办不符会被拒绝。执行超时、越界暂停或回执不完整时，先核对改动清单与 Git 安全点，再请用户决定是否放行、重做或跳过。议题正在运行时不能回复、恢复成员或取消。
+
+遇到 `local_review`，先查差异、新文件和验收命令。HTTP 接收方的 `share_files` 默认空，不能自行扩大。没有授权或没有可靠的 Git 差异就跳过远程预审。即使已有预审意见，仍要等用户本地核验并批准才能继续，`auto` 也一样。
 
 仅审查卡住时，恢复审查者后回复指示只会重审。前置任务被跳过时，先说明恢复哪个前置任务、跳过会影响哪个依赖任务。`revive` 在人数足够时会解除成员等待，仍需 `start` 续跑。只在提案和交叉评审中请求力工，预算包含力工。
 
@@ -57,7 +70,6 @@ description: 御三家协商：让 Claude、Codex、反重力（Antigravity / Ge
 ## 注意事项
 
 - **主席与利益冲突回避**：默认主席看 `config.json` / `config.local.json` 的 `chair`（缺席顺延 `chair_fallback`）；讨论 `gosanke` 自身设计的议题，可在立项时用 `--chair` 或 `--set chair_fallback=...` 调整回避顺序。
-- **Claude 模型建议**：推荐选用 Opus（复杂协商与审查的质量及 token 效率通常优于小模型）；如需省额度，优先少开议题、使用 `--fast` / `--no-critique` 或 `--members` 选两家。
-- **安全边界**：三家均仅走各自官方 CLI，默认不抽取、不转发任何登录凭据（仅在用户主动配置 `oauth_token_dpapi` 或 Codex 失败只读末尾有界日志诊断时按明确边界访问）；反重力强制校验 Google 签名并跨进程串行调用；可选力工严禁使用命中 `labor.exclude`（Gemini/Google/`auto/`/`openai/`）的模型。
+- **⚠ 代理风险**。公开默认 `risk.block=[]`，`risk.warn` 只警告。向用户讲清 Google 系非官方代理可能违反条款并导致封号，`^auto/` 路由和费用不透明，`^openai/` 可能挤占订阅额度。官方 `agy` 和自有密钥直连 HTTPS `*.googleapis.com` 不触发这些代理规则。已有 `risk.block` 或旧 `labor.exclude` 硬阻断优先，不绕过。
 - **额度与状态保护**：某成员报额度用完时不要反复试探，等额度恢复后再 `gosanke revive`；不要手改 `state.json`；同一议题有运行锁不能并行跑两个进程；议题文件里不放密钥。
 - **排障**：出错时看账本末尾的“❌ 调度器出错”和 `run.log`，修好后 `gosanke start` 续跑，已完成的调用不会重做。

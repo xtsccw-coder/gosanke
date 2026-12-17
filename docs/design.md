@@ -1,43 +1,32 @@
-# 御三家协商（gosanke）设计文档
+# gosanke 设计文档
 
-版本：v0.3（纯 Python 3.12 标准库，面向 Windows 的多模型 CLI 协商与执行调度器）
+配置版本为 v2。运行环境为 Windows 和 Python 3.12+。安装、双语使用说明与可直接复制的示例见 [README](../README.md) 和 [English](../README_EN.md)。
 
-## 1. 要解决什么
+## 1. 一张清单，两份名单
 
-让 **Claude（Claude Code CLI）**、**Codex（OpenAI Codex CLI）**、**反重力（Google Antigravity 官方 CLI `agy`）** 三家作为平等主体协作处理同一个工程议题：
+`models` 按稳定 ID 登记接口、型号、分阶段参数、个人预算与权限。`registry.ModelRegistry` 构建只读名册，CLI、工作台、计划校验和调度器共用同一套判断。只在清单中登记不会触发调用。
 
-1. 对同一个议题各自独立盲写方案、互相挑错、由主席综合成计划并表决通过；
-2. 分歧收敛不了时交给人工裁决；
-3. 计划通过后分工执行，每个任务由另一家独立交叉审查，不通过则返工；
-4. 必要时可启用可选的“力工（labor）”后端（OpenAI 兼容 API 或可选本地代理）处理边界清楚的辅助工作；
-5. 全程以可读文件落盘留档（默认 `~/.gosanke/topics/`，可在 `config.local.json` 自定义），支持随时中断续跑、无人值守推进，并配有本机只读观察台（`gosanke web`）。
+- `brains` 有序选出大脑。至少两位可用大脑才能立项。大脑提案、互评、综合和表决，主席及收尾人也从中选择。公开版默认选 `claude`、`codex`、`antigravity`，均使用 CLI 的默认型号。
+- `workers` 有序选出力工，默认空。`labor.enabled` 默认关闭，控制提案和互评期间的临时求助。`max_per_phase` 与 `max_total` 限制求助次数。正式执行候选为两份名单按序去重，再加 `human`。兼任者按同一 ID 在锁内扣次。
+- `reviewers` 默认为 `"brains"`。显式数组可加入可写力工。`reviewer_of` 和 `executor_order` 只表示偏好，仍须核对当前权限、额度、缺席和任务历史。
 
-与现有工具的取舍：只管两方辩论不落地的工具（如 `agent-discussion`）缺少执行与审查闭环；只提供账本记录的框架（如 `Cahoots`）缺少中立的状态机调度与跨进程安全控制。因此设计了确定性的标准库状态机。
-
-## 2. 总体架构
+## 2. 从配置到一次调用
 
 ```text
-用户 / 交互式经纪会话（可选 claude-skill/SKILL.md）
-        │  gosanke new / start / approve / answer / web …
-        ▼
-┌───────────────────── 调度器（Python 3.12 标准库，零第三方依赖）────────────────────┐
-│ 状态机 orchestrator ── 议题目录（state.json + 账本.md + 各家发言/diff/快照）       │
-│   │                                                                              │
-│   ├─ ClaudeMember      → claude -p（清除继承变量，不带用户级 CLAUDE.md/全局钩子） │
-│   ├─ CodexMember       → codex exec --json（默认官方直连；可选 script 适配器）    │
-│   ├─ AntigravityMember → agy.exe -p（校验 Google LLC 签名，跨进程串行+冷却间隔） │
-│   ├─ LaborPool（可选）  → OpenAI 兼容 HTTP 接口 / 可选本地代理                     │
-│   └─ WebUI（只读）      → 127.0.0.1 本地观察台（Edge/Chrome 应用模式窗口）        │
-└──────────────────────────────────────────────────────────────────────────────────┘
+CLI / 本地工作台
+  → services（预览、立项、决策、启动互斥）
+  → Topic（状态、配置、运行锁）和 Orchestrator（阶段、预算、重试）
+  → ModelRegistry + protocol（身份、任务、能力和独立性）
+  → invoke（统一调度大脑与力工）
+  → agents / labor / magpie / transports（CLI、工具或 HTTP）
+  → 独立尝试文件、结构化结果、账本和状态
 ```
 
-关键取舍：
+**分层加载。** 源码读 `config.json`，wheel 读 `gosanke/config.default.json`。随后读用户目录设置，源码模式再读仓库本机设置。立项后用冻结快照加本议题覆盖。无快照的旧议题从当前全局配置开始。当前全局阻断和 agy 最小间隔仍可收紧已冻结配置。`GOSANKE_NO_LOCAL_CONFIG=1` 隔离本机层。
 
-- **调度器是中立确定性程序**：推进流程、计票、收敛判断、会话切分、越界检测与熔断都由 Python 代码完成，不消耗模型额度，也不存在主持人偏心。综合和收尾由可配置的主席（或独立 `finalizer`）承担，默认主席在 `config.json` 配置（默认 `antigravity`，按 `chair_fallback` 依次接任）。
-- **全部以官方命令行子进程参与**：各成员无交互会话上下文，因此议题文件必须自包含；优势是可后台运行、配额独立统计，且默认不抽取、不转发登录凭据（仅在用户主动配置 `oauth_token_dpapi` 或 Codex 失败只读末尾有界日志诊断时按明确边界访问）。
-- **文件交换 + 严格 JSON 协议**：每次调用要求把完整 Markdown 写入独立尝试文件，文末一个 `json` 块作为结构化契约。优先从后往前取带 `json`/`jsonc` 标签的完整块，再尝试无标签块与完整顶层对象；截断或坏块必须触发 `fix_json`（替换末尾原块而非追加）而不能回退采纳旧决定。
-- **按调用记录幂等续跑**：每步有唯一 key（如 `vote:r1:codex`），按调用者和尝试号隔离归档文件，校验通过才发布正式文件；收尾无法取得有效结果时保留原稿并追加调度器兜底汇总与参与留痕。
-- **四层配置隔离**：通用默认 `config.json`（非 editable wheel 安装固定读取包内 `gosanke/config.default.json`，不读 `site-packages` 外部文件）→ gitignored `~/.gosanke/config.local.json` 与源码目录 `config.local.json` → 议题立项快照 `config.snapshot.json` → 议题覆盖 `config.json`；安全限制（`labor.exclude`、`verify_signature`、`serial`、`min_interval_sec`）在每一层合并及无快照旧议题续跑中均强制收紧生效。
+**兼容 v1。** `config.py` 在合并前逐层识别版本。同一层不能混写 `members`、`labor.workers` 和 v2 角色字段。旧力工数组整批替换，空数组或禁用仍生效。同名旧力工用内部 `labor:` 前缀隔开。旧 `labor.exclude` 并入 `risk.block`。无脚本的旧 magpie 显式转为 `builtin/text`，脚本缺失只保留文本能力。相同 ID 更换接口时整条替换，避免继承旧地址和认证。加载后生成兼容视图，写新快照时去掉重复字段。查看历史议题不会迁写 `state.json`。
+
+**交付与恢复。** 每次调用有独立键和尝试号。可写驱动可交付文件，纯 HTTP 和受限只读代理用 `deliver_stdout.md` 与 `fix_json_stdout.md`，由调度器落盘。只读代理不附加议题目录写权限。取完整的末尾 JSON，截断或协议错误需补交。校验后才发布正式结果。收尾失败时保留原稿和兜底汇总。
 
 ## 3. 议题目录
 
@@ -71,9 +60,10 @@ propose（并行盲写）──► critique（并行，--fast/--no-critique 可�
                                  (work)    [人工批准] ──► execute ⇄ review ──► finalize ──► done
 ```
 
+- **并发与覆盖**：`max_parallel` 默认 4。`critique_peers=null` 时至多 4 份有效提案就全评，更多时每人按名单顺序评后两份。可设正整数或 `"all"`。分配随状态保存，缺席时补覆盖。
 - **盲写真隔离**：`propose` 阶段提示不给出 `账本.md` 与议题目录路径；并行期间的缺席与告警记入缓冲区，待整轮结束后统一落盘到 `账本.md`。
 - **按阶段切分会话**：
-  - 协商阶段（`propose` → `critique` → `synthesize` → `vote`）同一成员共享 `deliberate:<member>` 会话；
+  - 协商阶段（`propose` → `critique` → `synthesize` → `vote`）支持续接的同一成员共享 `deliberate:<member>` 会话；
   - 执行阶段每个任务独立使用 `execute:<task_id>:<member>` 会话（仅用于该任务自身的返工与 `fix_json`）；
   - 每次 `review` 与 `finalize` 均开全新会话（仅同次调用的 `fix_json` 可临时续接）。
 - **表决与收敛**：
@@ -86,6 +76,8 @@ propose（并行盲写）──► critique（并行，--fast/--no-critique 可�
 ## 5. 任务执行、快照与越界熔断
 
 - 每个任务声明 `id`（`[A-Za-z0-9_-]{1,32}`，忽略大小写唯一）、`owner`、`reviewer`（`!= owner`）、`files`（支持 `*`、`**`、目录 `/`）、`depends`（无环）、`instructions`、`acceptance`。
+- `kind` 为 `text`、`read` 或 `write`。旧任务缺省时有文件清单推断为写，否则为读。`requires_commands` 另查命令能力。拒绝绝对路径、`..` 和设备名。纯文本模型只能接无需命令的文本任务。
+- 审查排除当前执行者和 `history` 中的历史执行者。写任务、需命令的任务和清单外改动都需要能读项目并运行命令的独立审查者。缺人时进入 `local_review`，由用户核验并批准，或打回重做。
 - **开工前 Git 安全点**：Git 仓库执行前记录 `HEAD` 与 `git stash create` 悬空备份 SHA（绝不修改工作区、暂存区或 `git stash list`），供人工核查或恢复。
 - **前后快照与越界分级熔断（不自动回滚）**：
   - 调用前后对目标项目拍快照（Git 仓库基于 `git status --porcelain=v1 -z` 与 SHA-1 哈希；非 Git 基于文件遍历大小与 `mtime_ns`），排除噪音目录与 `.pyc`/`.runtime`。
@@ -93,12 +85,26 @@ propose（并行盲写）──► critique（并行，--fast/--no-critique 可�
   - `auto` 策略下：只读阶段修改项目立刻触发 `scope_violation` 暂停；执行阶段修改清单外文件先完成只读审查，随后在启动任何后续任务或自动返工前触发 `scope_violation` 暂停，由人工决定放行（`approve`）、重做（`answer`）或跳过（`skip`）。始终**不自动回滚**。
 - **中断与返工**：可写任务派发前将尝试信息与执行前快照写入 `active_execution`，异常中断后不盲目重派，先核对真实改动再暂停交人工处理；审查 `fail` 进入返工（上限 `max_rework`，默认 2）。
 
-## 6. 可选力工（LaborPool）
+## 6. 接口、授权与代理风险
 
-- 默认关闭（`labor.enabled: false`），不依赖任何外部代理。
-- 启用后支持两种类型：OpenAI 兼容 HTTP 接口（`text` 模式，密钥通过环境变量 `api_key_env` 或 Windows DPAPI 文件 `~/.gosanke/keys/<名称>.xml`）以及可选本地代理（`kind: "magpie"`，默认仅 `text`，显式配置 `task_script` 后支持 `read`/`agent`）。
-- 仅在 `propose` 和 `critique` 阶段受理 `labor_requests`；所有力工调用统一计入 `max_calls`、`labor.max_total` 与 `labor.max_per_phase`。
-- 安全规则 `labor.exclude` 默认拦截 `gemini|google|antigravity|vertex|^auto/|^openai/`，防止误用第三方反代或挤占订阅额度。
+`model`、`effort`、`timeout_sec` 和 `sandbox` 可写单值或阶段映射。`per_kind` 先查 `deliberate`（协商）、`execute`（执行）、`review`（审查与收尾）或 `assist`（临时求助），再取 `default`。求助缺省还可用 `deliberate`。例如 `{"effort":{"default":"medium","review":"high"}}`。
+
+| 接口 | 驱动和强度传递 |
+|---|---|
+| `claude-cli` | `claude -p` 传 `--effort`，空或 `none` 省略。清除继承的 Claude、Anthropic 变量。 |
+| `codex-cli` | 默认 `exec` 直连，新建和续接都传 `model_reasoning_effort`，固定 `service_tier="default"`。旧脚本使用 `-Effort`。 |
+| `agy` | 先查 `model_labels`，完整标签可直接传，基名可加 `--effort`。拒绝冲突档位。验签前后核对文件，要求 `O=Google LLC`，跨进程串行。 |
+| `magpie` | HTTP 文本使用 `/v1/messages`，不发强度。内置工具走精简环境的 `claude -p --bare` 和 `--effort`。无法确认 `--bare` 时拒绝启动。兼容脚本只接受支持的档位。 |
+| `openai-api` | `/chat/completions` 纯文本，使用 `reasoning_effort`，可用 `effort_map` 映射或 `effort_param="none"` 省略。 |
+| `anthropic-api` | `/v1/messages` 默认纯文本。指定强度时官方地址默认 `adaptive` 和 `output_config.effort`，兼容站默认 `none`。旧型号可设 `thinking_mode="budget"` 并指定小于 `max_tokens` 的各档预算。`driver="claude-code"` 显式切换到 `--bare` 工具驱动。 |
+
+[双 API 大脑示例](../config.local.example.json) 用环境变量名引用密钥，magpie 可写力工需要本地服务和支持 `--bare` 的 Claude Code。只用 HTTP 时给力工设 `access="text"`。可用 DPAPI 文件代替密钥环境变量。禁止明文密钥、带凭据的 URL 和非回环明文 HTTP。服务返回 400 时保留错误，不自动删参重发。
+
+**源码外发。** `materials.py` 对纯文本接收方按 `inline_max_chars` 限长，默认 120000 字符。项目材料按原始相对路径与接收方 `share_files` 求交集，排除敏感项。差异、新文件、执行摘录、补交和收尾沿用同一授权。复制到议题目录不会扩大权限。议题书本身会发送，工具型代理也可自行读项目，授权前须核对实际接收方。
+
+全部可用大脑仅能处理文字时，调度器可请求授权范围内的 Git 差异预审。白名单为空、无法映射路径或没有可审差异就跳过。预审结果独立记账，不能置 `done`。即使选择 `auto`，也要等人工核验通过才能启动依赖任务。
+
+**⚠ 公开默认只警告。** `risk.block=[]`。`risk.warn` 匹配 `gemini/google/antigravity/vertex` 四个关键词中的任一个会提示条款与封号风险，`^auto/` 提示路由和计费不透明，`^openai/` 提示订阅额度风险。规则只检查代理渠道，官方 agy 和 HTTPS 直连 `*.googleapis.com` 豁免。明确型号可在预览时检查，`pick:` 在获取目录并锁定真实型号后复查。硬阻断优先，逐层只增不减。
 
 ## 7. 额度容错与 Windows 运行机制
 
@@ -109,34 +115,16 @@ propose（并行盲写）──► critique（并行，--fast/--no-critique 可�
   - 原子状态替换：临时文件带 PID/TID，`os.replace` 遇 Windows 短暂占用时退避重试约 2 秒；
   - Authenticode 签名校验与 DPAPI 解密（PowerShell）。
 
-## 8. 各成员官方命令行调用细节
+## 8. 本地工作台的写入边界
 
-| 成员 | 官方命令 | 会话续接 | 安全与隔离要点 |
-|---|---|---|---|
-| Claude | `claude -p --output-format json --dangerously-skip-permissions --setting-sources project,local --append-system-prompt-file <system.md> --add-dir <topic_dir>` | `--resume <session_id>` | 按“显式配置现存 `exe` → `PATH` → `~/.local/bin/claude.exe`”定位；清除继承的 `CLAUDE*`/`ANTHROPIC*` 环境变量（仅用户显式配置 `oauth_token_dpapi` 时解密注入）；跳过用户级 `CLAUDE.md` 与全局钩子 |
-| Codex（默认 `exec`） | `codex exec --json --skip-git-repo-check -s <sandbox> -C <project> -o <last_msg> --add-dir <topic_dir> -` | `codex exec resume --json --skip-git-repo-check -o <last_msg> <thread_id> -` | 通过 UTF-8 stdin 传递提示并及时关闭管道；阶段沙箱权限变化时新开会话而非静默沿用；绝不修改 `~/.codex`（仅失败时只读末尾有界窗口至多 256 KiB / 60 行 rollout 日志提取原因）；可选切 `adapter: "script"` 兼容自定义包装脚本 |
-| 反重力（`agy`） | `agy.exe -p "<读任务文件>" --dangerously-skip-permissions --output-format json --print-timeout 0s --add-dir <topic_dir>` | `--conversation <id>` | 每次调用前强制校验 `O=Google LLC` Authenticode 签名；绝不读取 `~/.gemini`；跨进程串行 + `min_interval_sec` 间隔（记录在 `~/.gosanke/antigravity-last-call.txt`） |
+`gosanke web` 只绑定 `127.0.0.1`。页面用一次性引导凭据换取 256 位随机会话令牌。写请求要求精确 Host、同源 Origin、有效令牌和允许的动作与字段。预览有效期 5 分钟。服务用 `Idempotency-Key` 识别重复提交，跨进程启动互斥避免工作台和 CLI 同时拉起同一议题。`audit.jsonl` 独立记录操作、字段和结果，不记录令牌或议题书。
 
-## 9. 典型工作流示例（泛化冒烟场景）
+| 场景 | 实际写入 |
+|---|---|
+| 全局设置 | 先预览差异，保存时在锁内重查 `base_revision`。备份现有本机配置，再原子替换。隔离模式未指定写入目标时只读。只能填密钥变量名，不能改绑已有密钥地址、注入脚本或覆盖程序路径。网页新增 magpie 默认纯文本。 |
+| 新建议题 | 近期目录可直选，新目录校验真实目标并要求确认，拒绝根目录、系统和凭据目录。本次覆盖只选已登记模型。预览名单、预算和风险后，仅创建或创建并启动。命中阻断不能创建。 |
+| 查看与决策 | 快照只读。按 `state.json` 名册和稳定 ID 回放。对待办批准、打回或回答时，锁内重读并核对 `pending_id`。可选择记录后续跑。记录成功但启动失败时先查状态，只重试启动。 |
 
-以一个最小功能任务为例（为工具库新增边界裁剪函数 `clamp` 及对应单测，`work` 模式）：
+## 9. 运行限制
 
-1. **盲写提案**：在线成员并发阅读议题与项目代码，各自输出实现思路与测试拆分；若某成员此时触发额度上限，调度器在整轮结束后记为缺席，其余两家继续协商。
-2. **交叉评审与综合**：成员互相核对边界用例（如 `lo > hi`、`lo == hi`）与任务分工，主席综合出可执行计划并自动排除缺席成员。
-3. **表决、执行与审查**：其余成员表决通过后，由执行者修改白名单内的实现与测试文件并前台跑绿单测；另一家以全新会话独立查看 diff、重跑测试并判 `pass`。
-4. **收尾**：主席（或独立 `finalizer`）在只读状态下复验总体验收标准并写入 `结论.md`，整个过程仅需数分钟且所有中间材料均留档可查。
-
-## 10. 当前限制
-
-1. **Windows-only**：强依赖命名互斥量、作业对象、Authenticode 与 PowerShell；跨平台支持留待后续抽离平台适配层。
-2. **任务串行执行**：执行阶段按依赖串行，暂缓引入 `git worktree` 并行（避免 Windows 路径/环境隔离与多分支合并复杂度）。
-3. **越界不自动回滚**：仅记录告警、留存 Git 安全点并在 `auto` 下熔断暂停，由人工决定如何处理。
-4. **费用折算**：仅 Claude Code CLI 返回美元估算，Codex 与 Antigravity 仅统计调用次数与耗时。
-5. **观察台只读**：`gosanke web` 仅负责观测与复制回复命令，所有写状态操作统一走 CLI 并受议题锁保护。
-
-## 11. 已落地的核心设计决策摘要
-
-- **快速模式而非“单家模式”**：提供 `--fast`（两家 + 跳交叉评审 + 保留表决和跨家审查），拒绝降级成单模型派活。
-- **不强制“魔鬼代言人”**：通过要求 `agree` 票填写 `checked` 与 `residual_risk` 防止敷衍附和，而非强迫编造反对意见。
-- **按阶段切分会话 + 盲写真隔离**：避免长会话上下文膨胀与确认偏误，确保审查者视角真正独立。
-- **立项快照 + 安全限制只收紧**：兼顾跨天续跑一致性与安全底线实时生效。
+任务按依赖串行执行。Windows 的命名互斥量、作业对象、Authenticode 和 DPAPI 尚未抽象为跨平台实现。部分 CLI 允许无人值守执行命令，项目快照只能事后发现越界。请使用可信目录并单独备份未跟踪文件。模型支持的档位、计费和服务条款由提供方决定。

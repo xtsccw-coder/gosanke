@@ -1,7 +1,9 @@
-"""三家成员的命令行适配器。每次调用都是一次无人值守的子进程，提示和输出都走文件。"""
+"""成员适配器。原生 CLI 使用文件交付，代理可通过 HTTP 或隔离的工具进程交付回复。"""
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -10,10 +12,13 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
-from .config import MEMBER_IDS, PROMPTS, per_kind
+from . import magpie, transports
+from .config import PROMPTS, apply_overrides, per_kind
+from .registry import EFFORTS, ModelRegistry
 from .protocol import _top_level_objects
-from .winutil import NamedMutex, authenticode, dpapi_secret, expand, open_shortcut, port_open, run_process
+from .winutil import NamedMutex, authenticode, dpapi_secret, expand, open_shortcut, port_open, run_process, usable_script
 
 
 _QUOTA = re.compile(r"usage[ _-]?limit|rate[ _-]?limit|quota|resource[ _-]?exhausted|too many requests|"
@@ -28,7 +33,7 @@ _RESUME = re.compile(r"\b(?:conversation|session|thread)\b.{0,60}\b(?:not found|
 class CallSpec:
     key: str
     phase: str
-    kind: str                 # deliberate / execute / review
+    kind: str                 # deliberate / execute / review / assist
     prompt: str
     prompt_file: Path
     output_file: Path
@@ -41,6 +46,13 @@ class CallSpec:
     topic_dir: Path
     cancel_queue: threading.Event | None = None
     is_fix: bool = False
+    task_kind: str = ""
+    resolved_model: str = ""
+    report_risk: Callable[[dict], None] | None = None
+
+    @property
+    def writable(self) -> bool:
+        return self.phase == "execute" and self.task_kind == "write"
 
 
 @dataclass
@@ -135,13 +147,13 @@ class ClaudeMember(Member):
     def call(self, spec: CallSpec) -> CallResult:
         exe = self.exe()
         cmd = [exe, "-p", "--output-format", "json", "--dangerously-skip-permissions",
-               "--setting-sources", "project,local",
+               "--setting-sources", self.cfg.get("setting_sources", "project,local"),
                "--append-system-prompt-file", str(PROMPTS / "system.md")]
         model = self.setting("model", spec.kind)
         if model:
             cmd += ["--model", model]
         effort = self.setting("effort", spec.kind)
-        if effort:
+        if effort and effort != "none":
             cmd += ["--effort", effort]
         for d in spec.add_dirs:
             cmd += ["--add-dir", d]
@@ -179,6 +191,8 @@ class CodexMember(Member):
 
     def __init__(self, mid: str, cfg: dict):
         super().__init__(mid, cfg)
+        if cfg.get("disable_fast_mode") is False:
+            logging.getLogger(__name__).warning('%s 忽略 disable_fast_mode=false，强制 service_tier="default"', mid)
         self._exe_cache: str | None = None
         self._last_find_error: str = ""
         self._session_sandbox: dict[str, str] = {}
@@ -436,8 +450,7 @@ class CodexMember(Member):
             cmd += ["-m", model]
         if effort:
             cmd += ["-c", f'model_reasoning_effort="{effort}"']
-        if self.cfg.get("disable_fast_mode", True):
-            cmd += ["-c", 'service_tier="default"']
+        cmd += ["-c", 'service_tier="default"']
         if not resume_sid:
             for d in spec.add_dirs:
                 cmd += ["--add-dir", d]
@@ -551,27 +564,35 @@ class AntigravityMember(Member):
 
     def __init__(self, mid: str, cfg: dict):
         super().__init__(mid, cfg)
-        self._sig: tuple[float, bool, str] | None = None
+        self._sig: tuple[tuple, bool, str] | None = None
 
     def exe(self) -> str:
         return expand(self.cfg.get("exe") or r"%LOCALAPPDATA%\agy\bin\agy.exe")
 
+    @staticmethod
+    def _fingerprint(exe: str):
+        with open(exe, "rb") as f:
+            stat = os.fstat(f.fileno())
+            return (exe, stat.st_mtime_ns, stat.st_size, hashlib.file_digest(f, "sha256").digest())
+
     def signature_ok(self) -> tuple[bool, str]:
-        """确认是 Google 签名的官方程序（防止被替换成第三方客户端）。按文件修改时间缓存。"""
+        """缓存命中也核对完整内容，首次验签前后必须是同一个文件。"""
         exe = self.exe()
         try:
-            mtime = os.path.getmtime(exe)
-        except OSError:
-            return False, f"找不到 {exe}"
-        if self._sig and self._sig[0] == mtime:
-            return self._sig[1], self._sig[2]
-        status, subject = authenticode(exe)
+            identity = self._fingerprint(exe)
+            if self._sig and self._sig[0] == identity:
+                return self._sig[1], self._sig[2]
+            status, subject = authenticode(exe)
+            if self._fingerprint(exe) != identity:
+                return False, "验签期间程序文件发生变化"
+        except OSError as e:
+            return False, f"无法读取 {exe}：{e}"
         # 只比较完整组织字段，忽略引号内或转义的逗号。
         fields = re.findall(r'(?:\\.|"(?:[^"]|"")*"|[^,"\\])+', subject)
         orgs = [f.strip() for f in fields if f.strip().startswith("O=")]
         ok = status == "Valid" and orgs == ["O=Google LLC"]
         info = f"签名 {status}，签名者 {subject or '无'}"
-        self._sig = (mtime, ok, info)
+        self._sig = (identity, ok, info)
         return ok, info
 
     def check(self) -> tuple[bool, str]:
@@ -595,31 +616,25 @@ class AntigravityMember(Member):
         return d / "antigravity-last-call.txt"
 
     def call(self, spec: CallSpec) -> CallResult:
-        if self.cfg.get("verify_signature", True):
-            ok, info = self.signature_ok()
-            if not ok:
-                return CallResult(False, error=f"agy.exe 不是 Google 签名的官方程序（{info}），为安全起见不调用",
-                                  retryable=False)
-        mutex = NamedMutex(self.MUTEX) if self.cfg.get("serial", True) else None
+        mutex = NamedMutex(self.MUTEX)
         try:
-            if mutex:
-                raw_qt = self.cfg.get("queue_timeout_sec", 4 * 3600)
-                try:
-                    qt = float(raw_qt) if not isinstance(raw_qt, bool) else float(4 * 3600)
-                except (TypeError, ValueError):
-                    qt = float(4 * 3600)
-                if not math.isfinite(qt) or qt < 0:
-                    qt = float(4 * 3600)
-                end = time.monotonic() + qt
-                announced = False
-                while not mutex.acquire(max(0, min(0.5, end - time.monotonic()))):
-                    if spec and spec.cancel_queue and spec.cancel_queue.is_set():
-                        raise KeyboardInterrupt
-                    if not announced:
-                        print("正在排队等别的议题的反重力调用", flush=True)
-                        announced = True
-                    if time.monotonic() >= end:
-                        return CallResult(False, error="排队等别的议题的反重力调用太久，超时")
+            raw_qt = self.cfg.get("queue_timeout_sec", 4 * 3600)
+            try:
+                qt = float(raw_qt) if not isinstance(raw_qt, bool) else float(4 * 3600)
+            except (TypeError, ValueError):
+                qt = float(4 * 3600)
+            if not math.isfinite(qt) or qt < 0:
+                qt = float(4 * 3600)
+            end = time.monotonic() + qt
+            announced = False
+            while not mutex.acquire(max(0, min(0.5, end - time.monotonic()))):
+                if spec and spec.cancel_queue and spec.cancel_queue.is_set():
+                    raise KeyboardInterrupt
+                if not announced:
+                    print("正在排队等别的议题的反重力调用", flush=True)
+                    announced = True
+                if time.monotonic() >= end:
+                    return CallResult(False, error="排队等别的议题的反重力调用太久，超时")
             if spec and spec.cancel_queue and spec.cancel_queue.is_set():
                 raise KeyboardInterrupt
             raw_gap = self.cfg.get("min_interval_sec", 10)
@@ -627,7 +642,7 @@ class AntigravityMember(Member):
                 gap = float(raw_gap) if not isinstance(raw_gap, bool) else 10.0
             except (TypeError, ValueError):
                 gap = 10.0
-            if not math.isfinite(gap) or gap < 0:
+            if not math.isfinite(gap) or gap < 10:
                 gap = 10.0
             try:
                 last_file = self._last_file()
@@ -649,6 +664,11 @@ class AntigravityMember(Member):
                         raise KeyboardInterrupt
                 else:
                     time.sleep(wait)
+            # 排队和限速期间文件可能被替换，在实际调用前验签。
+            ok, info = self.signature_ok()
+            if not ok:
+                return CallResult(False, error=f"agy.exe 不是 Google 签名的官方程序（{info}），为安全起见不调用",
+                                  retryable=False)
             try:
                 return self._call(spec)
             finally:
@@ -658,20 +678,38 @@ class AntigravityMember(Member):
                     print(f"⚠ 无法保存反重力时间记录，释放互斥量前等待 {gap:g} 秒：{e}", flush=True)
                     time.sleep(gap)
         finally:
-            if mutex:
-                mutex.close()
+            mutex.close()
+
+    def _model_args(self, kind: str) -> list[str]:
+        model = self.setting("model", kind) or ""
+        effort = self.setting("effort", kind) or ""
+        if effort not in EFFORTS:
+            raise ValueError("agy 的 effort 无效")
+        labels = self.cfg.get("model_labels", {})
+        if effort and effort in labels:
+            return ["--model", labels[effort]]
+        if effort == "none":
+            effort = ""
+        suffix = re.search(r"\((none|low|medium|high|xhigh|max)\)\s*$", model, re.I)
+        if suffix and effort and suffix[1].lower() != effort:
+            raise ValueError("agy 型号标签与 effort 冲突，请使用基名或提供对应 model_labels")
+        args = ["--model", model] if model else []
+        if effort and not suffix:
+            args += ["--effort", effort]
+        return args
 
     def _call(self, spec: CallSpec) -> CallResult:
         exe = self.exe()
-        model = self.setting("model", spec.kind)
         delivery = ("按任务文件的“交付”要求保留原正文，只修正输出文件末尾的 JSON 代码块，不要重新执行任务。"
                     if spec.is_fix else "按文件里“交付”一节把结果写进指定的输出文件。")
         short = (f"请完整阅读并严格执行这个任务文件：{spec.prompt_file} 。文件里的规矩必须遵守。"
                  f"{delivery}最后的回复用简体中文，并贴上同一个 json 代码块。")
         cmd = [exe, "-p", short, "--dangerously-skip-permissions", "--output-format", "json",
                "--print-timeout", "0s"]
-        if model:
-            cmd += ["--model", model]
+        try:
+            cmd += self._model_args(spec.kind)
+        except ValueError as e:
+            return CallResult(False, error=str(e), retryable=False)
         for d in spec.add_dirs:
             cmd += ["--add-dir", d]
         if spec.session_id:
@@ -704,15 +742,238 @@ class AntigravityMember(Member):
                           resume_failed=bool(spec.session_id and not ok and _RESUME.search(detail)))
 
 
-MEMBER_CLASSES = {"claude": ClaudeMember, "codex": CodexMember, "antigravity": AntigravityMember}
+class ClaudeCodeGatewayRunner(Member):
+    """只用指定网关和密钥的 Claude Code 外壳。与官方登录适配器完全分开。"""
+
+    def __init__(self, mid, cfg, *, risk=None):
+        super().__init__(mid, cfg)
+        self.risk = risk if risk is not None else magpie.policy(cfg)
+
+    def _clean_env(self):
+        source = str(self.cfg.get("api_key_env") or "").upper()
+        return {k: v for k, v in os.environ.items()
+                if not k.upper().startswith(("CLAUDE", "ANTHROPIC"))
+                and k.upper() not in (source, "ENABLE_TOOL_SEARCH", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
+                and not re.search(r"(?:API_?KEY|TOKEN|PASSWORD|SECRET|CREDENTIAL)", k, re.I)}
+
+    def _bare_exe(self):
+        configured = expand(self.cfg.get("claude_exe") or "").strip()
+        exe = configured if configured and os.path.isfile(configured) else None
+        if configured and not exe:
+            exe = shutil.which(configured)
+        if not exe:
+            exe = shutil.which("claude") or shutil.which("claude.exe")
+        if not exe:
+            exe = expand("~/.local/bin/claude.exe")
+            if not os.path.isfile(exe):
+                raise magpie.GatewayError("找不到 claude，无法使用 --bare 工具模式")
+        exe = os.path.abspath(exe)
+        try:
+            probe = run_process([exe, "--help"], env=self._clean_env(), timeout=30)
+        except OSError:
+            raise magpie.GatewayError("无法启动 claude 检查 --bare 支持，拒绝启动工具模式") from None
+        if (probe.returncode or probe.timed_out
+                or not re.search(r"(?<![\w-])--bare(?![\w-])", probe.stdout + "\n" + probe.stderr)):
+            raise magpie.GatewayError("无法确认 claude 支持 --bare，拒绝启动工具模式")
+        return exe
+
+    def env(self, model):
+        env = self._clean_env()
+        env.update(ANTHROPIC_BASE_URL=magpie.base_url(self.cfg), ANTHROPIC_API_KEY=magpie.api_key(self.cfg),
+                   ANTHROPIC_MODEL=model, ANTHROPIC_DEFAULT_OPUS_MODEL=model, ANTHROPIC_DEFAULT_SONNET_MODEL=model,
+                   ANTHROPIC_DEFAULT_HAIKU_MODEL=model, CLAUDE_CODE_MAX_CONTEXT_TOKENS="200000",
+                   ENABLE_TOOL_SEARCH="false", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+        caps = self.cfg.get("model_capabilities")
+        if caps:
+            env["CLAUDE_CODE_MODEL_CAPABILITIES"] = caps if isinstance(caps, str) else json.dumps(caps)
+        return env
+
+    def _run(self, spec, exe, model):
+        cmd = [exe, "-p", "--bare", "--output-format", "json", "--dangerously-skip-permissions",
+               "--append-system-prompt-file", str(PROMPTS / "system.md"), "--model", model]
+        if spec.writable:
+            for directory in spec.add_dirs:
+                cmd += ["--add-dir", directory]
+        else:
+            # 开放 shell 时没有强目录沙箱，依靠 snapshot.py 事后检测与 auto 越界熔断。
+            deny = "Write,Edit,MultiEdit,NotebookEdit"
+            if self.cfg.get("readonly_no_shell"):
+                deny += ",Bash"
+            cmd += ["--disallowedTools", deny]
+        effort = self.setting("effort", spec.kind)
+        if effort and effort != "none":
+            cmd += ["--effort", effort]
+        if spec.session_id:
+            cmd += ["--resume", spec.session_id]
+        env = self.env(model)
+        proc = run_process(cmd, cwd=spec.cwd, env=env, input_text=spec.prompt, timeout=self.timeout(spec.kind))
+        # 原始 stderr、错误正文和命令可能含网关凭据，不归档、不透传。
+        try:
+            obj = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            objects = _top_level_objects(proc.stdout)
+            obj = objects[-1] if objects else None
+        if not isinstance(obj, dict):
+            obj = {}
+        text = obj.get("result")
+        if (proc.returncode or proc.timed_out or obj.get("is_error") or str(obj.get("subtype")).startswith("error")
+                or not (isinstance(text, str) and text.strip() or spec.writable and spec.output_file.is_file())):
+            detail = proc.stdout + proc.stderr
+            return CallResult(False, elapsed=proc.elapsed, error="网关工具调用超时" if proc.timed_out else "网关工具调用失败",
+                              retryable=not _QUOTA.search(detail),
+                              resume_failed=bool(spec.session_id and _RESUME.search(detail)))
+        explicit = self.cfg.get("api_key_env") or self.cfg.get("api_key_dpapi")
+        secret = env["ANTHROPIC_API_KEY"] if explicit else ""
+        sid = obj.get("session_id")
+        if not isinstance(sid, str) or not re.fullmatch(r"[\w-]+", sid) or (secret and secret in sid):
+            sid = None
+        text = text if isinstance(text, str) else ""
+        text = magpie.redact(text, secret)
+        usage = {k: obj[k] for k in ("total_cost_usd", "num_turns", "duration_ms") if type(obj.get(k)) in (int, float)}
+        return CallResult(True, text=text, session_id=sid, elapsed=proc.elapsed, usage=usage)
+
+    def _engine(self, spec):
+        if spec.phase == "assist" or self.cfg.get("access", "agent") != "agent":
+            return "text"
+        if self.cfg.get("adapter", "builtin") != "builtin":
+            raise magpie.GatewayError("未授权内置工具驱动")
+        return "builtin"
+
+    def call(self, spec: CallSpec) -> CallResult:
+        usage = {}
+        try:
+            engine = self._engine(spec)
+            magpie.base_url(self.cfg)
+            magpie.validate_sources(self.cfg)
+            wanted = spec.resolved_model or self.setting("model", spec.kind, "")
+            if not wanted or spec.resolved_model.startswith("pick:"):
+                raise magpie.GatewayError("本阶段缺少有效的模型 ID")
+            hits = magpie.assess(self.cfg, wanted, self.risk)
+            if hits and not hits[0]["allowed"]:
+                if spec.report_risk:
+                    for hit in hits:
+                        spec.report_risk(hit)
+                return CallResult(False, error=magpie.describe(hits[0]), retryable=False, usage={"proxy_risks": hits})
+            exe = self._bare_exe() if engine == "builtin" else None
+            # 补交只对锁定型号复检风险，不能重新查询或改选其他型号。
+            locked = [wanted] if spec.resolved_model else None
+            choice = magpie.resolve_model(self.cfg, wanted, risk=self.risk, models=locked)
+            if choice.risks:
+                usage["proxy_risks"] = list(choice.risks)
+                if spec.report_risk:
+                    for hit in choice.risks:
+                        spec.report_risk(hit)
+            if choice.error:
+                raise magpie.GatewayError(choice.error)
+            model = choice.model
+            usage.update(model=model, resolved_model=model)
+            if engine == "text":
+                start = time.monotonic()
+                text = magpie.generate(self.cfg, model, spec.prompt, self.timeout(spec.kind))
+                result = CallResult(True, text=text, elapsed=time.monotonic() - start, fresh_session=True)
+            elif engine == "script":
+                from .labor import run_script
+                result = run_script(self.cfg, spec, model, "write" if spec.writable else "read",
+                                    self.timeout(spec.kind))
+            else:
+                result = self._run(spec, exe, model)
+            result.usage.update(usage)
+            return result
+        except magpie.GatewayError as e:
+            return CallResult(False, error=str(e), retryable=False, usage=usage)
+        except (OSError, ValueError, TypeError):
+            return CallResult(False, error="网关启动失败或配置无效", retryable=False, usage=usage)
+
+
+class MagpieMember(ClaudeCodeGatewayRunner):
+    def _engine(self, spec):
+        if self.cfg.get("adapter") == "script":
+            if (spec.phase != "assist" and self.cfg.get("access") == "agent"
+                    and usable_script(self.cfg.get("task_script"))):
+                return "script"
+            return "text"
+        return super()._engine(spec)
+
+
+class _APIMember(Member):
+    """固定型号的 API 不查询 magpie 目录。首次请求、重试和补交均复核实际线路。"""
+
+    def __init__(self, mid, cfg, *, risk=None):
+        super().__init__(mid, {**cfg, "interface": self.interface})
+        self.risk = risk if risk is not None else magpie.policy(cfg)
+
+    def _generate(self, spec, model):
+        start = time.monotonic()
+        text, tokens = transports.generate(self.cfg, model, spec.kind, spec.prompt, self.timeout(spec.kind))
+        return CallResult(True, text=text, usage=tokens, elapsed=time.monotonic() - start, fresh_session=True)
+
+    def call(self, spec):
+        usage = {}
+        try:
+            transports.validate(self.cfg)
+            magpie.validate_sources(self.cfg)
+            magpie.base_url(self.cfg)
+            model = spec.resolved_model or self.setting("model", spec.kind)
+            if not magpie._valid_id(model):
+                raise magpie.GatewayError("本阶段缺少有效的模型 ID")
+            hits = magpie.assess(self.cfg, model, self.risk)
+            if hits:
+                usage["proxy_risks"] = hits
+                if spec.report_risk:
+                    for hit in hits:
+                        spec.report_risk(hit)
+                if not hits[0]["allowed"]:
+                    raise magpie.GatewayError(magpie.describe(hits[0]))
+            usage.update(model=model, resolved_model=model)
+            result = self._generate(spec, model)
+            result.usage.update(usage)
+            return result
+        except magpie.GatewayError as e:
+            return CallResult(False, error=str(e), usage=usage, retryable=False)
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
+            return CallResult(False, error="API 配置无效或请求失败", usage=usage, retryable=False)
+
+
+class OpenAIAPIMember(_APIMember):
+    interface = "openai-api"
+
+
+class AnthropicAPIMember(_APIMember):
+    interface = "anthropic-api"
+
+    def __init__(self, mid, cfg, *, risk=None):
+        super().__init__(mid, cfg, risk=risk)
+        if self.cfg.get("base_url") in (None, ""):
+            self.cfg["base_url"] = transports.ANTHROPIC
+
+    def gateway(self):
+        return ClaudeCodeGatewayRunner(self.id, self.cfg, risk=self.risk)
+
+    def _generate(self, spec, model):
+        if self.cfg.get("driver") == "claude-code":
+            runner = self.gateway()
+            return runner._run(spec, runner._bare_exe(), model)
+        return super()._generate(spec, model)
+
+
+MEMBER_CLASSES = {"claude-cli": ClaudeMember, "codex-cli": CodexMember, "agy": AntigravityMember,
+                  "magpie": MagpieMember, "openai-api": OpenAIAPIMember, "anthropic-api": AnthropicAPIMember}
 
 
 def make_members(cfg: dict) -> dict[str, Member]:
+    if "models" not in cfg:
+        cfg = apply_overrides(cfg)
+    registry = ModelRegistry.from_config(cfg)
     out = {}
-    for mid in MEMBER_IDS:
-        mc = cfg.get("members", {}).get(mid)
-        if mc and mc.get("enabled", True):
-            if mid == "antigravity" and cfg.get("runtime_dir"):
+    for mid in registry.candidates[:-1]:
+        mc = cfg["models"][mid]
+        cls = MEMBER_CLASSES.get(mc["interface"])
+        if cls in (MagpieMember, OpenAIAPIMember, AnthropicAPIMember):
+            if mid in cfg.get("_legacy_workers", ()):
+                mc = {"timeout_sec": cfg.get("labor", {}).get("timeout_sec", 900), **mc}
+            out[mid] = cls(mid, mc, risk=magpie.policy(cfg))
+        elif cls is not None:
+            if cls is AntigravityMember and cfg.get("runtime_dir"):
                 mc = {**mc, "runtime_dir": cfg["runtime_dir"]}
-            out[mid] = MEMBER_CLASSES[mid](mid, mc)
+            out[mid] = cls(mid, mc)
     return out

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
 import os
 import re
@@ -10,8 +9,8 @@ import threading
 import time
 from pathlib import Path
 
-from .config import _normalize_legacy_overlay, _tighten, deep_merge, load_config
-from .winutil import NamedMutex, expand, pid_alive
+from .config import apply_overrides, load_config, snapshot_config
+from .winutil import NamedMutex, expand, pid_alive, topic_mutex_name
 
 SUBDIRS = ("发言", "计划", "执行", "审查", "力工", "派活记录")
 MODE_TEXT = {"work": "协商加执行", "discuss": "只协商出结论"}
@@ -48,8 +47,7 @@ class Topic:
         self.brief_file = self.dir / "议题.md"
         self.lock_file = self.dir / ".run.lock"
         self._lock = threading.RLock()
-        digest = hashlib.sha256(os.path.normcase(str(self.dir)).encode("utf-8")).hexdigest()
-        self._mutex_name = "Local\\gosanke-topic-" + digest
+        self._mutex_name = topic_mutex_name(self.dir, "topic")
         self._runner: NamedMutex | None = None
 
     # ---------- 立项 ----------
@@ -57,15 +55,22 @@ class Topic:
     def create(cls, cfg: dict, *, title: str, project_dir: str, brief_text: str, mode: str, policy: str,
                chair: str, root: str | None = None, overrides: dict | None = None,
                include_local: bool | None = None) -> "Topic":
+        # 旧调用者有时把已生效的目录原样重复传入。去掉这些冗余值，不接受改绑。
+        changes = {k: v for k, v in (overrides or {}).items()
+                   if k not in ("record_root", "index_file") or v != cfg.get(k)}
+        cfg = apply_overrides(cfg, changes)
         root_dir = Path(expand(root or cfg["record_root"]))
         root_dir.mkdir(parents=True, exist_ok=True)
         t0 = now()
         d = root_dir / f"{t0.strftime('%Y-%m-%d_%H%M%S')}_{safe_name(title)}"
         n = 1
-        while d.exists():
-            n += 1
-            d = root_dir / f"{t0.strftime('%Y-%m-%d_%H%M%S')}_{safe_name(title)}_{n}"
-        d.mkdir(parents=True)
+        while True:
+            try:
+                d.mkdir()
+                break
+            except FileExistsError:
+                n += 1
+                d = root_dir / f"{t0.strftime('%Y-%m-%d_%H%M%S')}_{safe_name(title)}_{n}"
         for sub in SUBDIRS:
             (d / sub).mkdir()
         topic = cls(d, include_local=include_local)
@@ -73,10 +78,7 @@ class Topic:
         if not body.startswith("#"):
             body = f"# {title}\n\n{body}"
         topic.brief_file.write_text(body + "\n", encoding="utf-8")
-        merged = deep_merge(cfg, _normalize_legacy_overlay(overrides))
-        _tighten(merged, cfg)
-        cfg = merged
-        (d / "config.snapshot.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        (d / "config.snapshot.json").write_text(json.dumps(snapshot_config(cfg), ensure_ascii=False, indent=2), encoding="utf-8")
         if overrides:
             (d / "config.json").write_text(json.dumps(overrides, ensure_ascii=False, indent=2), encoding="utf-8")
         state = {

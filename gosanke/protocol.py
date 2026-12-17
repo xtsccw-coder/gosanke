@@ -6,8 +6,10 @@ import re
 import string
 
 from .config import MEMBER_IDS, PROMPTS, normalize_member_id
+from .registry import ModelRegistry
 
 PHASE_INFO = {
+    "assist": {"name": "力工资料", "kind": "assist"},
     "propose": {"name": "各自出方案", "kind": "deliberate"},
     "critique": {"name": "交叉评审", "kind": "deliberate"},
     "synthesize": {"name": "主席综合", "kind": "deliberate"},
@@ -229,7 +231,69 @@ def _has_cycle(deps: dict[str, list[str]]) -> list[str] | None:
     return None
 
 
-def validate_plan(data: dict, *, enabled: list[str], labor_ids: list[str], reviewer_of: dict) -> tuple[list, list]:
+def canonical_id(value, ids, workers=()) -> str | None:
+    """先匹配注册名，再解释旧别名。v1 同名力工保留独立的 labor: 命名空间。"""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if value in ids:
+        return value
+    alias = normalize_member_id(value)
+    if alias and alias.startswith("labor:") and alias not in ids and alias[6:] in workers:
+        return alias[6:]
+    return alias
+
+
+def task_kind(task: dict) -> str:
+    return task.get("kind", "write" if task.get("files") else "read")
+
+
+def local_review(task: dict) -> bool:
+    return task_kind(task) == "write" or bool(task.get("requires_commands") or task.get("last_outside"))
+
+
+def can_execute(task: dict, caps) -> bool:
+    return task_kind(task) in caps and (not task.get("requires_commands") or "commands" in caps)
+
+
+def independent_reviewer(task: dict, reviewer: str, executor: str, registry: ModelRegistry) -> bool:
+    if reviewer not in registry.reviewers or reviewer == executor:
+        return False
+    history = task.get("history", [])
+    if not isinstance(history, list):
+        return False
+    for item in history:
+        if not isinstance(item, dict):
+            return False
+        actor = item.get("executor") or item.get("owner") or item.get("member")
+        if canonical_id(actor, registry.models, registry.workers) == reviewer:
+            return False
+    return True
+
+
+def can_review(task: dict, reviewer: str, executor: str, registry: ModelRegistry) -> bool:
+    return (independent_reviewer(task, reviewer, executor, registry)
+            and (not local_review(task) or {"read", "commands"} <= registry.models[reviewer].capabilities))
+
+
+def valid_project_path(path: str) -> bool:
+    # 两种分隔符都按 Windows 语义处理，也拒绝盘符相对路径和 ADS。
+    if not isinstance(path, str) or not path or ":" in path or "\x00" in path or path != path.strip():
+        return False
+    path = path.replace("\\", "/").removesuffix("/")
+    return all(part and not part.endswith((" ", ".")) and not re.search(r'[<>"|\x00-\x1f]', part)
+               and not re.fullmatch(r"(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?", part, re.I)
+               for part in path.split("/"))
+
+
+def validate_plan(data: dict, *, enabled: list[str] | None = None, labor_ids: list[str] | None = None,
+                  reviewer_of: dict | None = None, registry: ModelRegistry | None = None) -> tuple[list, list]:
+    reviewer_of = reviewer_of or {}
+    if enabled is None:
+        enabled = ([mid for mid in registry.candidates[:-1] if registry.models[mid].settings.get("max_calls") != 0]
+                   if registry else list(MEMBER_IDS))
+    workers = registry.workers if registry else tuple("labor:" + i for i in labor_ids or [])
+    ids = registry.models if registry else [*enabled, *workers]
     errors: list[str] = []
     warnings: list[str] = []
     tasks = data.get("tasks")
@@ -247,36 +311,47 @@ def validate_plan(data: dict, *, enabled: list[str], labor_ids: list[str], revie
         if tid.lower() in seen:
             errors.append(f"任务 id 重复：{tid}")
         seen.add(tid.lower())
-        owner = normalize_member_id(t.get("owner"))
-        if owner is None:
-            errors.append(f"{tid} 的 owner「{t.get('owner')}」不认识，只能是 {'/'.join(enabled)}、labor:<力工id> 或 human")
-        elif owner.startswith("labor:") and owner[6:] not in labor_ids:
-            errors.append(f"{tid} 的力工「{owner[6:]}」不存在或不支持执行任务，可用执行力工：{', '.join(labor_ids) or '无'}")
-        elif owner in MEMBER_IDS and owner not in enabled:
-            errors.append(f"{tid} 派给了不可用的成员 {owner}，可用成员：{', '.join(enabled)}")
+        owner = canonical_id(t.get("owner"), ids, workers)
         t["owner"] = owner or t.get("owner")
-        if owner == "human":
-            t["reviewer"] = None
-        else:
-            reviewer = normalize_member_id(t.get("reviewer"))
-            if reviewer not in enabled or reviewer == owner:
-                fix = reviewer_of.get(owner) if owner in MEMBER_IDS else None
-                if fix not in enabled or fix == owner:
-                    fix = next((m for m in enabled if m != owner), None)
-                if t.get("reviewer"):
-                    warnings.append(f"{tid} 的审查者「{t.get('reviewer')}」不可用或与执行者相同，已改为 {fix}")
-                if not fix and (owner in enabled or (owner or "").startswith("labor:") and owner[6:] in labor_ids):
-                    errors.append(f"{tid} 找不到独立审查者")
-                t["reviewer"] = fix
-            else:
-                t["reviewer"] = reviewer
         t["title"] = str(t.get("title") or tid).strip()
         for field in ("files", "depends", "acceptance"):
             values = t.get(field)
             if values is not None and not isinstance(values, str) and (
                     not isinstance(values, list) or any(not isinstance(x, str) for x in values)):
                 errors.append(f"{tid} 的 {field} 必须是字符串或字符串数组")
-        t["files"] = _str_list(t.get("files"))
+        paths = t.get("files", [])
+        if isinstance(paths, str):
+            paths = [paths]
+        if isinstance(paths, list) and any(not valid_project_path(path) for path in paths):
+            errors.append(f"{tid} 的 files 必须是规范的项目相对路径，禁止绝对路径、盘符、空字符和 .. 段")
+        t["files"] = [path.replace("\\", "/") for path in _str_list(paths)]
+        t["kind"] = task_kind(t)
+        t.setdefault("requires_commands", False)
+        if t["kind"] not in ("text", "read", "write") or type(t["requires_commands"]) is not bool:
+            errors.append(f"{tid} 的 kind 必须是 text/read/write，requires_commands 必须是布尔值")
+        elif t["kind"] != "write" and t["files"]:
+            errors.append(f"{tid} 只有 write 任务可指定允许修改的 files")
+        elif owner == "human":
+            t["reviewer"] = None
+        elif registry and (owner not in registry.candidates or owner not in enabled):
+            errors.append(f"{tid} 的 owner 不可用：{t['owner']}")
+        elif registry and not can_execute(t, registry.models[owner].capabilities):
+            errors.append(f"{tid} 的 owner {owner} 能力不足，不能执行 {t['kind']} 或所需命令")
+        elif not registry and owner not in enabled and owner not in workers:
+            errors.append(f"{tid} 的 owner「{t['owner']}」不可用或不支持执行任务")
+        else:
+            requested = canonical_id(t.get("reviewer"), ids, workers)
+            choices = [requested, reviewer_of.get(owner), *(registry.reviewers if registry else enabled)]
+            chosen = next((m for m in choices if m in enabled and m != owner
+                           and (not registry or can_review(t, m, owner, registry))), None)
+            if not chosen:
+                if registry and local_review(t):
+                    warnings.append(f"{tid} 缺少独立本地审查者，须由主人本地核验")
+                else:
+                    errors.append(f"{tid} 找不到独立审查者")
+            elif t.get("reviewer") and chosen != requested:
+                warnings.append(f"{tid} 的审查者「{t['reviewer']}」不符合要求，已改为 {chosen}")
+            t["reviewer"] = chosen
         t["depends"] = [str(x).strip() for x in _str_list(t.get("depends"))]
         t["acceptance"] = _str_list(t.get("acceptance"))
         t["instructions"] = t["instructions"].strip() if isinstance(t.get("instructions"), str) else ""
@@ -302,7 +377,8 @@ def has_blocking_issue(review: dict) -> bool:
 
 def normalize(phase: str, data: dict | None, *, mode: str = "work", enabled: list[str] | None = None,
               labor_ids: list[str] | None = None, reviewer_of: dict | None = None,
-              peers: list[str] | None = None) -> tuple[dict | None, list, list]:
+              peers: list[str] | None = None, submitted: list[str] | None = None,
+              member: str | None = None, registry: ModelRegistry | None = None) -> tuple[dict | None, list, list]:
     """返回（规范化后的数据, 必须打回的错误, 只记录的警告）。"""
     if not isinstance(data, dict):
         return None, ["没有找到合法的 json 代码块"], []
@@ -336,14 +412,32 @@ def normalize(phase: str, data: dict | None, *, mode: str = "work", enabled: lis
         d["tasks"] = [t for t in (d.get("tasks") or []) if isinstance(t, dict)]
         d["risks"] = _str_list(d.get("risks"))
     elif phase == "critique":
-        d["reviews"] = [r for r in (d.get("reviews") or []) if isinstance(r, dict)]
-        targets = peers if peers is not None else (enabled if enabled is not None else MEMBER_IDS)
-        if not any(normalize_member_id(r.get("of")) in targets for r in d["reviews"]):
+        valid = submitted if submitted is not None else (enabled if enabled is not None else
+                                                       list(registry.brains if registry else MEMBER_IDS))
+        if submitted is None and peers is not None:
+            valid = list(dict.fromkeys([*valid, *peers]))
+        seen = set()
+        kept = []
+        for review in d.get("reviews") or []:
+            target = canonical_id(review.get("of"), valid)
+            if not target or target not in valid or target == member:
+                errors.append(f"reviews.of 无效或自评：{review.get('of')}")
+            elif target in seen:
+                errors.append(f"reviews.of 重复评审：{target}")
+            elif peers is not None and target not in peers:
+                warnings.append(f"忽略未分配的额外评审：{target}")
+            else:
+                kept.append({**review, "of": target})
+            seen.add(target)
+        missing = [m for m in peers or [] if m not in seen]
+        if missing:
+            errors.append("reviews 漏评：" + "、".join(missing))
+        elif not kept:
             errors.append("reviews 至少要评审一家实际提交方案的其他成员（of 填成员 id）")
+        d["reviews"] = kept
     elif phase == "synthesize":
         if mode == "work":
-            e, w = validate_plan(d, enabled=enabled if enabled is not None else list(MEMBER_IDS), labor_ids=labor_ids or [],
-                                 reviewer_of=reviewer_of or {})
+            e, w = validate_plan(d, enabled=enabled, labor_ids=labor_ids, reviewer_of=reviewer_of, registry=registry)
             errors += e
             warnings += w
         else:

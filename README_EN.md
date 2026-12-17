@@ -1,139 +1,145 @@
 # gosanke
 
-**English** | [简体中文](README.md)
+English · [简体中文](README.md) · [Design](docs/design.md) · [Roadmap](docs/roadmap.md)
 
-**gosanke** is a zero-dependency Python CLI orchestrator that runs **Claude Code**, **OpenAI Codex CLI**, and **Google Antigravity CLI** as peer agents on a shared engineering topic: blind independent proposals → cross-critique → chair synthesis → voting & escalation → scoped task execution → independent cross-review → final verification, paired with a read-only local web observer (`gosanke web`).
+Give at least two models the same brief. Each writes a proposal independently, critiques its peers, and votes on a plan drafted by the chair. Stop at a written conclusion or let the team execute tasks, review changes and request rework. A Python scheduler counts votes and calls, records decisions and resumes interrupted topics.
 
-See [docs/design.md](docs/design.md) (Chinese) for full architectural notes.
+**Brains** deliberate and make decisions. **Workers** help on request or take assigned tasks. For example, two text-only brains can agree on a fix and assign it to a worker that can edit files. The roster determines roles. The interface determines what each model can do.
 
-## Why gosanke?
+## Quick start
 
-- **End-to-end closed loop**: Unlike debate-only tools (e.g. `agent-discussion`), `gosanke` covers deliberation, structured voting, plan validation, scoped execution, cross-model code review, bounded rework, and independent finalization.
-- **Deterministic neutral orchestrator**: Unlike ledger-only frameworks (e.g. `Cahoots`), phase transitions, vote tallying, per-phase session isolation, pre-execution snapshots, and scope circuit breakers are deterministic Python stdlib code—zero extra model tokens and no host bias.
-- **File-first & crash-resumable**: Every prompt, response, diff, review, and state transition is persisted to disk as Markdown/JSON so long runs can pause for human decisions and resume cleanly across restarts.
+Use Windows 10/11, Python 3.12+ and PowerShell. The scheduler uses only the standard library at runtime. The public configuration selects Claude Code, Codex and Google Antigravity. Install and sign in to the CLIs you select. All three `model` values are empty so each CLI picks its own model. The choice is yours; for Claude we recommend Opus, which gives better deliberation and review quality with fewer rework cycles and better overall token efficiency. With API keys only, start with the [HTTP example](#api-keys-only).
 
-## Platform & Requirements
-
-- **Operating System**: **Windows only (Windows 10 / 11)** at present. `gosanke` relies on Windows named mutexes (`CreateMutexW` for per-topic and cross-topic locks), job-object breakaway (`CREATE_BREAKAWAY_FROM_JOB`), Windows Authenticode signature verification (`Get-AuthenticodeSignature`), and PowerShell (`Import-Clixml` DPAPI / process management). Running on non-Windows platforms exits cleanly with an informative message.
-- **Python**: Python **3.12+** using the **standard library only** (zero third-party runtime dependencies).
-- **Official Member CLIs** (at least 2 installed and signed in):
-  - **Claude**: Official Claude Code CLI (`claude -p`, resolved in order: existing configured `exe` → `PATH` → `~/.local/bin/claude.exe`)
-  - **Codex**: Official OpenAI Codex CLI (`codex exec`, resolved in order: existing configured `exe` → `PATH` → Microsoft Store `OpenAI.Codex`)
-  - **Antigravity**: Official Google Antigravity CLI (`agy.exe -p`, Authenticode-verified as `O=Google LLC` before every call)
-
-## Installation & Quick Start
+From the repository root, run the following commands. You can explore the workbench without starting a topic.
 
 ```powershell
-# Install CLI entry points from the repository root
-pip install -e .
-# Or non-editable install:
-# pip install .
-
-# 1. Check Python, record_root writability, local CLIs, and optional labor workers
-#    (creates/probes record_root and invokes local CLI --version / auth status; makes no LLM requests)
+python -m pip install -e .
 gosanke doctor
-
-# 2. Optional: create your local machine overrides (gitignored)
-#    - Source checkout / editable install (pip install -e .): copy to <repo>\config.local.json (or ~\.gosanke\config.local.json)
-#    - Non-editable wheel install (pip install .): place overrides in ~\.gosanke\config.local.json
-Copy-Item config.local.example.json config.local.json
-
-# 3. Create a topic and launch in the background (run in PowerShell to break away from host job objects)
-gosanke new --title "Implement feature X" --dir "D:\path\to\project" --brief "issue.md" --start
-
-# 4. Inspect progress in CLI or open the read-only local observer UI
-gosanke status
 gosanke web
-
-# 5. Approve the voted plan to begin execution
-gosanke approve "Implement feature X"
 ```
 
-You can also run directly from a source checkout via `python -B -X utf8 gosanke.py <command>` or `gosanke.cmd`.
-
-If you use Claude Code, copy `claude-skill\SKILL.md` to `~/.claude/skills/gosanke/SKILL.md` to let your interactive session act as a broker for topic creation, approvals, and final verification.
-
-## Workflow & Core Safeguards
-
-```text
-propose (parallel, blind) -> critique (parallel) -> synthesize (chair) -> vote (peers)
-   |- unanimous agree -> human approve (policy=plan) -> execute -> cross-review -> rework if fail
-   |- amend / dissent -> chair revises (up to max_revisions=3)
-   '- dissent after limit -> human escalation
--> finalize (chair or dedicated finalizer) -> done
-```
-
-- **Presets & Policies**:
-  - `--mode work` (default) or `--mode discuss` (decision only, no edits).
-  - `--policy plan` (default, approve plan before execution), `auto` (autonomous except on safety/scope violations, budget, or member shortages), or `strict` (approve plan and every automated task).
-  - `--fast` / `--preset fast`: 2-member fast track (defaults to chair + its default reviewer, skipping cross-critique while preserving voting and post-execution cross-review). Single-member runs are rejected (`>= 2` members always required).
-- **True Blind Isolation & Per-Phase Sessions**:
-  - `propose` prompts omit the ledger and topic directory; absent notices and warnings are buffered until the entire parallel round finishes.
-  - Deliberation phases share a per-member `deliberate:<member>` session; each task gets its own `execute:<task_id>:<member>` session (reused only for its own rework/JSON repair); every `review` and `finalize` starts a fresh session.
-- **Scope Circuit Breaker & Pre-Execution Git Safe Point (No Auto-Rollback)**:
-  - Before and after every call, `gosanke` snapshots the target project (Git status + SHA-1 hashes, or file walk for non-Git projects). It **never auto-rolls back** user files.
-  - Under `--policy auto`, any project modification during a read-only phase pauses with `scope_violation`; out-of-scope edits during `execute` are reviewed first by an independent reviewer and then paused before any subsequent task or rework.
-  - Before execution begins in a Git repo, `gosanke` records `HEAD` and a non-destructive `git stash create` dangling snapshot SHA in the ledger (without touching working tree, index, or `git stash list`).
-- **Chair Audit Trail & Dedicated Finalizer**:
-  - Plans and final conclusions record decided items, open disagreements, items to verify, and ground-truth participating/absent members injected by the orchestrator.
-  - `--finalizer <member>` lets a different member perform independent final verification instead of the chair.
-
-## CLI Reference
-
-| Command | Description |
-|---|---|
-| `gosanke new --title T --dir D (--brief F \| --text S) [options]` | Create a topic (`--mode`, `--policy`, `--fast`, `--preset`, `--chair`, `--finalizer`, `--members`, `--no-critique`, `--no-labor`, `--max-calls`, `--set k=v`, `--start`/`--run`) |
-| `gosanke start [topic]` / `gosanke run [topic]` | Advance in background / foreground until human input or completion |
-| `gosanke status [topic] [--tail N]` | Show phase, call counts, config diffs, tasks, pending actions, and ledger tail |
-| `gosanke list` | List all topics in `record_root` |
-| `gosanke approve <topic> [note]` | Approve a plan, task start, human task completion, or scope violation continuation |
-| `gosanke answer <topic> "<text>"` | Answer chair questions, resolve escalations (`A`/`B`/custom), instruct blocked tasks, `"重试"` to retry absent members, or positive integer to extend budget |
-| `gosanke reject <topic> "<reason>"` | Reject a pending plan for revision |
-| `gosanke skip <topic>` | Skip a blocked, pending-approval, scope-paused, or human task |
-| `gosanke revive <topic> [member]` | Clear absent flags (and release member waits once `>= 2` members are available) |
-| `gosanke cancel <topic>` | Cancel a topic |
-| `gosanke doctor` | Probe `record_root` writability, check local member CLIs (`--version`/`auth status`), and probe configured optional labor workers (no LLM calls) |
-| `gosanke labor` | Show configured optional labor workers |
-| `gosanke web [--port 8770] [--browser\|--no-open]` | Launch the read-only local web observer |
-
-## Layered Configuration (`config.json` + `config.local.json`)
-
-Configuration merges in four layers:
-
-1. **Repository defaults**: `config.json` in a source checkout, or packaged `gosanke/config.default.json` when installed from a wheel (isolated from unrelated files in `site-packages`).
-2. **Machine-local overrides (gitignored)**: `~/.gosanke/config.local.json`, plus `<repo>/config.local.json` in source/editable checkouts (non-editable wheel installs read `~/.gosanke/config.local.json` only; set `GOSANKE_NO_LOCAL_CONFIG=1` for process-wide isolation).
-3. **Per-topic frozen snapshot**: `<topic>/config.snapshot.json` captured at topic creation so resumed topics keep consistent models/timeouts/budgets while surfacing global config diffs in `status` and logs.
-4. **Per-topic overrides**: `<topic>/config.json` (`--set` / CLI flags). Security constraints (`labor.exclude`, `antigravity.verify_signature`, `antigravity.serial`, `min_interval_sec`) are tightened at every merge layer and on legacy snapshot-less topics so they can never be weakened.
-
-Key configuration notes:
-- **Models are user-chosen**: Model fields default to empty strings (inheriting each CLI's own default). For Claude, **Opus is recommended** for higher deliberation/review quality and fewer rework cycles.
-- **Codex adapter**: Defaults to `"adapter": "exec"`, invoking official `codex exec --json` directly (no external wrapper scripts required). Advanced users may opt into `"adapter": "script"` (with custom `task_script` and optional local gateway) in `config.local.json`.
-- **Optional labor workers**: Disabled by default (`"labor.enabled": false`). Users can optionally enable OpenAI-compatible HTTP endpoints (API key via `api_key_env` or Windows DPAPI via `tools\save-key.ps1` → `~/.gosanke/keys/<name>.xml`) or a local proxy worker (`magpie`) in `config.local.json`.
-
-## Official CLI Policy & Disclaimer
-
-- **Official CLIs only**: `gosanke` invokes each provider strictly through its own official local CLI (`claude -p`, `codex exec`, `agy -p` with `O=Google LLC` Authenticode verification).
-- **Credential isolation & file-access boundaries**: By default, `gosanke` does **not** read, extract, copy, forward, or proxy login cookies, OAuth tokens, or session credentials (`~/.gemini` is never touched; `~/.codex` and `~/.claude` are never modified). Inherited `CLAUDE*`/`ANTHROPIC*` env vars are stripped before calling `claude` to avoid unintended API billing; `agy` is serialized across processes with a minimum cooldown interval; `labor.exclude` blocks `gemini`, `google`, `antigravity`, `vertex`, `^auto/`, and `^openai/` patterns by default. Two narrow, explicit behaviors exist:
-  1. **Opt-in user-configured DPAPI token**: Only if the user explicitly configures `members.claude.oauth_token_dpapi` in `config.local.json`, `gosanke` decrypts that user-specified Windows DPAPI file and passes `CLAUDE_CODE_OAUTH_TOKEN` exclusively to the `claude` subprocess.
-  2. **Read-only Codex failure log lookup**: Only after a failed Codex call, `gosanke` reads a bounded tail window (at most 256 KiB / 60 lines, read-only) of `~/.codex/sessions/**/rollout-*<sid>.jsonl` solely to identify quota exhaustion or root error messages, without ever modifying `~/.codex`.
-- **Terms of Service responsibility**: Provider Terms of Service and automation policies may change at any time. Users are solely responsible for ensuring their usage complies with each provider's terms and bear all associated quota or account risks.
-
-## Read-Only Web Observer (`gosanke web`)
-
-`gosanke web` (or `gosanke-observer` / `pythonw observer.pyw`) serves a stdlib-only local dashboard on `127.0.0.1` (default port `8770`), opening in Edge/Chrome app mode and exiting cleanly when the window closes. It validates `Host` headers against DNS rebinding, enforces `GET`/`HEAD` only (`405` on writes), restricts file reads to allowlisted topic artifacts, and supports a bilingual CN/EN toggle.
-
-## Offline Testing
-
-All unit tests run completely offline using mock members/workers without calling real models or consuming quota:
+You can also replace `gosanke` with `python -B -X utf8 gosanke.py` in a checkout. `doctor` checks the records directory, CLI login or version, signatures and selected proxy catalogs without requesting generation. `doctor --offline` checks configuration and local paths only.
 
 ```powershell
-python -B -X utf8 -m unittest discover -s tests -v
+gosanke new --title "Cache design" --dir "$PWD" --mode discuss --text "Compare two cache invalidation strategies. List risks and verification steps."
+gosanke start "Cache design"
+gosanke status "Cache design"
+```
+
+`new` alone creates a topic. `start`, `run` and the `--start` or `--run` flags can incur charges. Replace the current directory with your project directory as needed. For a longer brief, use `--brief issue.md` instead of `--text`. Include the goal, context, constraints, allowed files and acceptance checks. The optional [Claude Code skill](claude-skill/SKILL.md) helps create topics, relay decisions and verify results.
+
+## Models and roles
+
+Put overrides in `~/.gosanke/config.local.json`. A checkout or editable install also reads `config.local.json` at the repository root last. A wheel uses packaged defaults and the home override. Merge examples into any existing local configuration carefully. Set `GOSANKE_NO_LOCAL_CONFIG=1` to isolate the public defaults.
+
+- `models` maps IDs to settings. Give new entries an `interface`. APIs also need a model and a key source. IDs start with a letter or digit, may include `_` and `-`, and must be unique ignoring case, up to 32 characters. `display` is a label.
+- `brains` and `workers` are ordered ID lists. They default to `["claude","codex","antigravity"]` and `[]`. Disabled and unlisted entries do not run. A model on both lists shares one `max_calls` allowance. Every call also counts against the topic budget.
+- Choose `chair`, `chair_fallback` and `finalizer` from the brains. `reviewers` defaults to `"brains"`. An explicit list can include workers with write access. Current and previous writers cannot review their own task.
+- In v2, `labor.enabled` controls requests for help during deliberation. It defaults to false. `max_per_phase` and `max_total` cap these requests. Formal assignments use the roster and capabilities. `--no-labor` clears this topic's worker list and disables assistance.
+
+This local override selects two default brains and changes only the Codex review effort.
+
+```json
+{
+  "schema_version": 2,
+  "brains": ["claude", "codex"], "workers": [],
+  "chair": "claude", "chair_fallback": ["codex"],
+  "models": {"codex": {"effort": {"review": "xhigh"}}}
+}
+```
+
+### Six interfaces and reasoning effort
+
+Use a single `effort` such as `"high"` or a stage map such as `{"deliberate":"high","execute":"medium","review":"xhigh","assist":"low"}`. The stages cover deliberation, execution, review and finalization, and temporary assistance. Lookup uses the stage, then `default`. Assistance also falls back to `deliberate`. The same structure works for `model`, `timeout_sec` and `sandbox`. Common levels are `low / medium / high / xhigh / max`. Check model support or leave effort empty. An HTTP 400 is reported without silently dropping fields and retrying.
+
+| `interface` | Capabilities and effort |
+|---|---|
+| `claude-cli` | Claude Code can read, edit and run commands. It receives `--effort` unless empty or `none`. |
+| `codex-cli` | Direct `codex exec` and resume use `model_reasoning_effort` and force `service_tier="default"`. Script mode passes `-Effort`. An execution sandbox of `read-only` prevents write assignments. |
+| `agy` | Google-signed CLI, serialized across processes. Keep a complete model label or use a base name and `effort`. Map levels with `model_labels` when necessary. Conflicting label suffixes and levels are rejected. |
+| `magpie` | `access="text"` uses HTTP without effort fields. New hand-written v2 entries default to `agent` and use `claude -p --bare --effort …` for tools. With `adapter="script"` use levels the script accepts. |
+| `openai-api` | Text only. The base URL usually ends in `/v1`. Sends `reasoning_effort`. Map levels with `effort_map` or omit the parameter with `effort_param="none"`. |
+| `anthropic-api` | HTTP by default. With effort set, the official endpoint uses `adaptive` and `output_config.effort`. Compatible sites default to `thinking_mode="none"`. For older models use `budget` with `effort_budgets` below `max_tokens`. Explicit `driver="claude-code"` enables tools with `--bare` and `--effort`. |
+
+## API keys only
+
+This local configuration needs no CLI login. Set both key variables in the environment where you launch gosanke. Substitute model IDs available to your accounts and start a magpie service with a matching model. `pick:` tries keywords in order against the current catalog. Without a proxy, set `workers` to `[]` and disable `labor.enabled`.
+
+```json
+{
+  "schema_version": 2,
+  "brains": ["claude_api", "gpt_api"],
+  "workers": ["deepseek_mp"],
+  "chair": "claude_api",
+  "chair_fallback": ["gpt_api"],
+  "models": {
+    "claude_api": {
+      "interface": "anthropic-api", "driver": "http",
+      "model": "claude-opus-5-5", "api_key_env": "ANTHROPIC_API_KEY",
+      "thinking_mode": "adaptive", "effort": "high", "share_files": []
+    },
+    "gpt_api": {
+      "interface": "openai-api", "base_url": "https://api.openai.com/v1",
+      "model": "gpt-5.4", "api_key_env": "OPENAI_API_KEY",
+      "effort": "high", "share_files": []
+    },
+    "deepseek_mp": {
+      "interface": "magpie", "adapter": "builtin", "access": "text",
+      "base_url": "http://127.0.0.1:3425", "model": "pick:deepseek,qwen-coder"
+    }
+  },
+  "labor": {"enabled": true}
+}
+```
+
+All three entries here are text-only. Use `--mode discuss` or `kind="text"` tasks. HTTP models cannot take `read`, `write` or `requires_commands` tasks. For a worker that edits files, see [config.local.example.json](config.local.example.json). Set `access="agent"`, install Claude Code with `--bare` support and make sure you trust the proxy with tool context. The built-in driver refuses to fall back to a normal signed-in session.
+
+**Authorize source sharing per recipient.** HTTP brains default to an empty `share_files` list. Allow specific project-relative paths such as `["src/cache.py","tests/test_cache.py"]` on the recipient. Filtering covers diffs, new files, repairs and finalization. If no independent local reviewer is available, missing authorization, ambiguous paths or no usable Git diff cause remote pre-review to be skipped. Even an authorized pre-review is advisory. Verify locally and approve before dependent tasks can start, including under `auto`. Briefs and pasted text can reach providers, so remove sensitive content yourself.
+
+## Proxy risks
+
+> **⚠ Public defaults warn and continue. Calls can incur charges or put accounts at risk.** `risk.block=[]`. The six case-insensitive patterns in `risk.warn` cover three categories. Unofficial routes matching `gemini`, `google`, `antigravity` or `vertex` may violate terms of service and lead to permanent suspension. `^auto/` obscures routing and billing. `^openai/` may consume subscription quota.
+
+Checks apply to magpie and unofficial API relays. Official `agy` and direct HTTPS calls to `*.googleapis.com` with your own key are exempt. Dynamic selections are checked again before sending topic content. Check `doctor`, `labor`, the workbench preview, logs, ledger and state for warnings. To block all three categories, add this local setting. Blocks take priority and accumulate across layers. A topic cannot relax them.
+
+```json
+{"risk":{"block":["gemini","google","antigravity","vertex","^auto/","^openai/"]}}
+```
+
+Use an environment variable name in `api_key_env` or a Windows DPAPI file in `api_key_dpapi` created with `tools/save-key.ps1`. Keep actual keys out of JSON, URLs and briefs. Plain HTTP is limited to loopback. Claude CLI clears inherited Claude and Anthropic variables and supports an explicit `oauth_token_dpapi`. Failed Codex calls may trigger a bounded, read-only check of the session log tail.
+
+## Local workbench
+
+Run `gosanke web` or the installed `gosanke-observer` launcher. Use `--browser` for the default browser or `--no-open` for server only. The default port is 8770 with an automatic fallback.
+
+1. In **Settings**, edit models, roles, stage effort and budgets. Review changes before saving local defaults for future topics. The server checks the revision, backs up existing settings and replaces the file atomically. New magpie entries created in the UI start in text mode.
+2. In **New topic**, choose a recent project or confirm an existing directory by absolute path. Drive roots, system and credential directories are rejected. Write or import a brief, set topic overrides and preview the budget, risks and equivalent command. Choose **Create only** or **Create and start**.
+3. **Topic settings** shows the frozen snapshot, current defaults and effective values read-only. Check a pending plan or actual changes before approving, rejecting with feedback or answering. Choose whether to resume. Refresh if the decision is stale or the launch result is unclear.
+
+The server binds only to `127.0.0.1`. Writes require the expected Host, same-origin Origin, a 256-bit random token and allowed actions and fields. Decisions carry a `pending_id`. Writes are deduplicated, CLI and web launches share a lock, and operations go to `audit.jsonl`. The UI cannot inject scripts, replace executables or redirect an existing key to a new endpoint. Keep the port private and grant tools only in trusted projects.
+
+## Running and recovering
+
+`work` executes an agreed plan. `discuss` stops at a conclusion. The default `plan` policy waits for approval, `strict` adds approval before each automated task, and `auto` still pauses for scope violations or required local verification. `--fast` normally selects two brains, skips cross-critique and retains voting and independent review. After three revisions by default, unresolved dissent goes to a human.
+
+| Command | Purpose |
+|---|---|
+| `new --brains claude,codex --workers helper --set models.codex.effort.review=high` | Add title, project and brief arguments. Use registered IDs. `--members` remains an alias for `--brains`. |
+| `list`, `status [topic] --tail 15` | Check phase, calls, absences, settings and pending decisions. Omit the topic for the latest one. |
+| `start [topic]`, `run [topic]` | Resume in the background or foreground. Use PowerShell for background launches. |
+| `approve topic [note]`, `reject topic "reason"` | Approve the pending action or return a plan or locally reviewed task for revision. |
+| `answer topic "text"`, `skip topic` | Answer, arbitrate, add a positive number of calls or skip an eligible task. Replies resume by default. Add `--no-start` to record only. |
+| `revive topic [ID]`, `cancel topic` | Clear absences or cancel a topic. |
+
+Topics under `~/.gosanke/topics/` contain the brief (`议题.md`), ledger (`账本.md`), `state.json`, `run.log`, plans, execution and review records, and the conclusion (`结论.md`). Check status and logs before retrying. Execution records Git HEAD and a `git stash create` safety point, excluding untracked files. Snapshots detect changes after the fact. They provide no OS sandbox or automatic rollback.
+
+### v1 compatibility
+
+Existing `members`, `labor.workers` and `labor.exclude` still work. Each layer is normalized before merging. Exclusions become `risk.block`. Keep v1 and v2 role fields in separate files. Legacy worker arrays replace earlier arrays, including disabled and empty cases. Switching an ID to another interface replaces its whole entry. Legacy magpie without a script stays text-only. A missing script never enables built-in tools. Open old topics without rewriting `state.json`. New topics freeze settings at creation while newer security restrictions still apply.
+
+## Offline checks
+
+```powershell
+python -B -X utf8 -m unittest discover -s tests
 python -B -X utf8 tools/check_release_hygiene.py
 ```
-
-## Known Limitations
-
-- Windows-only (see Platform & Requirements).
-- Task execution is intentionally serial (no `git worktree` parallel execution yet).
-- Scope violations pause execution under `auto` policy without auto-rollback.
-- Cost estimates are only reported by Claude Code CLI; Codex and Antigravity report call counts and durations.

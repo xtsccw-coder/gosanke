@@ -1,0 +1,340 @@
+"""本地工作台的显式路由。HTTP 不接收命令、脚本、配置路径或待探测的地址。"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from pathlib import Path
+from urllib.parse import unquote
+
+from . import cli, config, magpie, materials, services
+from .labor import LaborPool
+from .services import settings
+from .topic import Topic, TopicLocked
+from .web_security import (PREVIEW_TTL, Conflict, Previews, RequestError, audit, check_audit, idempotency_key,
+                           read_request, validate_project_dir)
+
+_PREFIX = "/api/v1/"
+_ACTION = re.compile(r"topics/([^/]+)/(start|approve|reject|answer|skip|revive|cancel)")
+_CONNECTION = re.compile(r"connections/([^/]+)/(check|refresh)")
+_MUTATIONS = {"settings/save", "topics"}
+_POST = _MUTATIONS | {"session/exchange", "settings/preview", "projects/validate", "topics/preview"}
+
+
+def _only(data, allowed, required=()):
+    if not isinstance(data, dict) or data.keys() - allowed or not set(required) <= data.keys():
+        raise RequestError(400, "缺少必要字段或包含未授权的字段")
+    for name in ("start", "resume", "fast", "confirm_new_dir"):
+        if name in data and type(data[name]) is not bool:
+            raise RequestError(400, "开关必须是布尔值")
+
+
+def _command(args, start):
+    # 只供复制，不执行。正文不放进命令行历史，使用同内容的议题.md。
+    def quote(value):
+        return "'" + value.replace("'", "''") + "'"
+
+    parts = ["gosanke new", "--title", quote(args["title"]), "--dir", quote(args["project_dir"]),
+             "--brief", "'议题.md'"]
+    for key, value in args["overrides"].items():
+        parts.extend(["--set", quote(key + "=" + json.dumps(value, ensure_ascii=False, separators=(",", ":")))])
+    if args["fast"]:
+        parts.append("--fast")
+    if start:
+        parts.append("--start")
+    return " ".join(parts)
+
+
+def _snapshot(topic, latest):
+    frozen, _, _, effective = config._topic_config(topic.dir, latest)
+    snapshot = settings.public_config(frozen or effective)
+    current, actual = settings.public_config(latest), settings.public_config(effective)
+    changes = []
+    # 直接从三个白名单视图取值，避免整个模型增删时把嵌套脚本或密钥带回。
+    for row in config.config_changes(topic.dir, latest=latest):
+        path = row["path"].replace("members.", "models.", 1)
+        if path == "labor.exclude":
+            path = "risk.block"
+
+        def lookup(obj):
+            for key in path.split("."):
+                obj = obj.get(key) if isinstance(obj, dict) else None
+            return obj
+
+        before, after, used = map(lookup, (snapshot, current, actual))
+        if before != after or before != used:
+            changes.append(dict(path=path, snapshot=before, latest=after, effective=used, effect=row["effect"]))
+    return dict(snapshot=snapshot, settings=actual, config_changes=changes,
+                config_summary=config.config_summary(changes) if changes else "", scope="frozen_topic")
+
+
+def _connection(cfg, mid, action):
+    mc = cfg["models"].get(mid)
+    if not mc:
+        raise RequestError(404, "没有这个模型")
+    model = mc.get("model", "")
+    names = list(dict.fromkeys(model.values() if isinstance(model, dict) else [model]))
+    try:
+        directory = magpie.list_models(mc) if mc["interface"] == "magpie" else None
+        if action == "refresh":
+            return dict(models=settings._visible(directory if directory is not None else [m for m in names if m]))
+        ok, _ = cli._doctor_check(mid, mc, LaborPool(cfg), False, models=directory)
+    except magpie.GatewayError:
+        if action == "refresh":
+            raise RequestError(502, "无法连接本地代理，未能刷新模型目录") from None
+        # 空目录阻止 pick: 再次联网，静态型号仍按当前策略评估风险。
+        directory, ok = [], False
+    risks = []
+    for name in names:
+        if directory is not None and name.startswith("pick:"):
+            risks.extend(magpie.resolve_model(mc, name, risk=magpie.policy(cfg), models=directory).risks)
+        else:
+            risks.extend(magpie.assess(mc, name, magpie.policy(cfg)))
+    # doctor 的原始诊断可能包含账号、路径或第三方输出。
+    return dict(ok=ok, status="available" if ok else "unavailable",
+                risk_blocks=[r for r in risks if not r["allowed"]], risk_warnings=[r for r in risks if r["allowed"]])
+
+
+def _launch(t):
+    result = services.start_topic(t)
+    return dict(started=result.status == "running", status=result.status, pid=result.pid, ok=result.code == 0)
+
+
+def _launch_after_commit(t):
+    """立项或决策已经落盘，后续启动单独报告，避免客户端重复提交。"""
+    try:
+        result = _launch(t)
+    except Exception:
+        return dict(started=False, status="failed", pid=0, launch_ok=False)
+    result["launch_ok"] = result.pop("ok")
+    return result
+
+
+class Workbench:
+    def __init__(self, server, local_path):
+        self.server = server
+        self.local_path = Path(local_path) if local_path is not None else None
+        self.lock = threading.RLock()
+        self.previews = Previews()
+        self.replays = {}
+
+    @property
+    def cfg(self):
+        return self.server.cfg
+
+    def config_snapshot(self):
+        with self.lock:
+            return config.snapshot_config(self.cfg)
+
+    def revision(self):
+        return settings.revision(self.cfg, settings._read(self.local_path) if self.local_path else None)
+
+    def projects(self):
+        recent = {}
+        for path in self.server.topics().values():
+            try:
+                state = path / "state.json"
+                project = validate_project_dir(config.read_json(state)["project_dir"], ())["path"]
+                recent[project] = max(recent.get(project, 0), state.stat().st_mtime_ns)
+            except (OSError, KeyError, ValueError, TypeError, RecursionError):
+                continue
+        return sorted(recent, key=recent.get, reverse=True)[:50]
+
+    def topic(self, name):
+        path = self.server.topics().get(name)
+        if path is None:
+            raise RequestError(404, "找不到这个议题")
+        return Topic(path, include_local=self.server.include_local)
+
+    def get(self, route):
+        if route == "capabilities":
+            return {**services.capabilities(self.config_snapshot()),
+                    "features": {"settings": True, "topic_preview": True, "decisions": True, "connections": True}}
+        if route == "settings":
+            with self.lock:
+                return dict(read_only=self.local_path is None, **services.sanitized_settings(self.cfg, self.local_path))
+        if route == "projects":
+            return {"projects": self.projects()}
+        match = re.fullmatch(r"topics/([^/]+)/(settings|actions)", route)
+        if match:
+            t = self.topic(match[1])
+            return services.actions(t) if match[2] == "actions" else _snapshot(t, self.config_snapshot())
+        raise RequestError(404, "没有这个接口")
+
+    def preview(self, data):
+        _only(data, settings.COMMON | {"title", "project_dir", "brief_text", "brief", "overrides",
+                                       "fast", "start", "settings_revision"}, {"title", "project_dir"})
+        title = data["title"]
+        brief = data.get("brief_text", data.get("brief"))
+        if isinstance(brief, dict):
+            _only(brief, {"text"}, {"text"})
+            brief = brief["text"]
+        if (not isinstance(title, str) or not title.strip() or not title.isprintable() or len(title) > 200
+                or not isinstance(brief, str) or not brief.strip() or "\0" in brief or len(brief) > 120000
+                or "brief" in data and "brief_text" in data):
+            raise RequestError(400, "标题或议题书为空、过长或格式不正确")
+        rev = self.revision()
+        if data.get("settings_revision", rev) != rev:
+            raise Conflict()
+        project = validate_project_dir(data["project_dir"], self.projects())
+        over = data.get("overrides", {})
+        _only(over, settings.COMMON)
+        direct = {k: data[k] for k in settings.COMMON if k in data}
+        if over.keys() & direct.keys():
+            raise RequestError(400, "议题设置重复")
+        args = dict(title=title.strip(), project_dir=project["path"], brief_text=brief, fast=data.get("fast", False),
+                    overrides=settings.topic_overrides(self.cfg, {**over, **direct}))
+        preview = services.preview_topic(self.cfg, **args)
+        start = data.get("start", False)
+        confirm = project["requires_confirmation"]
+        key = self.previews.put((rev, args, confirm, start, preview))
+        return dict(**preview, preview_id=key, expires_in=PREVIEW_TTL, requires_new_dir_confirmation=confirm,
+                    start=start, cli_command=_command(args, start), settings_revision=rev)
+
+    def create(self, data, record):
+        _only(data, {"preview_id", "confirm_new_dir", "start"}, {"preview_id"})
+        key = data["preview_id"]
+        rev, args, confirm, start, preview = self.previews.get(key)
+        if rev != self.revision():
+            raise Conflict()
+        if preview["risk_blocks"]:
+            raise RequestError(422, "代理风险阻断，不能立项")
+        path = validate_project_dir(args["project_dir"], self.projects())
+        if path["path"] != args["project_dir"]:
+            raise Conflict("目录目标已改变，请重新预览")
+        if (confirm or path["requires_confirmation"]) and not data.get("confirm_new_dir"):
+            raise RequestError(400, "请明确确认新项目目录")
+        if services.preview_topic(self.cfg, **args) != preview:
+            raise Conflict("议题配置发生变化，请重新预览")
+        del self.previews.items[key]
+        t = services.create_topic(self.cfg, **args, include_local=self.server.include_local)
+        record.update(topic=t.dir.name, after_phase="propose", config_revision=rev)
+        result = _launch_after_commit(t) if data.get("start", start) else dict(started=False, pid=0, status="created")
+        return dict(name=t.dir.name, **result)
+
+    def mutate(self, route, data, record):
+        if route == "settings/save":
+            _only(data, {"preview_id", "base_revision"}, {"preview_id", "base_revision"})
+            return services.save_settings(self.cfg, self.local_path, idempotency_key=record["key"], **data)
+        if route == "topics":
+            return self.create(data, record)
+        match = _ACTION.fullmatch(route)
+        t, action = self.topic(match[1]), match[2]
+        record.update(topic=t.dir.name, before_phase=t.load_state()["phase"])
+        if action == "start":
+            _only(data, set())
+            result = _launch(t)
+            record["after_phase"] = t.load_state()["phase"]
+        else:
+            allowed = {"pending_id", "state_revision", "resume"}
+            if action == "revive":
+                allowed.add("member_id")
+            if action in ("approve", "reject", "answer"):
+                allowed.add("text")
+            _only(data, allowed)
+            for k in data.keys() - {"resume"}:
+                if not isinstance(data[k], str):
+                    raise RequestError(400, "参数须为字符串")
+            if not data.get("pending_id") and not (action in ("revive", "cancel") and data.get("state_revision")):
+                raise RequestError(400, "请提供待办或状态版本")
+            resume = data.pop("resume", False)
+            try:
+                result = services.decide(t, action, **data)
+            except ValueError as e:
+                if "过期" in str(e):
+                    raise Conflict() from None
+                raise
+            record["after_phase"] = result["phase"]
+            if resume and result["phase"] not in ("await_human", "done", "cancelled"):
+                result.update(_launch_after_commit(t))
+        return result
+
+    def write(self, handler, route, data, digest):
+        if route == "settings/save" and self.local_path is None:
+            raise RequestError(403, "隔离模式未指定本机配置文件")
+        key = idempotency_key(handler.headers, data)
+        with self.lock:
+            cached = self.replays.get(key)
+            if cached:
+                if cached[:2] != (route, digest):
+                    audit(self.cfg, "idempotency", key=key, result="conflict")
+                    raise Conflict("幂等键已用于另一请求")
+                return cached[2]
+            # 同一服务生命周期内不淘汰已完成的写操作。达到上限后拒绝新写入。
+            if len(self.replays) >= 16384:
+                raise RequestError(503, "操作记录已满，请重启工作台")
+            action = {"settings/save": "settings.save", "topics": "topics.create"}.get(route, route.rsplit("/", 1)[-1])
+            check_audit(self.cfg)
+            record = dict(action=action, key=key)
+            status, result = _response(lambda: self.mutate(route, data, record))
+            if action == "start" and status == 200 and result.get("status") == "busy":
+                status = 409
+            if action != "settings.save" or status != 200:
+                outcome = {403: "forbidden", 409: "conflict"}.get(status, "ok" if result["ok"] else "error")
+                try:
+                    audit(self.cfg, **record, result=outcome, pid=result.get("pid", 0))
+                except OSError:
+                    status, result = 500, {"ok": False, "error": "审计写入失败，操作可能已执行，请刷新确认"}
+            self.replays[key] = (route, digest, (status, result))
+            return status, result
+
+    def post(self, route, data):
+        if route == "session/exchange":
+            _only(data, {"bootstrap_token"}, {"bootstrap_token"})
+            return self.server.sessions.exchange(data["bootstrap_token"])
+        if route == "projects/validate":
+            _only(data, {"project_dir", "path"})
+            if len(data) != 1:
+                raise RequestError(400, "需要一个项目目录")
+            try:
+                return validate_project_dir(next(iter(data.values())), self.projects())
+            except ValueError as e:
+                raise RequestError(400, str(e)) from None
+        match = _CONNECTION.fullmatch(route)
+        if match:
+            _only(data, set())
+            return _connection(self.config_snapshot(), match[1], match[2])
+        with self.lock:
+            if route == "topics/preview":
+                return self.preview(data)
+            if self.local_path is None:
+                raise RequestError(403, "隔离模式未指定本机配置文件")
+            _only(data, {"base_revision", "changes"}, {"base_revision", "changes"})
+            return services.preview_settings(self.cfg, self.local_path, **data)
+
+
+def _response(call):
+    try:
+        return 200, {"ok": True, **settings._visible(call())}
+    except RequestError as e:
+        return e.status, {"ok": False, "error": str(e)}
+    except TopicLocked:
+        return 409, {"ok": False, "error": "议题正忙，请刷新后重试"}
+    except (ValueError, TypeError, KeyError, RecursionError, OverflowError):
+        return 400, {"ok": False, "error": "请求参数或配置无效，请检查字段、权限和额度"}
+    except Exception:
+        # 不回显底层异常、文件路径、代理响应或命令行。
+        return 500, {"ok": False, "error": "工作台操作失败"}
+
+
+def handle(handler, path):
+    api = handler.server.api
+    route = unquote(path[len(_PREFIX):])
+    if handler.command != "POST":
+        status, result = _response(lambda: api.get(route))
+    elif route not in _POST and not _ACTION.fullmatch(route) and not _CONNECTION.fullmatch(route):
+        return handler._refuse()
+    else:
+        try:
+            data, digest = read_request(handler, exchange=route == "session/exchange")
+            if route in _MUTATIONS or _ACTION.fullmatch(route):
+                status, result = api.write(handler, route, data, digest)
+            else:
+                status, result = _response(lambda: api.post(route, data))
+            handler.server.last_hit = time.monotonic()
+        except RequestError as e:
+            status, result = e.status, {"ok": False, "error": str(e)}
+        except OSError:
+            status, result = 500, {"ok": False, "error": "读写失败，请检查审计记录"}
+    handler._json(result, status)

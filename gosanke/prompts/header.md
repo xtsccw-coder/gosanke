@@ -1,4 +1,4 @@
-# 御三家协商 · $phase_name
+# $team_name · $phase_name
 
 你是「$member_display」。你和 $others 组成协商组，一起处理主人的议题「$title」。本议题的模式：$mode_text；主席：$chair_display。
 

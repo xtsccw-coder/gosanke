@@ -1,53 +1,39 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
-<title>御三家观察台</title>
+<meta name="color-scheme" content="light dark">
+<title>gosanke</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<style>html,body{background:#0b0e14;margin:0}</style>
 <link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/app.js"></script>
 </head>
 <body>
-<div class="app" id="app">
-  <aside class="sidebar">
-    <div class="brand">
-      <img src="/static/icon.svg" alt="" width="34" height="34">
-      <div><b data-i18n="app_name">御三家观察台</b><small data-i18n="app_sub">gosanke · 实时议事</small></div>
-    </div>
-    <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="q" type="search" autocomplete="off" data-i18n-ph="search" placeholder="搜索议题"></label>
-    <nav class="topic-list" id="topics"></nav>
-    <footer class="side-foot">
-      <span class="conn" id="conn"><i></i><span></span></span>
-      <span class="spacer"></span>
-      <button class="icon-btn" data-act="theme" data-theme-btn title="主题"></button>
-      <button class="icon-btn txt" data-act="lang" data-lang-btn>EN</button>
-    </footer>
+<div id="app">
+  <aside id="sidebar">
+    <header id="brand"></header>
+    <div id="tools"></div>
+    <nav id="topics"></nav>
+    <footer id="foot"></footer>
   </aside>
-  <main class="main">
-    <div class="main-top">
-      <div class="mobile-bar">
-        <select id="topicSel" aria-label="议题"></select>
-        <button class="icon-btn" data-act="theme" data-theme-btn title="主题"></button>
-        <button class="icon-btn txt" data-act="lang" data-lang-btn>EN</button>
-      </div>
-      <header class="topic-head" id="head"></header>
-      <div id="stepper"></div>
+  <main>
+    <header id="head"></header>
+    <section id="scroll" tabindex="-1">
       <div id="banner"></div>
-      <nav class="tabs" id="tabs"></nav>
-    </div>
-    <section class="view" id="view"></section>
+      <div id="view"></div>
+    </section>
+    <button id="latest" data-act="latest" hidden></button>
   </main>
-  <aside class="rail" id="rail"></aside>
+  <div id="veil" data-act="dismiss" hidden></div>
+  <aside id="rail"></aside>
+  <aside id="detail" hidden>
+    <div id="grip" role="separator" aria-orientation="vertical" tabindex="0"></div>
+    <header id="detailTop"></header>
+    <div id="detailBody"></div>
+  </aside>
 </div>
-<div class="scrim" id="scrim" data-act="close" hidden></div>
-<aside class="drawer" id="drawer" aria-hidden="true">
-  <header class="drawer-head" id="drawerHead"></header>
-  <nav class="drawer-tabs" id="drawerTabs"></nav>
-  <div class="drawer-body" id="drawerBody"></div>
-</aside>
-<div class="toast" id="toast" hidden></div>
-<script src="/static/app.js"></script>
+<dialog id="modal"></dialog>
+<div id="toast" role="status" hidden></div>
 </body>
 </html>

@@ -8,5 +8,7 @@ dist/
 *.egg-info/
 # 本机专属配置（路径、密钥文件位置等），不入库
 config.local.json
+config.local.json.bak.*
+config.local.json.*.tmp
 # 本机开关：关掉 Codex 自动复审
 .codex-review-off

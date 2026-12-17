@@ -55,9 +55,9 @@ def default_data(phase: str, mid: str, spec, mode: str) -> dict:
     if phase == "propose":
         return {"summary": f"{mid} 的方案", "approach": "这样做", "tasks": [], "labor_requests": []}
     if phase == "critique":
-        peer = next(x for x in ("claude", "antigravity", "codex")
-                    if x != mid and f"propose_{x}.md" in spec.prompt)
-        return {"summary": f"{mid} 的评审", "reviews": [{"of": peer, "agree": ["好"], "concerns": []}]}
+        targets = spec.prompt.split("待评审名单：", 1)[1].splitlines()[0]
+        return {"summary": f"{mid} 的评审", "reviews": [
+            {"of": item.split("（")[0], "agree": ["好"], "concerns": []} for item in targets.split("、")]}
     if phase == "synthesize":
         if mode == "work":
             return json.loads(json.dumps(PLAN))
@@ -2591,23 +2591,25 @@ class TestThirdBatch(Base):
     def test_config_snapshot_freezes_defaults_and_applies_latest_security(self):
         from gosanke.config import config_changes
         self.cfg["members"]["antigravity"].update(verify_signature=False, serial=False, min_interval_sec=1)
+        self.cfg["risk"]["block"] = ["google"]
         t = self.make_topic(mode="discuss", extra={"call_retries": 0})
         frozen = json.loads(t.path("config.snapshot.json").read_text(encoding="utf-8"))
         self.assertEqual(frozen["call_retries"], 0)
         self.assertNotIn("max_revisions", json.loads(t.path("config.json").read_text(encoding="utf-8")))
-        latest = deepcopy(self.cfg)
-        latest["members"]["codex"]["model"] = "新模型"
-        latest["members"]["antigravity"].update(verify_signature=True, serial=True, min_interval_sec=30)
+        # 用 v2 原始配置模拟全局更新。快照和新规则重叠时只保留一条。
+        latest = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        latest["models"]["codex"]["model"] = "新模型"
+        latest["models"]["antigravity"].update(verify_signature=True, serial=True, min_interval_sec=30)
         latest["max_revisions"] = 7
-        latest["labor"]["exclude"] = ["新限制", "google"]
+        latest["risk"]["block"] = ["新限制", "google"]
         latest["_说明"] = "仅注释"
         latest["new_setting"] = 1
         root = self.tmp / "global.json"
         root.write_text(json.dumps(latest), encoding="utf-8")
         cfg = load_config(t.dir, root)
         self.assertEqual(cfg["max_revisions"], frozen["max_revisions"])
-        self.assertEqual(cfg["members"]["codex"]["model"], frozen["members"]["codex"]["model"])
-        self.assertEqual(cfg["labor"]["exclude"], frozen["labor"]["exclude"] + ["新限制"])
+        self.assertEqual(cfg["members"]["codex"]["model"], frozen["models"]["codex"]["model"])
+        self.assertEqual(cfg["labor"]["exclude"], frozen["risk"]["block"] + ["新限制"])
         agy = cfg["members"]["antigravity"]
         self.assertTrue(agy["verify_signature"] and agy["serial"])
         self.assertEqual(agy["min_interval_sec"], 30)
@@ -2753,16 +2755,38 @@ class TestReleasePrep(Base):
         o.st["phase"] = phase
         return o
 
+    def test_public_api_example(self):
+        from gosanke import config as gcfg
+        from gosanke.registry import ModelRegistry
+
+        base = self.tmp / "config.json"
+        base.write_bytes((gcfg.ROOT / "config.json").read_bytes())
+        (self.tmp / "config.local.json").write_bytes((gcfg.ROOT / "config.local.example.json").read_bytes())
+        cfg = gcfg.load_config(base_file=base, include_local=True)
+        reg = ModelRegistry.from_config(cfg)
+        self.assertEqual([reg.models[i].interface for i in reg.brains], ["anthropic-api", "openai-api"])
+        self.assertTrue(all(reg.models[i].capabilities == {"text"} for i in reg.brains))
+        self.assertTrue(all(not cfg["models"][i].get("share_files") for i in reg.brains))
+        self.assertEqual(len(reg.workers), 1)
+        worker = reg.models[reg.workers[0]]
+        self.assertEqual(worker.interface, "magpie")
+        self.assertIn("write", worker.capabilities)
+
     def test_config_local_layering_and_sync(self):
         from gosanke import config as gcfg
         root_cfg = gcfg.read_json(gcfg.ROOT / "config.json")
         pkg_cfg = gcfg.read_json(gcfg.PKG_DIR / "config.default.json")
         self.assertEqual(root_cfg, pkg_cfg)
+        self.assertEqual(root_cfg["schema_version"], 2)
+        self.assertEqual(root_cfg["brains"], ["claude", "codex", "antigravity"])
+        self.assertEqual(root_cfg["workers"], [])
+        self.assertEqual(root_cfg["risk"]["block"], [])
+        self.assertEqual(root_cfg["risk"]["warn"], ["gemini", "google", "antigravity", "vertex", "^auto/", "^openai/"])
         self.assertIs(root_cfg["labor"]["enabled"], False)
-        self.assertEqual(root_cfg["members"]["codex"]["adapter"], "exec")
+        self.assertEqual(root_cfg["models"]["codex"]["adapter"], "exec")
         self.assertEqual(root_cfg["index_file"], "")
         self.assertEqual(root_cfg["record_root"], "~/.gosanke/topics")
-        self.assertNotIn("via", root_cfg["members"]["codex"])
+        self.assertNotIn("via", root_cfg["models"]["codex"])
 
         base = self.tmp / "config.json"
         local = self.tmp / "config.local.json"
@@ -3045,7 +3069,7 @@ class TestReleasePrep(Base):
              patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GOSANKE_NO_LOCAL_CONFIG", None)
             merged = gcfg.load_config()
-            self.assertEqual(len(merged["labor"]["exclude"]), len(root_cfg["labor"]["exclude"]) + 1)
+            self.assertEqual(len(merged["labor"]["exclude"]), len(root_cfg["risk"]["block"]) + 1)
             self.assertIn("home-rule", merged["labor"]["exclude"])
             self.assertTrue(merged["members"]["antigravity"]["verify_signature"])
             self.assertTrue(merged["members"]["antigravity"]["serial"])
@@ -3069,11 +3093,18 @@ class TestReleasePrep(Base):
                 },
                 "labor": {"exclude": []},
             }, ensure_ascii=False), encoding="utf-8")
+            # 议题层不能注入脚本，原来的自动迁移断言改用受信任的本机层。
+            with self.assertRaisesRegex(ValueError, "task_script"):
+                gcfg.load_config(legacy_dir)
+            legacy_over = gcfg.read_json(legacy_dir / "config.json")
+            del legacy_over["members"]["codex"]
+            (legacy_dir / "config.json").write_text(json.dumps(legacy_over), encoding="utf-8")
+            repo_local.write_text(json.dumps({"members": {"codex": {"task_script": "old.ps1"}}}), encoding="utf-8")
             legacy_eff = gcfg.load_config(legacy_dir)
             self.assertTrue(legacy_eff["members"]["antigravity"]["verify_signature"])
             self.assertTrue(legacy_eff["members"]["antigravity"]["serial"])
             self.assertEqual(legacy_eff["members"]["antigravity"]["min_interval_sec"], 35)
-            self.assertEqual(len(legacy_eff["labor"]["exclude"]), len(root_cfg["labor"]["exclude"]) + 1)
+            self.assertEqual(len(legacy_eff["labor"]["exclude"]), len(root_cfg["risk"]["block"]) + 1)
             self.assertEqual(legacy_eff["members"]["codex"]["adapter"], "script")
             # 无快照旧议题发生安全收紧时，config_changes 与实际生效值一致
             diff_map = {c["path"]: c for c in gcfg.config_changes(legacy_dir)}
@@ -3251,7 +3282,8 @@ class TestReleasePrep(Base):
                     ms["claude"].behavior["critique"] = lambda m, s: (
                         write_output(s.output_file, {
                             "summary": "互评带力工",
-                            "reviews": [{"of": "antigravity", "agree": ["好"], "concerns": [], "missing": []}],
+                            "reviews": [{"of": who, "agree": ["好"], "concerns": [], "missing": []}
+                                        for who in ("antigravity", "codex")],
                             "labor_requests": [{"kind": "read", "prompt": "复核"}],
                         }), CallResult(True, text="完成", session_id="c1"))[1]
                 o = self.orch(t, ms, labor=DirtyLabor())
@@ -3338,9 +3370,10 @@ class TestReleasePrep(Base):
         # R2-S1：权限变化触发新开会话但未返回 thread_id 时，必须同步清除旧 SID 与沙箱记录，重启后绝不误把旧可写会话当只读续接
         fake_exe = self.tmp / "codex_r2.exe"
         fake_exe.write_text("", encoding="utf-8")
-        t_s1 = self.make_topic(mode="discuss", extra={"members": {"codex": {
-            "adapter": "exec", "exe": str(fake_exe), "sandbox": {"deliberate": "read-only"},
-        }}})
+        # 可执行文件和沙箱只能来自全局层。
+        with patch.dict(self.cfg["models"]["codex"], adapter="exec", exe=str(fake_exe),
+                        sandbox={"deliberate": "read-only"}):
+            t_s1 = self.make_topic(mode="discuss")
         st_s1 = t_s1.load_state()
         st_s1["sessions"]["deliberate:codex"] = "aaaaaaaa-1111-2222-3333-444444444444"
         st_s1["session_sandboxes"] = {"deliberate:codex": "workspace-write"}
@@ -3419,7 +3452,8 @@ class TestReleasePrep(Base):
         })
         agy._last_file().write_text(str(_time.time()), encoding="utf-8")
         slept = []
-        with patch("gosanke.agents.time.sleep", side_effect=slept.append), \
+        with patch.object(agy, "signature_ok", return_value=(True, "模拟验签")), \
+             patch("gosanke.agents.time.sleep", side_effect=slept.append), \
              patch.object(agy, "_call", return_value=CallResult(True, text="ok")):
             o_agy = self._make_o("propose")
             sp_agy = o_agy._spec("antigravity", "k", "propose", "p", o_agy.t.path("p.md"), o_agy.t.path("o.md"), None, "k")
@@ -3430,9 +3464,9 @@ class TestReleasePrep(Base):
         # R2-M1：快照 20s、全局 35s、议题显式覆盖 45s 时，load_config 和 config_changes 实际生效值均为 45
         root_cfg = gcfg.read_json(gcfg.ROOT / "config.json")
         snap_cfg = deepcopy(root_cfg)
-        snap_cfg["members"]["antigravity"]["min_interval_sec"] = 20
+        snap_cfg["models"]["antigravity"]["min_interval_sec"] = 20
         glob_cfg = deepcopy(root_cfg)
-        glob_cfg["members"]["antigravity"]["min_interval_sec"] = 35
+        glob_cfg["models"]["antigravity"]["min_interval_sec"] = 35
         glob_file = self.tmp / "glob35.json"
         glob_file.write_text(json.dumps(glob_cfg), encoding="utf-8")
         t_m1 = self.tmp / "topic_m1"

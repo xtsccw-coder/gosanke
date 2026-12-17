@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import os
 import socket
 import subprocess
@@ -21,6 +22,11 @@ def expand(p: str | os.PathLike | None) -> str:
     if not p:
         return ""
     return os.path.expandvars(os.path.expanduser(str(p)))
+
+
+def usable_script(path) -> bool:
+    script = expand(path).strip()
+    return bool(script and os.path.isfile(script) and os.access(script, os.R_OK))
 
 
 def decode(b: bytes | None) -> str:
@@ -87,6 +93,12 @@ def pid_alive(pid: int) -> bool:
         return code.value == STILL_ACTIVE
     finally:
         k32.CloseHandle(h)
+
+
+def topic_mutex_name(path: Path, purpose: str) -> str:
+    canonical = os.path.normcase(str(path.resolve()))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return f"Local\\gosanke-{purpose}-{digest}"
 
 
 class NamedMutex:

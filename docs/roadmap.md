@@ -1,8 +1,32 @@
 # 路线图：修复与发布
 
-每修一项均配套可复现原问题的离线单元测试，并经独立交叉审查后落库。
+当前公开配置采用 v2。下面先列当前行为与发布检查，后面保留早期版本的修复记录。配置示例见 [中文说明](../README.md) 与 [English](../README_EN.md)。
 
-## 第一批：严重问题（v0.2 必修，已完成）
+## v2 进展
+
+| 范围 | 已实现的行为 | 回归检查 |
+|---|---|---|
+| 模型与兼容 | `models` 登记接口，`brains` 选大脑，`workers` 选力工。兼任共享额度。v1 分层转换，旧 magpie 不会自动获得工具权限。 | `test_step1.py`，有无快照、同名隔离、接口更换、强度和启动互斥 |
+| 调度 | 按任务能力派工，历史执行者回避审查，缺本地审查者交人工。 | `test_step2.py`，多人互评、兼任、额度和返工 |
+| 代理 | 公开 `risk.block=[]`，`risk.warn` 提醒 Google 系代理封号、`^auto/` 路由与计费、`^openai/` 订阅额度三类风险。本机旧 `labor.exclude` 仍可硬阻断。 | `test_step3.py`，解析真实型号后复检、官方渠道豁免、强制 `--bare` |
+| 接口与材料 | `claude-cli`、`codex-cli`、`agy`、`magpie`、`openai-api`、`anthropic-api` 支持按阶段配置，映射见[设计文档](design.md)。双 API 大脑与一个 magpie 力工见[配置示例](../config.local.example.json)。 | `test_step4.py`，本地假服务检查 `share_files`、补交和人工核验 |
+| 工作台 | 设置预览与保存、本次覆盖、只读快照、新建议题、网页批准、打回和回答。仅回环访问，同源、令牌、白名单、去重、审计和互斥共同保护写入。 | `test_step5a.py`、`test_webui.py`，含过期决策与预览冲突 |
+
+## 发布前检查
+
+1. 运行 `python -B -X utf8 -m unittest discover -s tests`、`python -B -X utf8 tools/check_release_hygiene.py` 和 `git diff --check`。检查源码与包内默认一致，三家 CLI 型号留空，Codex 直连 `exec`，力工名单为空，无本机配置进入发布文件。
+2. 分别隔离和加载本机配置，核对大脑、力工、警告与硬阻断。用 `doctor` 检查已选接口。只读回放旧议题，确认状态和快照未被改写。
+3. 在源码树外的干净环境安装 wheel，检查两个入口、`--help`、默认配置、20 个提示词、工作台静态文件及多尺寸 ICO。CI 另查 PowerShell 5.1 脚本编码和语法。
+4. 离线测试无法确认各厂商线上型号与档位的兼容性。发布前若有实机授权，再核实 agy 完整标签与原生强度、Codex 续接、magpie 工具调用及 HTTP 端点。检查桌面图标显示效果。
+
+## 尚待维护者决定
+
+- 选择许可证并同步 `LICENSE` 与包元数据。
+- 正式公开前确认发布历史范围，避免公开含本机信息的早期提交。
+
+## 历史修复记录
+
+### 第一批：严重问题（v0.2 必修，已完成）
 
 | # | 问题 | 改法要点 |
 |---|---|---|
@@ -39,7 +63,7 @@
 13. ✅ 力工开工前补建执行目录（`test_labor_recreates_execution_dir`）
 14. ✅ 跳过任务不接受附言，帮助与参数一致（`test_skip_help_rejects_note`）
 
-## 第二批：一般问题与观察台（已完成）
+### 第二批：一般问题与观察台（已完成）
 
 - ✅ **越界检测与 diff**：Git 根目录与子目录换算、暂存改动、点文件/Windows 大小写/通配符、非 Git 超上限补扫（`test_git_subdir_watch_diff`、`test_scope_segments`、`test_watch_beyond_limit`、`test_git_index_prefix_case_rename`、`test_walk_watch_case_dedup`、`test_walk_case_across_cutoffs`、`test_wildcard_directory_descendants`）
 - ✅ **JSON 协议**：围栏宽度与倒序解析、禁止从截断对象提取局部结果、尾逗号与字段类型校验、提案/评审/投票最低内容与任务 ID 限制（`test_json_priority_and_truncation`、`test_json_reverse_complete_blocks`、`test_unfinished_file_needs_fix`、`test_json_strings_and_types`、`test_json_invalid_fields_are_errors`、`test_minimum_content`、`test_critique_must_review_real_peer`、`test_task_ids_and_reviewer`、`test_fence_width_and_bare_objects`、`test_agree_empty_dissent_list`）
@@ -47,9 +71,9 @@
 - ✅ **失败处理**：只读失败快照、补交额度即停、续接失败清会话免费重试一次、词边界防误判、混合编码逐行解码（`test_readonly_failures_snapshot`、`test_fix_quota_stops`、`test_resume_free_retry_and_sessions`、`test_resume_write_and_fix`、`test_resume_error_after_writing_stops`、`test_resume_budget_rechecks_project`、`test_adapter_empty_and_limits`、`test_decode_mixed_lines`、`test_resume_word_boundaries`）
 - ✅ **力工与 CLI**：统一计费与持久限额、现查模型不静默改派、支持阶段白名单、`doctor`/`revive`/`--set` 校验、后台启动 3 秒取锁确认（`test_labor_budget_resume_and_status`、`test_labor_limits_persist`、`test_labor_lookup_and_bad_payload`、`test_labor_request_phases`、`test_doctor_worker_verdict`、`test_revive_only_releases_members`、`test_set_conflict`、`test_start_checks_child`、`test_fast_child_exit_codes`）
 - ✅ **反重力安全**：精确核对 `O=Google LLC` 签名、排队 0.5s 分片与中断取消、时间记录异常保守等待（`test_agy_exact_signer_before_version`、`test_agy_queue_and_cancellation`、`test_parallel_interrupt_cancels_queue`、`test_agy_interval_io_failure`）
-- ✅ **只读本地观察台（`gosanke web`）**：`127.0.0.1` 绑定、Host 防重绑定、只读文件沙盒、Edge/Chrome 独立窗口与自动退出（`tests/test_webui.py` 全量测试）
+- ✅ **早期本地观察台（现已升级为工作台）**：`127.0.0.1` 绑定、Host 防重绑定、只读文件沙盒、Edge/Chrome 独立窗口与自动退出（`tests/test_webui.py` 全量测试）
 
-## 第三批：设计改进（已完成）
+### 第三批：设计改进（已完成）
 
 1. **按阶段切分会话**：协商共用会话；每项任务执行独立会话；每次审查与收尾开新会话。 ✅ 已完成（`test_sessions_split_by_phase_and_task`、`test_legacy_flat_session_migrates_only_for_deliberate`、`test_read_fix_after_budget_uses_new_session`）
 2. **盲写真隔离**：`propose` 隐藏账本与议题目录；缺席与告警等整轮结束后统一写账本。 ✅ 已完成（`test_propose_blind_prompt_hides_ledger_and_topic_dir`、`test_propose_defers_absent_ledger_until_round_end`）
@@ -60,14 +84,3 @@
 7. **独立收尾核验人**：`--finalizer` 可指定另一家做最终核验，缺席回退主席。 ✅ 已完成（`test_custom_finalizer_runs_independent_finalize`、`test_custom_finalizer_absent_falls_back_to_chair`、`test_cli_finalizer_option_and_disabled_error`）
 8. **主席留痕**：计划与结论固定记录已定事项、关键异议、待验证项及真实参与/缺席成员（含执行/审查阶段缺席跟踪）。 ✅ 已完成（`test_chair_audit_trail_injected_and_normalized`、`test_batch3_review_polish_fixes`）
 9. 暂不做：`git worktree` 并行执行；强制唱反调（魔鬼代言人）。
-
-## 开源发布前清单
-
-1. ✅ **去掉本机专属内容**：`config.json` 仅保留通用默认值并同步包内 `gosanke/config.default.json`；本机路径与模型分层到 gitignored `config.local.json`（及 `~/.gosanke/config.local.json`）；默认推荐 Claude 用 Opus、模型由使用者自选（`test_config_local_layering_and_sync`）。
-2. ✅ **不依赖私人脚本**：`CodexMember` 默认直连官方 `codex exec --json`（支持 `PATH` 与 Microsoft Store `OpenAI.Codex` 自动定位），保留可选 `script` 适配器与可选网关；`labor` 默认关闭，本地代理与 OpenAI 兼容接口均改为可选（`test_codex_exec_adapter_new_resume_and_errors`、`test_optional_labor_without_script`）。
-3. ✅ **只用官方命令行声明**：中英文 README 明确仅调用官方 CLI、不抽取不转发凭据、ToS 与账号风险由使用者自担。
-4. ✅ **说明平台限制**：文档、`pyproject.toml` 与 CLI 入口明示当前仅支持 Windows（命名互斥量、作业对象、Authenticode、PowerShell），非 Windows 平台给出清晰提示（`test_non_windows_friendly_exit`）。
-5. ✅ **文档与内部材料整理**：新增英文 `README_EN.md` 并保留更新后的中文 `README.md`；泛化 `docs/design.md` 冒烟记录、`docs/review-brief.md` 与 `claude-skill/SKILL.md`；新增静态隐私门禁 `tools/check_release_hygiene.py`。
-6. ✅ **工程化**：新增 `pyproject.toml`（`gosanke` / `gosanke-observer` 入口、包内 `prompts/`/`static/`/`config.default.json`）、`-m gosanke` 后台启动，以及 `.github/workflows/ci.yml`（`windows-latest` Python 3.12 离线单测 + 静态门禁 + wheel 脱离源码目录安装冒烟）。
-7. ⬜ **许可证**：待维护者选定 `MIT` 或 `Apache-2.0` 后添加 `LICENSE` 文件并更新 `pyproject.toml`。
-8. ⬜ **发布历史**：正式公开前经维护者确认，用干净的新历史（orphan 单提交分支）推送，不公开早期含本机路径的本地提交历史。

@@ -75,6 +75,41 @@ def load_extra_patterns(path: Path | None) -> list[tuple[str, re.Pattern[str]]]:
     return rules
 
 
+def check_defaults(cfg: dict) -> list[str]:
+    """直接检查发布文件，避免运行时的 v1 兼容视图或自动补值掩盖错误。"""
+    errors = []
+    interfaces = {"claude": "claude-cli", "codex": "codex-cli", "antigravity": "agy"}
+    warnings = ["gemini", "google", "antigravity", "vertex", "^auto/", "^openai/"]
+    if not isinstance(cfg, dict):
+        return ["默认配置必须是 JSON 对象。"]
+    if type(cfg.get("schema_version")) is not int or cfg["schema_version"] != 2 or "members" in cfg:
+        errors.append("默认配置必须使用 schema_version=2，不能含 members。")
+    if cfg.get("brains") != list(interfaces) or cfg.get("workers") != []:
+        errors.append("默认 brains 必须依次为 claude、codex、antigravity，workers 必须为空。")
+    labor = cfg.get("labor")
+    if (not isinstance(labor, dict) or labor.get("enabled") is not False
+            or "workers" in labor or "exclude" in labor):
+        errors.append("默认 labor.enabled 必须为 false，不能含旧 workers 或 exclude。")
+    risk = cfg.get("risk")
+    if not isinstance(risk, dict) or risk.get("block") != [] or risk.get("warn") != warnings:
+        errors.append("默认 risk.block 必须为空，risk.warn 必须覆盖 Google 系、^auto/、^openai/ 六条规则。")
+    if cfg.get("record_root") != "~/.gosanke/topics" or cfg.get("index_file") != "":
+        errors.append("默认 record_root 必须为 ~/.gosanke/topics，index_file 必须为空。")
+    models = cfg.get("models")
+    if not isinstance(models, dict) or models.keys() != interfaces.keys():
+        errors.append("默认 models 必须只登记三家 CLI。")
+        return errors
+    for mid, interface in interfaces.items():
+        model = models[mid]
+        if (not isinstance(model, dict) or model.get("interface") != interface
+                or model.get("enabled", True) is not True or model.get("model") != ""):
+            errors.append(f"默认 models.{mid} 必须启用 {interface} 并留空 model。")
+            continue
+        if mid == "codex" and (model.get("adapter") != "exec" or model.get("via", "direct") != "direct"):
+            errors.append("默认 models.codex 必须用 adapter='exec' 直连。")
+    return errors
+
+
 def check_hygiene(root: Path = ROOT, extra_patterns_file: Path | None = None) -> tuple[list[str], int]:
     errors: list[str] = []
     files, local_exposed = list_candidate_files(root)
@@ -111,17 +146,7 @@ def check_hygiene(root: Path = ROOT, extra_patterns_file: Path | None = None) ->
         pkg_cfg = json.loads(pkg_cfg_path.read_text(encoding="utf-8-sig"))
         if root_cfg != pkg_cfg:
             errors.append("config.json 与 gosanke/config.default.json 内容不一致。")
-        if root_cfg.get("labor", {}).get("enabled") is not False:
-            errors.append("默认 config.json 必须保持 labor.enabled=false。")
-        if root_cfg.get("record_root") != "~/.gosanke/topics":
-            errors.append("默认 config.json 必须保持 record_root='~/.gosanke/topics'。")
-        if root_cfg.get("index_file", "") != "":
-            errors.append("默认 config.json 必须保持 index_file=''。")
-        codex = root_cfg.get("members", {}).get("codex", {})
-        if codex.get("adapter") != "exec":
-            errors.append("默认 config.json 必须保持 members.codex.adapter='exec'。")
-        if str(codex.get("via") or "direct").strip().lower() != "direct":
-            errors.append("默认 config.json 不应启用自定义网关 via。")
+        errors.extend(check_defaults(root_cfg))
 
     return errors, len(files)
 

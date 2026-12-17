@@ -1,8 +1,4 @@
-"""御三家观察台：本地只读网页服务，配 Edge/Chrome 的应用模式窗口，实时观察议题讨论。
-
-只绑 127.0.0.1、只读、校验 Host 头（防 DNS 重绑定）；文件只能读议题目录里的文本。
-不提供任何写操作：批准、回答等仍通过命令行或经纪人 Claude 转达。
-"""
+"""本地工作台。旧接口只读，受控写操作统一经 web_api。"""
 from __future__ import annotations
 
 import http.client
@@ -10,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -20,16 +17,19 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .config import MEMBER_IDS, ROOT, load_config, per_kind
+from . import config, materials, services, web_api, web_security
+from .config import ROOT, per_kind
 from .orchestrator import KIND_TEXT, reply_hint
-from .protocol import PHASE_INFO
+from .protocol import PHASE_INFO, canonical_id
+from .registry import ModelRegistry
+from .services.settings import public_config
 from .topic import Topic, list_topics
 from .winutil import expand
 
 APP_ID = "gosanke-observer"
 STATIC = Path(__file__).resolve().parent / "static"
 STATIC_FILES = {"index.html": "text/html", "app.js": "text/javascript", "style.css": "text/css",
-                "icon.svg": "image/svg+xml"}
+                "icon.svg": "image/svg+xml", "icon.ico": "image/x-icon"}
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".log"}
 MAX_FILE = 1_000_000
 DEFAULT_PORT = 8770
@@ -92,13 +92,25 @@ def _obj(v) -> dict:
     return v if isinstance(v, dict) else {}
 
 
+def _member_text(value):
+    return materials.redact(value) if isinstance(value, str) else ""
+
+
 def members_of(cfg: dict) -> list[dict]:
+    if "models" not in cfg:
+        cfg = config.apply_overrides(cfg)
+    reg = ModelRegistry.from_config(cfg)
     out = []
-    for m in MEMBER_IDS:
-        c = _obj(_obj(cfg.get("members")).get(m))
-        out.append({"id": m, "display": c.get("display", m), "enabled": bool(c.get("enabled", True)),
-                    "model": str(per_kind(c.get("model"), "deliberate") or ""),
-                    "effort": str(per_kind(c.get("effort"), "deliberate") or ""), "max_calls": c.get("max_calls")})
+    for mid in dict.fromkeys([*cfg["brains"], *cfg["workers"], *reg.models]):
+        entry = reg.models[mid]
+        c = entry.settings
+        roles = [role for role, ids in (("brain", cfg["brains"]), ("worker", cfg["workers"])) if mid in ids]
+        name = per_kind(c.get("model"), "deliberate", "")
+        out.append(dict(id=mid, display=_member_text(c.get("display")) or mid, enabled=entry.enabled, roles=roles,
+                        interface=entry.interface, capabilities=sorted(entry.capabilities), model=name,
+                        resolved_model=c.get("resolved_model", "" if name.startswith("pick:") else name),
+                        effort=per_kind(c.get("effort"), "deliberate", ""), max_calls=c.get("max_calls"),
+                        note=_member_text(c.get("note"))))
     return out
 
 
@@ -115,10 +127,21 @@ def in_flight(t: Topic, members: list[dict]) -> list[dict]:
     if starts:
         text = text[starts[-1].start():]
     by_name = {m["display"]: m["id"] for m in members}
+    by_name.update({m["id"]: m["id"] for m in members})
+
+    def identify(who):
+        stable = re.search(r"\[(?:id=)?([a-zA-Z0-9_:-]+)\]", who)
+        if stable and stable[1] in by_name:
+            return by_name[stable[1]]
+        if who.startswith("力工 "):
+            label = who[3:]
+            return by_name.get("labor:" + label) or by_name.get(label, "labor:" + label)
+        return by_name.get(who, who)
+
     live: dict[tuple[str, str], dict] = {}
 
     def item(who: str, phase_name: str, when: str) -> dict:
-        member = by_name.get(who) or ("labor:" + who[3:] if who.startswith("力工 ") else who)
+        member = identify(who)
         return {"member": member, "who": who, "phase": PHASE_BY_NAME.get(phase_name, ""),
                 "phase_name": phase_name, "since": when, "fixing": False}
 
@@ -127,11 +150,11 @@ def in_flight(t: Topic, members: list[dict]) -> list[dict]:
         if not m:
             gone = ABSENT_RE.match(line)  # 缺席的成员不再有进行中的调用
             if gone:
-                for key in [k for k in live if k[0] == gone[1]]:
+                for key in [k for k in live if k[0] == identify(gone[1])]:
                     live.pop(key)
             continue
         when, who, phase_name, act = m.groups()
-        key = (who, phase_name)
+        key = (identify(who), phase_name)
         if act == "开始":
             live[key] = item(who, phase_name, when)
         elif act == "JSON 不合格":
@@ -186,6 +209,28 @@ def topic_view(t: Topic) -> dict:
         raise ValueError("state.json 不是对象")
     cfg = t.config()
     members = members_of(cfg)
+    reg = ModelRegistry.from_config(cfg)
+    roster = {row["id"]: row for row in members}
+    saved = st.get("roster")
+    if isinstance(saved, dict):
+        saved = [{"id": k, **v} for k, v in saved.items() if isinstance(v, dict)]
+    for row in _dicts(saved):
+        mid = row.get("id")
+        if isinstance(mid, str) and mid:
+            base = roster.setdefault(mid, dict(id=mid, display=mid, roles=[], interface="", capabilities=[],
+                                              model="", resolved_model="", effort="", max_calls=None,
+                                              enabled=True, note=""))
+            for k in base.keys() & row.keys():
+                value = row[k]
+                if k in ("roles", "capabilities"):
+                    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+                        base[k] = value
+                elif k == "max_calls":
+                    if value is None or type(value) is int:
+                        base[k] = value
+                elif type(value) is type(base[k]):
+                    base[k] = _member_text(value) if isinstance(value, str) else value
+    members = list(roster.values())
     bad = 0
     results = []
     raw_results = st.get("results")
@@ -207,6 +252,10 @@ def topic_view(t: Topic) -> dict:
             "diff": _exists(t, f"执行/{m[1]}_a{m[2]}_diff.md") if m else None,
         })
     results.sort(key=lambda r: (r["time"], r["key"]))
+    for result in results:
+        resolved = result["usage"].get("resolved_model")
+        if result["member"] in roster and isinstance(resolved, str) and resolved:
+            roster[result["member"]]["resolved_model"] = resolved
     tasks, task_map = [], _obj(st.get("tasks"))
     for tid in st.get("task_order") if isinstance(st.get("task_order"), list) else []:
         task = task_map.get(tid) if isinstance(tid, str) else None
@@ -227,6 +276,14 @@ def topic_view(t: Topic) -> dict:
     plans = sorted((p.relative_to(t.dir).as_posix() for p in (t.dir / "计划").glob("plan_v*.json")),
                    key=lambda s: int(re.sub(r"\D", "", Path(s).stem) or 0)) if (t.dir / "计划").is_dir() else []
     counters = _obj(st.get("counters"))
+    counts = {}
+    for mid, value in _obj(counters.get("members")).items():
+        key = canonical_id(mid, reg.models, reg.workers) or mid
+        counts[key] = counts.get(key, 0) + _num(value)
+    try:
+        actions = services.actions(t, state=st)
+    except (KeyError, TypeError, ValueError):
+        actions = {"actions": [], "pending_id": None, "state_revision": None}
     if shutil.which("gosanke"):
         cli_cmd = "gosanke"
     elif (ROOT / "gosanke.cmd").is_file():
@@ -236,12 +293,15 @@ def topic_view(t: Topic) -> dict:
         cli_cmd = "python -m gosanke"
     return {
         "app": APP_ID, "stamp": stamp, **topic_summary(t, st, pid),
+        **actions, "team_name": st.get("team_name") or cfg.get("team_name", ""),
+        "brains": st.get("brains", list(reg.brains)), "workers": st.get("workers", list(reg.workers)),
+        "roster": members,
         "cli": cli_cmd,
         "policy": str(st.get("policy") or ""), "chair": str(st.get("chair") or ""),
         "project_dir": str(st.get("project_dir") or ""),
         "revision": _num(st.get("revision")), "plan_version": _num(st.get("plan_version")),
         "critique": bool(cfg.get("critique", True)), "labor_enabled": bool(_obj(cfg.get("labor")).get("enabled")),
-        "counters": {"total": _num(counters.get("total")), "members": _obj(counters.get("members"))},
+        "counters": {"total": _num(counters.get("total")), "members": counts},
         "absent": _obj(st.get("absent")), "members": members, "pending_human": pending,
         "tasks": tasks, "plan": st.get("plan") if isinstance(st.get("plan"), dict) else None, "plans": plans,
         "results": results, "labor": _dicts(st.get("labor")), "warnings": _dicts(st.get("warnings")),
@@ -252,16 +312,41 @@ def topic_view(t: Topic) -> dict:
     }
 
 
+def _sensitive_part(part):
+    return (part.startswith(".") or materials._SENSITIVE.search(part)
+            or re.search(r"(?i)(?:^|[._-])(?:api[_-]?)?keys?(?:[._-]|$)|auth(?:orization)?[._-]|config\.local", part))
+
+
 def read_text(t: Topic, rel: str, tail: int = 0) -> dict | None:
-    if not rel or "\0" in rel or Path(rel).anchor:  # 只收议题目录里的相对路径
+    if not rel or "\0" in rel or ":" in rel or Path(rel).anchor:
         return None
-    p = (t.dir / rel).resolve()
+    p = t.dir
+    for part in Path(rel).parts:
+        p /= part
+        if _sensitive_part(part) or not materials._plain(p):
+            return None
     try:
-        p.relative_to(t.dir)
-    except ValueError:
+        p = p.resolve(strict=True)
+        if any(_sensitive_part(part) for part in p.relative_to(t.dir).parts):
+            return None
+    except (OSError, RuntimeError, ValueError):
         return None
     if p.suffix.lower() not in TEXT_SUFFIXES or not p.is_file():
         return None
+    if p.name.lower() in ("config.snapshot.json", "config.json"):
+        if p.name.lower() == "config.json" or p.parent != t.dir:
+            return None
+        # 快照必须先脱敏再截断，否则 tail 可以绕过 JSON 字段过滤。
+        try:
+            data = config.read_json(p)
+            public = public_config(config._merge_layer({}, data, snapshot=True))
+            raw = json.dumps(public, ensure_ascii=False, indent=2).encode()
+        except (ValueError, TypeError, KeyError, OSError):
+            return None
+        limit = min(tail, MAX_FILE) if tail > 0 else MAX_FILE
+        data = raw[-limit:] if tail > 0 else raw[:limit]
+        return dict(path=p.name, size=len(raw), truncated=len(raw) > limit, from_end=tail > 0,
+                    text=data.decode("utf-8", "replace"))
     size = p.stat().st_size
     limit = min(tail, MAX_FILE) if tail > 0 else MAX_FILE
     with p.open("rb") as f:
@@ -278,10 +363,17 @@ def read_text(t: Topic, rel: str, tail: int = 0) -> dict | None:
 class ObserverServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, addr, cfg: dict, *, include_local: bool | None = None):
+    def __init__(self, addr, cfg: dict, *, include_local: bool | None = None, local_path=None):
+        if addr[0] != "127.0.0.1":
+            raise ValueError("工作台仅允许绑定 127.0.0.1")
         super().__init__(addr, Handler)
         self.cfg = cfg
         self.include_local = include_local
+        self.sessions = web_security.Sessions()
+        isolated = include_local is False or (include_local is None and os.environ.get("GOSANKE_NO_LOCAL_CONFIG"))
+        if local_path is None and not isolated:
+            local_path = config._local_config_paths(config.DEFAULT_CONFIG)[-1]
+        self.api = web_api.Workbench(self, local_path)
         self.last_hit = time.monotonic()
         self._summaries: dict[str, tuple] = {}
 
@@ -310,7 +402,8 @@ class ObserverServer(ThreadingHTTPServer):
         return out
 
     def topics(self) -> dict[str, Path]:
-        return {p.name: p for p in list_topics(self.cfg)}
+        return {p.name: p for p in list_topics(self.cfg)
+                if materials._plain(p) and materials._plain(p / "state.json")}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -332,14 +425,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+        if code >= 400 and self.command == "POST" and not getattr(self, "body_read", False):
+            # Windows 若带着未收完的请求体直接关闭套接字，可能用 RST 吞掉 403/413。
+            # 先结束发送，再有限地排空输入。绝不按不可信的 Content-Length 分配内存。
+            try:
+                self.connection.shutdown(socket.SHUT_WR)
+                self.connection.settimeout(0.1)
+                for _ in range(5):
+                    if not self.connection.recv(65536):
+                        break
+            except OSError:
+                pass
 
     def _json(self, obj, code: int = 200) -> None:
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json")
 
     def _host_ok(self) -> bool:
-        port = self.server.server_address[1]
-        host = (self.headers.get("Host") or "").strip().lower()
-        return host in {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        return web_security.host_ok(self.headers, self.server.server_address[1])
 
     def do_GET(self) -> None:  # noqa: N802
         if not self._host_ok():
@@ -354,7 +456,9 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/static/"):
                 return self._static(path[len("/static/"):])
             if path == "/favicon.ico":
-                return self._static("icon.svg")
+                return self._static("icon.ico")
+            if path.startswith("/api/v1/"):
+                return web_api.handle(self, path)
             if path == "/api/ping":
                 return self._json({"app": APP_ID})
             if path == "/api/topics":
@@ -374,15 +478,23 @@ class Handler(BaseHTTPRequestHandler):
                 doc = read_text(t, q.get("path", ""), tail)
                 return self._json(doc) if doc else self._json({"error": "不能读这个文件"}, 404)
             return self._json({"error": "没有这个接口"}, 404)
-        except Exception as e:  # noqa: BLE001 - 观察台不能因为一个坏议题崩掉
-            return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+        except Exception as e:  # 一个坏议题不能拖垮服务，也不回显配置错误。
+            message = "state.json 不是对象" if str(e).startswith("state.json 不是对象") else "读取议题失败"
+            return self._json({"error": message}, 500)
 
     do_HEAD = do_GET
 
     def _refuse(self) -> None:
         self._send(405, b"read-only", "text/plain")
 
-    do_POST = do_PUT = do_DELETE = do_PATCH = _refuse
+    do_PUT = do_DELETE = do_PATCH = _refuse
+
+    def do_POST(self) -> None:
+        if not self._host_ok():
+            return self._json({"error": "forbidden"}, 403)
+        if not self.path.startswith("/api/v1/") or "?" in self.path or "#" in self.path:
+            return self._refuse()
+        return web_api.handle(self, self.path)
 
     def _topic(self, name: str) -> Topic | None:
         p = self.server.topics().get(name)
@@ -391,7 +503,12 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, name: str) -> None:
         if name not in STATIC_FILES:
             return self._send(404, b"not found", "text/plain")
-        self._send(200, (STATIC / name).read_bytes(), STATIC_FILES[name])
+        data = (STATIC / name).read_bytes()
+        if name == "index.html":
+            token = self.server.sessions.issue()
+            meta = f'<meta name="gosanke-bootstrap" content="{token}">'
+            data = data.replace(b"<head>", b"<head>\n" + meta.encode(), 1)
+        self._send(200, data, STATIC_FILES[name])
 
 
 # ---------- 窗口 ----------
@@ -458,7 +575,7 @@ def serve(cfg: dict, port: int = DEFAULT_PORT, open_mode: str = "window", *,
     port = srv.server_address[1]
     url = f"http://127.0.0.1:{port}/"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    _say(f"御三家观察台：{url}（只读；Ctrl+C 结束）")
+    _say(f"gosanke 工作台：{url}（Ctrl+C 结束）")
     try:
         if open_mode == "window":
             proc = open_window(url, profile)

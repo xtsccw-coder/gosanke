@@ -1,5 +1,4 @@
 "use strict";
-/* 御三家观察台：只读，每 2 秒拉一次议题状态（没变化时服务端只回 unchanged）。 */
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -9,12 +8,12 @@
   // ---------- 文案 ----------
   const I18N = {
     zh: {
-      app_name: "御三家观察台", app_sub: "gosanke · 实时议事", search: "搜索议题",
-      no_topics: "还没有议题。用 gosanke new 立项后会出现在这里。", pick: "从左边选一个议题",
+      app_name: "gosanke 工作台", search: "搜索议题",
+
       conn_ok: "实时同步中", conn_lost: "连接中断，重试中…",
       tab_talk: "讨论", tab_plan: "计划", tab_ledger: "账本", tab_log: "运行日志", tab_brief: "议题原文", tab_result: "结论", tab_overview: "概况",
       st_running: "运行中", st_waiting: "等待主人", st_done: "已完结", st_idle: "未在运行", st_cancelled: "已取消",
-      created: "立项", took: "历时",
+
       step_propose: "各自出方案", step_critique: "交叉评审", step_synthesize: "主席综合", step_vote: "表决",
       step_approve: "主人批准", step_execute: "执行与审查", step_finalize: "收尾总结", step_done: "完结",
       skipped: "已跳过", auto: "自动",
@@ -26,29 +25,32 @@
       version: (n) => `第 ${n} 版`, attempt: (n) => `第 ${n} 次`,
       ph_propose: "出方案", ph_critique: "评审", ph_synthesize: "综合", ph_vote: "表决",
       ph_execute: "执行", ph_review: "审查", ph_finalize: "收尾",
-      thinking: (p) => `正在${p}`, fixing: "JSON 不合格，正在补交",
+
+      fixing: "JSON 不合格，正在补交",
       chair: "主席", reused: "复用", failed: "调用失败",
       act_data: "结构化", act_text: "原文", act_prompt: "提示词", act_raw: "原始输出", act_diff: "改动 diff", act_exec: "执行汇报", act_review: "审查意见",
       v_agree: "同意", v_amend: "修改后同意", v_dissent: "反对",
       asks: "向主人提问", labor_req: (n) => `请求力工 ${n} 项`, concerns: "顾虑", agrees: "认同", missing: "遗漏",
       amendments: "修改意见", dissent: "异议", changed: "改动文件", issues: "问题", no_issues: "没有发现问题",
-      followups: "后续事项", approach: "方案", risks: (n) => `风险 ${n} 条`, tasks_n: (n) => `任务 ${n} 个`,
+
+      tasks_n: (n) => `任务 ${n} 个`,
       human: "主人", replied: "已回复",
       action: { approve: "批准", skip: "跳过", reject: "打回", answer: "回答" },
-      kind: { approve_plan: "批准计划", questions: "回答主席的问题", escalation: "裁决分歧", members: "成员不足", budget: "调用次数到预算上限", approve_task: "批准任务开工", task_blocked: "任务卡住", human_task: "主人亲自做的任务", scope_violation: "越界改动暂停" },
+      kind: { local_review: "本地核验", approve_plan: "批准计划", questions: "回答主席的问题", escalation: "裁决分歧", members: "成员不足", budget: "调用次数到预算上限", approve_task: "批准任务开工", task_blocked: "任务卡住", human_task: "主人亲自做的任务", scope_violation: "越界改动暂停" },
       r_approve: "批准", r_reject: "打回修订", r_answer: "回答", r_chair: "按主席计划", r_counter: "采纳反提案（按选项字母）", r_ruling: "自己裁决",
       r_retry: "处理好之后重试", r_budget: "追加调用次数", r_cancel: "放弃议题", r_start: "开工", r_skip: "跳过这个任务", r_guide: "给指示后重试", r_done: "做完后", r_resume: "续跑",
       r_continue: "确认改动并继续", r_scope_guide: "给指示处理或重做",
       ph_opinion: "意见", ph_answer: "你的回答", ph_ruling: "裁决内容", ph_guide: "指示", ph_note: "说明", ph_labor: "查资料",
       render_fallback: "格式异常，只显示摘要", bad_records: (n) => `有 ${n} 条记录格式损坏，已跳过`, topic_fail: "这个议题读取失败",
       lab_done: "完成", lab_skipped: "未派发", lab_running: "进行中", lab_lost: "中断，未收到结果",
-      tail_only: "文件太长，只显示最新的一部分。", server_gone: "观察台服务已退出，请重新打开窗口",
-      pending_title: "等待主人决定", see_plan: "查看计划", pending_tip: "在 Claude Code 里告诉 Claude 你的决定，或在终端运行：",
+      tail_only: "文件太长，只显示最新的一部分。",
+
+      see_plan: "查看计划",
       copy: "复制", copied: "已复制到剪贴板",
-      idle_title: "调度器没有在运行", idle_tip: "可能被中断了。在终端运行下面的命令续跑：",
+      idle_title: "调度器没有在运行",
       members: "成员", budget: "调用预算", tasks: "任务", warnings: "警告", labor: "力工", project: "项目目录",
       m_idle: "待命", m_absent: "缺席", m_off: "未参加", m_done: "已结束",
-      member_calls: "成员", labor_calls: "力工",
+
       plan_none: "还没有计划。主席综合之后会出现在这里。", plan_ver: (n) => `第 ${n} 版计划`, current: "当前",
       owner: "负责", reviewer: "审查", depends: "依赖", files: "文件", acceptance: "验收标准", instructions: "说明",
       open_dis: "未决分歧", questions: "向主人提问", changes: "相比上一版", action_items: "行动项",
@@ -56,22 +58,22 @@
       loading: "加载中…", empty: "（空）", load_fail: "加载失败", truncated: "文件太长，只显示了一部分。",
       close: "关闭", no_file: "没有这个文件",
       talk_empty: "成员们还没有发言。", attempts: (n) => `尝试 ${n} 次`,
-      theme_dark: "深色", theme_light: "浅色",
+
       task_status: { pending: "待做", reviewing: "待审查", rework: "待返工", done: "完成", skipped: "跳过", failed: "失败", blocked: "卡住" },
       outcome: { success: "完成", partial: "部分完成", failed: "失败" },
       mode: { work: "协商加执行", discuss: "只协商出结论" },
       policy: { plan: "计划需主人批准", auto: "全程自主", strict: "逐个任务批准" },
       verdict: { pass: "通过", fail: "不通过", rework: "要返工" },
-      exec_status: { done: "完成", partial: "部分完成", blocked: "卡住" },
-      names: { claude: "Claude", codex: "Codex", antigravity: "反重力", human: "主人" },
+
+
     },
     en: {
-      app_name: "Gosanke Observer", app_sub: "live council of three", search: "Search topics",
-      no_topics: "No topics yet. Create one with gosanke new.", pick: "Pick a topic on the left",
+      app_name: "Gosanke Workbench", search: "Search topics",
+
       conn_ok: "Live", conn_lost: "Disconnected, retrying…",
       tab_talk: "Discussion", tab_plan: "Plan", tab_ledger: "Ledger", tab_log: "Run log", tab_brief: "Brief", tab_result: "Conclusion", tab_overview: "Overview",
       st_running: "Running", st_waiting: "Waiting for you", st_done: "Finished", st_idle: "Not running", st_cancelled: "Cancelled",
-      created: "Created", took: "Elapsed",
+
       step_propose: "Proposals", step_critique: "Cross-review", step_synthesize: "Synthesis", step_vote: "Vote",
       step_approve: "Your approval", step_execute: "Execute & review", step_finalize: "Wrap-up", step_done: "Done",
       skipped: "skipped", auto: "auto",
@@ -81,84 +83,59 @@
       sec_task: "Task", sec_finalize: "Wrap-up", sec_finalize_sub: "The chair verifies and writes the conclusion",
       sec_live: "In progress", sec_live_sub: "Waiting for these calls to return", sec_other: "Other",
       version: (n) => `v${n}`, attempt: (n) => `attempt ${n}`,
-      ph_propose: "propose", ph_critique: "review", ph_synthesize: "synthesize", ph_vote: "vote",
-      ph_execute: "execute", ph_review: "review", ph_finalize: "wrap up",
-      thinking: (p) => `Working: ${p}`, fixing: "Invalid JSON, resubmitting",
+      ph_propose: "Proposal", ph_critique: "Cross-review", ph_synthesize: "Synthesis", ph_vote: "Vote",
+      ph_execute: "Execution", ph_review: "Task review", ph_finalize: "Wrap-up",
+
+      fixing: "Invalid JSON, resubmitting",
       chair: "Chair", reused: "reused", failed: "Call failed",
       act_data: "Structured", act_text: "Text", act_prompt: "Prompt", act_raw: "Raw output", act_diff: "Diff", act_exec: "Report", act_review: "Review",
       v_agree: "Agree", v_amend: "Agree with changes", v_dissent: "Dissent",
-      asks: "Questions for you", labor_req: (n) => `${n} worker request(s)`, concerns: "Concerns", agrees: "Agrees", missing: "Missing",
+      asks: "Questions for you", labor_req: (n) => `${n} worker request${n === 1 ? "" : "s"}`, concerns: "Concerns", agrees: "Agrees", missing: "Missing",
       amendments: "Amendments", dissent: "Dissent", changed: "Changed files", issues: "Issues", no_issues: "No issues found",
-      followups: "Follow-ups", approach: "Approach", risks: (n) => `${n} risk(s)`, tasks_n: (n) => `${n} task(s)`,
+
+      tasks_n: (n) => `${n} task${n === 1 ? "" : "s"}`,
       human: "You", replied: "Replied",
       action: { approve: "Approved", skip: "Skipped", reject: "Sent back", answer: "Answered" },
-      kind: { approve_plan: "Approve the plan", questions: "Answer the chair", escalation: "Settle a disagreement", members: "Not enough members", budget: "Call budget reached", approve_task: "Approve a task", task_blocked: "Task blocked", human_task: "Your own task", scope_violation: "Paused on scope violation" },
+      kind: { local_review: "Local verification", approve_plan: "Approve the plan", questions: "Answer the chair", escalation: "Settle a disagreement", members: "Not enough members", budget: "Call budget reached", approve_task: "Approve a task", task_blocked: "Task blocked", human_task: "Your own task", scope_violation: "Paused on scope violation" },
       r_approve: "Approve", r_reject: "Send back", r_answer: "Answer", r_chair: "Go with the chair", r_counter: "Take the counter-proposal (by letter)", r_ruling: "Your own ruling",
       r_retry: "Retry once fixed", r_budget: "Add calls", r_cancel: "Give up", r_start: "Start", r_skip: "Skip this task", r_guide: "Retry with guidance", r_done: "When done", r_resume: "Resume",
       r_continue: "Approve changes and continue", r_scope_guide: "Reply with guidance",
       ph_opinion: "feedback", ph_answer: "your answer", ph_ruling: "your ruling", ph_guide: "guidance", ph_note: "note", ph_labor: "research",
-      render_fallback: "Malformed; summary only", bad_records: (n) => `${n} malformed record(s) skipped`, topic_fail: "Failed to read this topic",
+      render_fallback: "Malformed; summary only", bad_records: (n) => `${n} malformed record${n === 1 ? "" : "s"} skipped`, topic_fail: "Failed to read this topic",
       lab_done: "done", lab_skipped: "not dispatched", lab_running: "running", lab_lost: "interrupted, no result",
-      tail_only: "File is long; showing the latest part.", server_gone: "Observer server stopped; reopen the window",
-      pending_title: "Waiting for your decision", see_plan: "View plan", pending_tip: "Tell Claude in Claude Code, or run in a terminal:",
+      tail_only: "File is long; showing the latest part.",
+
+      see_plan: "View plan",
       copy: "Copy", copied: "Copied",
-      idle_title: "The scheduler is not running", idle_tip: "It may have been interrupted. Resume with:",
+      idle_title: "The scheduler is not running",
       members: "Members", budget: "Call budget", tasks: "Tasks", warnings: "Warnings", labor: "Workers", project: "Project",
       m_idle: "Idle", m_absent: "Absent", m_off: "Not in this topic", m_done: "Done",
-      member_calls: "members", labor_calls: "workers",
+
       plan_none: "No plan yet. It appears after the chair's synthesis.", plan_ver: (n) => `Plan v${n}`, current: "current",
       owner: "Owner", reviewer: "Reviewer", depends: "Depends on", files: "Files", acceptance: "Acceptance", instructions: "Instructions",
       open_dis: "Open disagreements", questions: "Questions for you", changes: "Changes from previous", action_items: "Action items",
       goal: "Goal", conclusion: "Conclusion", rationale: "Rationale",
       loading: "Loading…", empty: "(empty)", load_fail: "Failed to load", truncated: "File is long; showing part of it.",
       close: "Close", no_file: "File not found",
-      talk_empty: "No one has spoken yet.", attempts: (n) => `${n} attempt(s)`,
-      theme_dark: "Dark", theme_light: "Light",
+      talk_empty: "No one has spoken yet.", attempts: (n) => `${n} attempt${n === 1 ? "" : "s"}`,
+
       task_status: { pending: "To do", reviewing: "In review", rework: "Rework", done: "Done", skipped: "Skipped", failed: "Failed", blocked: "Blocked" },
       outcome: { success: "Success", partial: "Partial", failed: "Failed" },
       mode: { work: "Discuss & execute", discuss: "Discuss only" },
       policy: { plan: "Plan needs approval", auto: "Fully autonomous", strict: "Approve every task" },
       verdict: { pass: "Pass", fail: "Fail", rework: "Rework" },
-      exec_status: { done: "Done", partial: "Partial", blocked: "Blocked" },
-      names: { claude: "Claude", codex: "Codex", antigravity: "Antigravity", human: "You" },
+
+
     },
   };
   const FIELDS = {
-    zh: { summary: "摘要", understanding: "理解", approach: "方案", risks: "风险", tasks: "任务", questions_for_user: "向主人提问", labor_requests: "力工请求", reviews: "评审", of: "评审对象", agree: "认同", concerns: "顾虑", missing: "遗漏", point: "要点", failure_mode: "失败模式", severity: "严重度", self_revision: "自我修订", goal: "目标", open_disagreements: "未决分歧", changes_from_previous: "相比上一版", vote: "表决", amendments: "修改意见", dissent: "异议", counter_proposal: "反提案", status: "状态", changed_files: "改动文件", verification: "自测", needs_human: "需要主人", verdict: "审查结论", issues: "问题", verified: "已核实", outcome: "结局", followups: "后续事项", conclusion: "结论", rationale: "理由", action_items: "行动项", id: "编号", title: "标题", owner: "负责人", reviewer: "审查人", files: "文件", depends: "依赖", instructions: "说明", acceptance: "验收标准", kind: "类型", worker: "力工", prompt: "任务", why: "理由", fix: "建议修法", evidence: "证据", file: "文件", line: "行", text: "内容", question: "问题", options: "选项", recommendation: "建议" },
+    zh: { summary: "摘要", understanding: "理解", approach: "方案", risks: "风险", tasks: "任务", questions_for_user: "向主人提问", labor_requests: "力工请求", reviews: "评审", of: "评审对象", agree: "认同", concerns: "顾虑", missing: "遗漏", point: "要点", failure_mode: "失败模式", severity: "严重度", self_revision: "自我修订", goal: "目标", open_disagreements: "未决分歧", changes_from_previous: "相比上一版", vote: "表决", amendments: "修改意见", dissent: "异议", counter_proposal: "反提案", status: "状态", changed_files: "改动文件", verification: "自测", needs_human: "需要主人", verdict: "审查结论", issues: "问题", verified: "已核实", outcome: "结局", followups: "后续事项", conclusion: "结论", rationale: "理由", action_items: "行动项", id: "编号", title: "标题", owner: "负责人", reviewer: "审查人", files: "文件", depends: "依赖", instructions: "说明", acceptance: "验收标准", kind: "类型", worker: "力工", prompt: "任务", why: "理由", fix: "建议修法", evidence: "证据", file: "文件", line: "行", text: "内容", question: "问题", options: "选项", recommendation: "建议", decided: "已决定", to_verify: "待核验", verified_by: "核验依据" },
     en: {},
   };
-  let lang = localStorage.getItem("gs.lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
+  let lang = (localStorage.getItem("gs.lang") === "en" ? "en" : localStorage.getItem("gs.lang") === "zh" ? "zh" : "") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
   const T = (k, ...a) => { const v = I18N[lang][k] ?? I18N.zh[k] ?? k; return typeof v === "function" ? v(...a) : v; };
-  const TM = (k, sub) => (I18N[lang][k] || {})[sub] ?? (I18N.zh[k] || {})[sub] ?? sub;
-  const F = (k) => (lang === "zh" ? FIELDS.zh[k] : null) ?? k.replace(/_/g, " ");
-
-  // ---------- 状态 ----------
-  function parseHash() {
-    return Object.fromEntries(location.hash.slice(1).split("&").filter((x) => x.includes("=")).map((kv) => {
-      const i = kv.indexOf("="); try { return [kv.slice(0, i), decodeURIComponent(kv.slice(i + 1))]; } catch { return [kv.slice(0, i), ""]; }
-    }));
-  }
-  const H = parseHash();
-  let pendingOpen = H.open && H.topic ? { topic: H.topic, key: H.open } : null;
-  const S = {
-    topics: [], current: H.topic || "",
-    view: null, stamp: "", tab: H.tab || "talk", filter: "", seen: new Set(), first: true,
-    planPath: null, planCache: {}, drawer: null, conn: true, fails: 0,
-    renderSeq: 0, drawerSeq: 0, polling: false, loadError: "", sig: "",
-  };
-  let theme = localStorage.getItem("gs.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-
-  // ---------- 工具 ----------
-  async function api(url, ms = 25000) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), ms);
-    try {
-      const r = await fetch(url, { cache: "no-store", signal: ctl.signal });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { const e = new Error(d.error || String(r.status)); e.http = r.status; throw e; }
-      return d;
-    } finally { clearTimeout(timer); }
-  }
+  const TM = (k, sub) => Object.hasOwn(I18N[lang][k],sub) ? I18N[lang][k][sub] : str(sub);
+  const F = k => (lang === "zh" && Object.hasOwn(FIELDS.zh,k)) ? FIELDS.zh[k] : k.replace(/_/g," ").replace(/^./,c=>c.toUpperCase());
   // 模型交来的结构化数据只保证过了协议检查，字段类型不一定是页面以为的那样：统一收口。
   const str = (x) => (x == null ? "" : typeof x === "string" ? x : typeof x === "object" ? JSON.stringify(x) : String(x));
   const asArr = (x) => (Array.isArray(x) ? x : x == null || x === "" ? [] : [x]);
@@ -174,7 +151,6 @@
     const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
     return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(s).padStart(2, "0")}`;
   }
-  const hhmm = (s) => (s || "").slice(11, 16);
   const mdhm = (s) => (s || "").slice(5, 16);
   const hms = (s) => (s || "").slice(11, 19);
   function kfmt(n) { n = Number(n) || 0; return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n); }
@@ -187,59 +163,11 @@
   }
   function toast(msg) {
     const el = $("#toast"); el.textContent = msg; el.hidden = false;
-    clearTimeout(toast.t); toast.t = setTimeout(() => (el.hidden = true), 1600);
+    clearTimeout(toast.t); toast.t = setTimeout(() => (el.hidden = true), 3800);
   }
-  const memClass = (m) => (!m || typeof m !== "string" ? "m-sys" : m.startsWith("labor:") ? "m-labor" : m === "human" ? "m-human" : ["claude", "codex", "antigravity"].includes(m) ? `m-${m}` : "m-sys");
-  function memName(m) {
-    if (!m || typeof m !== "string") return "";
-    if (m.startsWith("labor:")) return (lang === "zh" ? "力工 " : "Worker ") + m.slice(6);
-    const v = S.view && (S.view.members || []).find((x) => x.id === m);
-    if (lang === "zh" && v) return v.display;
-    return TM("names", m);
-  }
-  const LETTER = { claude: "C", codex: "X", antigravity: "A" };
-  function avatar(m, opt = {}) {
-    if (typeof m !== "string") m = "";
-    const letter = m && m.startsWith("labor:") ? (lang === "zh" ? "力" : "W") : m === "human" ? (lang === "zh" ? "主" : "Y") : LETTER[m] || "·";
-    const crown = opt.chair ? '<svg class="crown" viewBox="0 0 24 24"><path d="M3 8l4.6 4.2L12 5l4.4 7.2L21 8l-2 11H5z"/></svg>' : "";
-    return `<span class="av ${memClass(m)} ${opt.size || ""} ${opt.thinking ? "thinking" : ""} ${opt.off ? "off" : ""}" title="${esc(memName(m))}">${esc(letter)}${crown}</span>`;
-  }
-  function topicStatus(t) {
-    if (t.phase === "cancelled") return "cancelled";
-    if (t.phase === "done") return "done";
-    if (t.phase === "await_human") return "waiting";
-    return t.running ? "running" : "idle";
-  }
-  const ICON = {
-    sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-    moon: '<svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
-    check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
-  };
-
-  // ---------- Markdown（先转义再排版，不信任任何内容） ----------
-  function inline(s) {
-    const codes = [];
-    let t = esc(s).replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
-    t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, "$1<em>$2</em>")
-      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, txt, url) => {
-        const u = url.replace(/&amp;/g, "&");
-        return /^https?:\/\//i.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${txt}</a>` : `<span title="${esc(u)}">${txt}</span>`;
-      });
-    return t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
-  }
-  function hiJson(text) {
-    return esc(text).replace(/(&quot;(?:\\.|[^\\&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false|null)\b|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b/g,
-      (m, str, colon, kw) => str ? (colon ? `<span class="j-k">${str}</span>${colon}` : `<span class="j-s">${str}</span>`) : kw ? `<span class="j-b">${m}</span>` : `<span class="j-n">${m}</span>`);
-  }
-  function codeBlock(code, langTag) {
-    let body;
-    if (/^jsonc?$/i.test(langTag) || (!langTag && /^\s*[{[]/.test(code))) {
-      try { body = hiJson(JSON.stringify(JSON.parse(code), null, 2)); } catch { body = /^jsonc?$/i.test(langTag) ? hiJson(code) : esc(code); }
-    } else body = esc(code);
-    return `<pre>${langTag ? `<span class="lang">${esc(langTag)}</span>` : ""}<code>${body}</code></pre>`;
-  }
-  function md(src) {
+  function codeBlock(code) { return `<pre><code>${esc(code)}</code></pre>`; }
+  function md(src, depth = 0) {
+    if (depth > 8) return esc(src);
     const lines = String(src ?? "").replace(/\r\n?/g, "\n").split("\n");
     const out = []; let para = []; let i = 0;
     const flush = () => { if (para.length) { out.push(`<p>${para.map(inline).join("<br>")}</p>`); para = []; } };
@@ -259,7 +187,7 @@
       if (/^\s*>/.test(l)) {
         flush(); const buf = [];
         while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, "")); i++; }
-        out.push(`<blockquote>${md(buf.join("\n"))}</blockquote>`); continue;
+        out.push(`<blockquote>${md(buf.join("\n"), depth + 1)}</blockquote>`); continue;
       }
       if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
         flush();
@@ -310,54 +238,19 @@
     return `<div class="kv-sub">${renderData(v, depth + 1)}</div>`;
   }
   const MEMBER_KEYS = new Set(["of", "owner", "reviewer", "executor", "member", "worker", "chair"]);
-  const isMember = (v) => typeof v === "string" && (["claude", "codex", "antigravity", "human"].includes(v.toLowerCase()) || v.startsWith("labor:"));
+  const isMember = id => id === "human" || S.view?.roster.some(m => m.id === id);
   function renderData(obj, depth = 0) {
     if (!obj || typeof obj !== "object") return `<p class="muted">${T("empty")}</p>`;
     const rows = Object.entries(obj).filter(([, v]) => !isEmpty(v));
     if (!rows.length) return `<p class="muted">${T("empty")}</p>`;
     return `<div class="kv">${rows.map(([k, v]) => {
       const val = MEMBER_KEYS.has(k) && isMember(v)
-        ? `<span class="who-inline ${memClass(v.toLowerCase())}">${avatar(v.toLowerCase(), { size: "sm" })}<b>${esc(memName(v.toLowerCase()))}</b></span>`
+        ? `<span class="row">${avatar(v)}<b>${esc(memName(v))}</b></span>`
         : renderValue(v, depth);
-      return `<div class="kv-item"><div class="k">${esc(F(k))}</div><div class="v">${val}</div></div>`;
+      return `<div class="kv-item" data-field="${esc(k)}"><div class="k">${esc(F(k))}</div><div class="v">${val}</div></div>`;
     }).join("")}</div>`;
   }
 
-  // ---------- 侧栏 ----------
-  function renderTopics() {
-    const box = $("#topics");
-    const f = S.filter.trim().toLowerCase();
-    const list = S.topics.filter((t) => !f || (t.title + t.name).toLowerCase().includes(f));
-    box.innerHTML = list.length ? list.map((t) => {
-      const st = topicStatus(t);
-      const okCls = st === "done" ? (t.outcome === "success" ? "ok" : t.outcome ? "bad" : "") : "";
-      const label = st === "done" && t.outcome ? TM("outcome", t.outcome) : T(`st_${st}`);
-      return `<button class="topic ${t.name === S.current ? "active" : ""}" data-act="select" data-name="${esc(t.name)}">
-        <i class="dot st-${st} ${okCls}"></i>
-        <span class="topic-main"><span class="topic-title">${esc(t.title)}</span>
-        <span class="topic-meta">${esc(mdhm(t.created))} · ${esc(label)} · ${esc(t.calls)}/${esc(t.max_calls)}</span></span></button>`;
-    }).join("") : `<p class="muted" style="padding:12px">${esc(f ? "—" : T("no_topics"))}</p>`;
-    // 窄窗口没有侧栏，用顶栏的下拉框切换议题
-    $("#topicSel").innerHTML = (S.current ? "" : `<option value="">${esc(T("pick"))}</option>`) + S.topics.map((t) =>
-      `<option value="${esc(t.name)}" ${t.name === S.current ? "selected" : ""}>${esc(t.title)} · ${esc(T(`st_${topicStatus(t)}`))}</option>`).join("");
-  }
-
-  // ---------- 头部、进度、横幅 ----------
-  function renderHead(v) {
-    const st = topicStatus(v);
-    const stChip = st === "done"
-      ? `<span class="chip ${v.outcome === "success" ? "ok" : "bad"}">${esc(TM("outcome", v.outcome) || T("st_done"))}</span>`
-      : `<span class="chip ${st === "running" ? "ok" : st === "waiting" ? "warn" : st === "cancelled" ? "bad" : "info"}"><i class="dot st-${st}"></i>${T(`st_${st}`)}</span>`;
-    const live = v.in_flight || [];
-    const avs = (v.members || []).filter((m) => m.enabled).map((m) => avatar(m.id, { chair: m.id === v.chair, thinking: live.some((x) => x.member === m.id), off: !!(v.absent || {})[m.id] })).join("");
-    const until = v.finished ? ` data-until="${esc(v.finished)}"` : "";
-    $("#head").innerHTML = `<div><h1>${esc(v.title)}</h1><div class="chips">${stChip}
-        <span class="chip">${esc(TM("mode", v.mode))}</span><span class="chip">${esc(TM("policy", v.policy))}</span>
-        ${v.revision ? `<span class="chip">${esc(T("version", v.revision + 1))}</span>` : ""}</div></div>
-      <div class="head-right"><div class="av-stack">${avs}</div>
-        <div class="head-time">${T("created")} ${esc(mdhm(v.created))} · ${T("took")} <span class="mono" data-since="${esc(v.created)}"${until}></span></div></div>`;
-    document.title = `${v.title} · ${T("app_name")}`;
-  }
   function stepList(v) {
     const s = [{ k: "propose" }, { k: "critique", skip: !v.critique }, { k: "synthesize" }, { k: "vote" }];
     if (v.mode === "work") s.push({ k: "approve", skip: v.policy === "auto", note: v.policy === "auto" ? T("auto") : "" }, { k: "execute" });
@@ -377,23 +270,13 @@
     const idx = steps.findIndex((s) => s.k === k);
     return idx < 0 ? 0 : idx;
   }
-  function renderStepper(v) {
-    const steps = stepList(v);
-    const cur = v.phase === "cancelled" ? -1 : currentStep(v, steps);
-    const waiting = v.phase === "await_human";
-    $("#stepper").innerHTML = `<ol class="steps">${steps.map((s, i) => {
-      let cls = s.skip ? "skip" : i < cur ? "done" : i === cur ? (waiting ? "wait" : "active") : "todo";
-      if (v.phase === "cancelled") cls = s.skip ? "skip" : "todo";
-      const dot = cls === "done" ? ICON.check : cls === "wait" ? "!" : String(i + 1);
-      const extra = s.skip ? `<small>${esc(s.note || T("skipped"))}</small>` : s.k === "synthesize" && v.revision ? `<small>${esc(T("version", v.revision + 1))}</small>` : "";
-      return `<li class="step ${cls}"><span class="step-dot">${dot}</span><span>${esc(T(`step_${s.k}`))}${extra}</span></li>`;
-    }).join("")}</ol>`;
-  }
   // 回复命令按待办类型在页面上生成，不从后端的中文提示里拆（议题名里的冒号、[附言] 之类不会混进命令）。
   function replyCmds(kind, v) {
-    const cli = v.cli || "gosanke";
-    const c = (sub, arg) => `${cli} ${sub} "${v.name}"${arg != null ? ` "${arg}"` : ""}`;
+    const cli = "gosanke";
+    const quote = value => "'" + String(value).replaceAll("'", "''") + "'";
+    const c = (sub, arg) => `${cli} ${sub} ${quote(v.name)}${arg != null ? ` ${quote(arg)}` : ""}`;
     switch (kind) {
+      case "local_review":
       case "approve_plan": return [[T("r_approve"), c("approve")], [T("r_reject"), c("reject", T("ph_opinion"))]];
       case "questions": return [[T("r_answer"), c("answer", T("ph_answer"))]];
       case "escalation": return [[T("r_chair"), c("answer", "A")], [T("r_counter"), c("answer", "B")], [T("r_ruling"), c("answer", T("ph_ruling"))]];
@@ -412,34 +295,6 @@
     }
   }
   const cmdRow = ([label, cmd]) => `<div class="cmd"><span>${esc(label)}</span><code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn" data-act="copy" data-copy="${esc(cmd)}">${T("copy")}</button></div>`;
-  function renderBanner(v) {
-    const p = v.pending_human;
-    const st = topicStatus(v);
-    let html = "";
-    if (st === "waiting" && p) {
-      const opts = asArr(p.options).length ? `<ul class="options">${asArr(p.options).map((o) => `<li>${inline(str(o))}</li>`).join("")}</ul>` : "";
-      html = `<div class="banner pending"><div class="banner-icon">!</div><div class="banner-body">
-        <b>${T("pending_title")} · ${esc(TM("kind", str(p.kind)))}</b><div class="md">${md(str(p.text))}</div>${opts}
-        ${p.kind === "approve_plan" ? `<div class="banner-actions"><button class="btn on" data-act="tab" data-tab="plan">${T("see_plan")}</button></div>` : ""}
-        <p class="tip">${T("pending_tip")}</p>${replyCmds(p.kind, v).map(cmdRow).join("")}</div></div>`;
-    } else if (st === "idle") {
-      html = `<div class="banner idle"><div class="banner-icon">i</div><div class="banner-body"><b>${T("idle_title")}</b>
-        <p class="tip">${T("idle_tip")}</p>${replyCmds("resume", v).map(cmdRow).join("")}</div></div>`;
-    }
-    $("#banner").innerHTML = html;
-  }
-  function renderTabs(v) {
-    const tabs = [["talk", T("tab_talk"), (v.results || []).length], ["plan", T("tab_plan"), v.plan_version || 0]];
-    if (v.files.ledger) tabs.push(["ledger", T("tab_ledger")]);
-    if (v.files.log) tabs.push(["log", T("tab_log")]);
-    if (v.files.brief) tabs.push(["brief", T("tab_brief")]);
-    if (v.files.conclusion) tabs.push(["result", T("tab_result")]);
-    tabs.push(["overview", T("tab_overview")]);
-    if (!tabs.some((t) => t[0] === S.tab)) S.tab = "talk";
-    $("#tabs").innerHTML = tabs.map(([k, label, n]) => `<button class="tab ${k === "overview" ? "overview" : ""} ${S.tab === k ? "on" : ""}" data-act="tab" data-tab="${k}">${esc(label)}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("");
-  }
-
-  // ---------- 讨论 ----------
   const phaseName = (p) => (p ? I18N[lang][`ph_${p}`] ?? I18N.zh[`ph_${p}`] ?? p : "");
   function sectionKey(key) {
     let m;
@@ -481,195 +336,6 @@
     }
     return secs;
   }
-  function voteBadge(vote) {
-    const k = { agree: "agree", amend: "amend", dissent: "dissent" }[vote];
-    return k ? `<span class="vote ${k}">${k === "agree" ? "✓" : k === "amend" ? "✎" : "✕"} ${T(`v_${k}`)}</span>` : vote ? `<span class="chip">${esc(str(vote))}</span>` : "";
-  }
-  const sev = (x) => (x ? `<span class="sev ${esc(str(x).toLowerCase())}">${esc(str(x))}</span>` : "");
-  const pointOf = (x) => (x && typeof x === "object" ? str(x.point || x.text || x.question || x.prompt || JSON.stringify(x)) : str(x));
-  function listBlock(label, arr, fn = (x) => inline(pointOf(x))) {
-    const a = asArr(arr);
-    if (!a.length) return "";
-    return `<div><div class="label">${esc(label)}</div><ul>${a.map((x) => `<li>${fn(x)}</li>`).join("")}</ul></div>`;
-  }
-  function extraFor(r) {
-    const d = r.data && typeof r.data === "object" ? r.data : {};
-    const parts = [];
-    switch (r.phase) {
-      case "propose": {
-        if (d.approach) parts.push(`<div><div class="label">${T("approach")}</div><div class="clamp">${inline(str(d.approach))}</div></div>`);
-        const nt = asArr(d.tasks).length, nr = asArr(d.risks).length;
-        if (nt || nr) parts.push(`<div class="chips">${nt ? `<span class="chip">${T("tasks_n", nt)}</span>` : ""}${nr ? `<span class="chip">${T("risks", nr)}</span>` : ""}</div>`);
-        break;
-      }
-      case "critique":
-        for (const rv of asArr(d.reviews)) {
-          if (!rv || typeof rv !== "object") { parts.push(`<div class="review-of">${inline(str(rv))}</div>`); continue; }
-          const of = str(rv.of).toLowerCase();
-          const agree = asArr(rv.agree).map(pointOf);
-          const concerns = asArr(rv.concerns).map((c) => (c && typeof c === "object"
-            ? `${sev(c.severity)}${inline(pointOf(c))}${c.failure_mode ? ` <span class="muted">— ${inline(str(c.failure_mode))}</span>` : ""}`
-            : inline(str(c))));
-          parts.push(`<div class="review-of"><div class="who">${avatar(of, { size: "sm" })}${esc(memName(of) || str(rv.of))}</div>
-            ${agree.length ? `<div class="muted">✓ ${T("agrees")} ${agree.length}：${inline(agree.slice(0, 2).join("；"))}${agree.length > 2 ? "…" : ""}</div>` : ""}
-            ${concerns.length ? `<ul>${concerns.map((c) => `<li>${c}</li>`).join("")}</ul>` : ""}
-            ${listBlock(T("missing"), rv.missing)}</div>`);
-        }
-        break;
-      case "synthesize": {
-        const ts = asArr(d.tasks).filter((t) => t && typeof t === "object");
-        if (ts.length) parts.push(`<div class="mini-tasks">${ts.map((t) => `<div class="mini-task"><span class="tid">${esc(str(t.id))}</span><span class="tt">${esc(str(t.title))}</span>${avatar(str(t.owner), { size: "sm" })}<span class="arrow">→</span>${avatar(str(t.reviewer), { size: "sm" })}</div>`).join("")}</div>`);
-        if (d.conclusion) parts.push(`<div><div class="label">${T("conclusion")}</div><div class="clamp">${inline(str(d.conclusion))}</div></div>`);
-        parts.push(listBlock(T("open_dis"), d.open_disagreements));
-        break;
-      }
-      case "vote":
-        parts.push(`<div>${voteBadge(d.vote)}</div>`);
-        parts.push(listBlock(T("amendments"), d.amendments));
-        if (d.dissent && typeof d.dissent === "object" && d.dissent.point) parts.push(`<div><div class="label">${T("dissent")}</div>${inline(str(d.dissent.point))}${d.dissent.counter_proposal ? `<div class="muted">→ ${inline(str(d.dissent.counter_proposal))}</div>` : ""}</div>`);
-        break;
-      case "execute": {
-        const k = { done: "ok", partial: "warn", blocked: "bad" }[d.status] || "";
-        if (d.status) parts.push(`<div><span class="chip ${k}">${esc(TM("exec_status", str(d.status)))}</span></div>`);
-        const files = asArr(d.changed_files);
-        if (files.length) parts.push(`<div><div class="label">${T("changed")}</div><div class="filechips">${files.map((f) => `<span class="fchip">${esc(f && typeof f === "object" ? str(f.path || JSON.stringify(f)) : str(f))}</span>`).join("")}</div></div>`);
-        if (d.needs_human) parts.push(`<div class="warnline">⚑ ${inline(str(d.needs_human))}</div>`);
-        break;
-      }
-      case "review": {
-        const k = d.verdict === "pass" ? "agree" : "dissent";
-        if (d.verdict) parts.push(`<div><span class="vote ${k}">${d.verdict === "pass" ? "✓" : "✕"} ${esc(TM("verdict", str(d.verdict)))}</span></div>`);
-        parts.push(listBlock(T("issues"), d.issues, (x) => (x && typeof x === "object" ? `${sev(x.severity)}${inline(pointOf(x))}` : inline(str(x)))));
-        break;
-      }
-      case "finalize":
-        if (d.outcome) parts.push(`<div><span class="chip ${d.outcome === "success" ? "ok" : "warn"}">${esc(TM("outcome", str(d.outcome)))}</span></div>`);
-        parts.push(listBlock(T("followups"), d.followups));
-        break;
-    }
-    parts.push(listBlock(T("asks"), d.questions_for_user));
-    const lr = asArr(d.labor_requests).length;
-    if (lr) parts.push(`<div class="chips"><span class="chip m-labor mem">${T("labor_req", lr)}</span></div>`);
-    for (const w of r.warnings || []) parts.push(`<div class="warnline">⚠ ${inline(str(w))}</div>`);
-    return parts.filter(Boolean).join("");
-  }
-  function resultActions(r) {
-    const b = (view, label) => `<button class="mini" data-act="open" data-key="${esc(r.key)}" data-view="${view}">${label}</button>`;
-    const acts = [b("data", T("act_data"))];
-    if (r.file) acts.push(b("text", T("act_text")));
-    if (r.prompt) acts.push(b("prompt", T("act_prompt")));
-    if (r.raw) acts.push(b("raw", T("act_raw")));
-    if (r.diff) acts.push(b("diff", T("act_diff"))); // 每次执行自己的 diff
-    return acts.join("");
-  }
-  // 综合和收尾由当时的主席执笔（指定主席缺席时是代班主席），按作者显示主席身份。
-  const isChairPhase = (p) => p === "synthesize" || p === "finalize";
-  function renderResult(r) {
-    const fresh = !S.first && !S.seen.has(r.key);
-    const meta = [hms(r.time), r.elapsed ? `<b>${fmtDur(r.elapsed)}</b>` : "", usageText(r.usage)].filter(Boolean).join(" · ");
-    const html = `<div class="msg ${memClass(r.member)} ${fresh ? "fresh" : ""}">${avatar(r.member, { chair: isChairPhase(r.phase) })}
-      <div class="bubble ${r.ok ? "" : "fail"}"><div class="msg-head"><span class="msg-name">${esc(memName(r.member))}</span>
-        <span class="chip mem">${esc(phaseName(r.phase))}</span>${isChairPhase(r.phase) ? `<span class="chip warn">${T("chair")}</span>` : ""}${r.reused ? `<span class="chip">${T("reused")}</span>` : ""}
-        <span class="msg-meta">${meta}</span></div>
-        ${r.ok ? "" : `<div class="err">${T("failed")}：${esc(r.error)}</div>`}
-        ${r.summary ? `<div class="msg-summary">${inline(r.summary)}</div>` : ""}
-        <div class="msg-extra">${extraFor(r)}</div>
-        <div class="msg-actions">${resultActions(r)}</div></div></div>`;
-    S.seen.add(r.key);
-    return html;
-  }
-  // 单张卡片出错只影响它自己：退回到摘要加原始数据入口。
-  function safeResult(r) {
-    try { return renderResult(r); } catch (e) {
-      console.error(e);
-      S.seen.add(r.key);
-      return `<div class="msg ${memClass(r.member)}">${avatar(r.member)}<div class="bubble"><div class="msg-head"><span class="msg-name">${esc(memName(r.member))}</span>
-        <span class="chip mem">${esc(phaseName(r.phase))}</span><span class="chip warn">${T("render_fallback")}</span><span class="msg-meta">${esc(hms(r.time))}</span></div>
-        ${r.summary ? `<div class="msg-summary">${inline(str(r.summary))}</div>` : ""}<div class="msg-actions">${resultActions(r)}</div></div></div>`;
-    }
-  }
-  // 主人的决定看 action（批准、跳过、打回、回答），附言另起一行；旧议题没有 action 时只写“已回复”，不替主人猜。
-  function renderHuman(h) {
-    const action = str(h.action);
-    const cls = { approve: "ok", skip: "warn", reject: "bad", answer: "info" }[action] || "";
-    const text = str(h.text);
-    return `<div class="msg human m-human">${avatar("human")}<div class="bubble"><div class="msg-head"><span class="msg-name">${T("human")}</span>
-      <span class="chip mem">${esc(TM("kind", str(h.kind)))}</span><span class="chip ${cls}">${esc(action ? TM("action", action) : T("replied"))}</span>
-      <span class="msg-meta">${esc(hms(str(h.time)))}</span></div>
-      ${text ? `<div class="msg-summary">${inline(text)}</div>` : ""}
-      ${h.about ? `<div class="quote">${inline(str(h.about).slice(0, 400))}</div>` : ""}</div></div>`;
-  }
-  function liveLabel(x) { return x.fixing ? T("fixing") : T("thinking", x.phase ? phaseName(x.phase) : x.phase_name); }
-  function renderLive(v) {
-    const live = v.in_flight || [];
-    if (!live.length) return "";
-    return `<section class="sec"><div class="sec-head"><span class="sec-no">●</span><div><h3>${T("sec_live")}</h3><p>${T("sec_live_sub")}</p></div></div>
-      <div class="sec-body">${live.map((x) => `<div class="msg ${memClass(x.member)}">${avatar(x.member, { thinking: true, chair: isChairPhase(x.phase) })}
-        <div class="bubble live"><div class="msg-head"><span class="msg-name">${esc(memName(x.member) || x.who)}</span>
-        <span class="chip mem">${esc(x.phase ? phaseName(x.phase) : x.phase_name)}</span><span class="msg-meta"><span class="clock" data-since="${esc(x.since)}"></span></span></div>
-        <div class="msg-summary"><span class="typing"><i></i><i></i><i></i></span>${esc(liveLabel(x))}</div></div></div>`).join("")}</div></section>`;
-  }
-  function renderTalk(v) {
-    const secs = buildSections(v);
-    const live = renderLive(v);
-    const bad = v.bad_records ? `<p class="note">⚠ ${esc(T("bad_records", v.bad_records))}</p>` : "";
-    if (!secs.length && !live) return bad + `<div class="empty"><div><div class="big">🫖</div>${T("talk_empty")}</div></div>`;
-    const html = secs.map((s, i) => {
-      const [title, sub] = sectionTitle(s, v);
-      let chips = "";
-      if (s.kind === "synth") {
-        const votes = s.items.filter((it) => it.type === "r" && it.r.phase === "vote").map((it) => (it.r.data || {}).vote);
-        chips = votes.length ? `<div class="chips">${votes.map(voteBadge).join("")}</div>` : "";
-      }
-      return `<section class="sec"><div class="sec-head"><span class="sec-no">${String(i + 1).padStart(2, "0")}</span>
-        <div><h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ""}</div>${chips}</div>
-        <div class="sec-body">${s.items.map((it) => (it.type === "h" ? renderHuman(it.h) : safeResult(it.r))).join("")}</div></section>`;
-    }).join("");
-    return bad + html + live;
-  }
-
-  // ---------- 计划 ----------
-  function renderPlanBody(plan, ver, v) {
-    if (!plan || typeof plan !== "object") return `<div class="empty"><div><div class="big">🗺️</div>${T("plan_none")}</div></div>`;
-    const vers = (v.plans || []).map((p) => {
-      const n = +(p.match(/plan_v(\d+)/) || [])[1];
-      const on = S.planPath ? S.planPath === p : n === v.plan_version;
-      return `<button class="btn ${on ? "on" : ""}" data-act="plan-ver" data-path="${esc(p)}">v${n}${n === v.plan_version ? ` · ${T("current")}` : ""}</button>`;
-    }).join("");
-    const card = (k, label) => (plan[k] && typeof plan[k] === "string" ? `<div class="card ${plan[k].length > 360 ? "wide" : ""}"><h4>${esc(label)}</h4><div class="md">${md(plan[k])}</div></div>` : "");
-    const status = Object.fromEntries((v.tasks || []).map((t) => [t.id, t]));
-    const tasks = asArr(plan.tasks).filter((t) => t && typeof t === "object").map((t) => {
-      const live = status[t.id] || {};
-      const st = live.status ? `<span class="chip"><i class="ts ${esc(live.status)}"></i>${esc(TM("task_status", live.status))}</span>` : "";
-      const owner = str(t.owner), reviewer = str(t.reviewer);
-      return `<article class="tcard"><header><span class="tid">${esc(str(t.id))}</span><b>${esc(str(t.title))}</b>${st}</header>
-        <div class="trow">${avatar(owner, { size: "sm" })} ${esc(memName(owner) || owner)} <span class="arrow">→</span> ${avatar(reviewer, { size: "sm" })} ${esc(memName(reviewer) || reviewer)}
-        ${asArr(t.depends).length ? ` · ${T("depends")} ${asArr(t.depends).map((d) => `<span class="fchip">${esc(str(d))}</span>`).join(" ")}` : ""}
-        ${live.attempt ? ` · ${T("attempts", live.attempt)}` : ""}</div>
-        ${asArr(t.files).length ? `<div class="filechips">${asArr(t.files).map((f) => `<span class="fchip">${esc(str(f))}</span>`).join("")}</div>` : ""}
-        ${t.instructions ? `<details><summary>${T("instructions")}</summary><div class="md">${md(str(t.instructions))}</div></details>` : ""}
-        ${asArr(t.acceptance).length ? `<details open><summary>${T("acceptance")}</summary><ul>${asArr(t.acceptance).map((a) => `<li>${inline(str(a))}</li>`).join("")}</ul></details>` : ""}</article>`;
-    }).join("");
-    const rest = Object.fromEntries(Object.entries(plan).filter(([k]) => !["summary", "goal", "approach", "conclusion", "rationale", "tasks", "labor_requests"].includes(k)));
-    return `<div class="plan"><div class="plan-top"><h2>${T("plan_ver", ver)}</h2><div class="ver-switch">${vers}</div></div>
-      ${plan.summary ? `<p class="plan-summary">${inline(str(plan.summary))}</p>` : ""}
-      <div class="cards">${card("goal", T("goal"))}${card("approach", T("approach"))}${card("conclusion", T("conclusion"))}${card("rationale", T("rationale"))}</div>
-      ${tasks ? `<h3 class="h3">${T("tasks")}</h3><div class="tcards">${tasks}</div>` : ""}
-      ${isEmpty(rest) ? "" : `<div class="card">${renderData(rest)}</div>`}</div>`;
-  }
-  async function renderPlan(v) {
-    const path = S.planPath;
-    if (!path) return renderPlanBody(v.plan, v.plan_version, v);
-    const cache = S.planCache; // 发请求前记下版本路径和这个议题的缓存：乱序返回也写不串
-    let plan = cache[path];
-    if (!plan) {
-      plan = JSON.parse((await api(`/api/file?name=${enc(v.name)}&path=${enc(path)}`)).text);
-      cache[path] = plan;
-    }
-    return renderPlanBody(plan, +(path.match(/plan_v(\d+)/) || [])[1], v);
-  }
-
-  // ---------- 右栏 ----------
   // 调度器派活前会先存一条 ok=false 的占位记录防重复，不能直接当成失败。
   function laborState(l, v) {
     if (l.ok) return T("lab_done");
@@ -677,38 +343,6 @@
     if (!("model" in l)) return v.pid ? T("lab_running") : T("lab_lost");
     return T("failed");
   }
-  function renderRail(v) {
-    const counts = (v.counters || {}).members || {};
-    const live = v.in_flight || [];
-    const mems = (v.members || []).filter((m) => m.enabled || counts[m.id]).map((m) => {
-      const busy = live.find((x) => x.member === m.id);
-      const absent = (v.absent || {})[m.id];
-      const state = !m.enabled ? `<div class="mem-state">${T("m_off")}</div>`
-        : busy ? `<div class="mem-state busy">${esc(liveLabel(busy))} · <span class="clock" data-since="${esc(busy.since)}"></span></div>`
-        : absent ? `<div class="mem-state absent" title="${esc(str(absent))}">${T("m_absent")}：${esc(str(absent).slice(0, 60))}</div>`
-        : `<div class="mem-state">${v.phase === "done" ? T("m_done") : T("m_idle")}</div>`;
-      return `<div class="mem ${memClass(m.id)}">${avatar(m.id, { size: "lg", chair: m.id === v.chair, thinking: !!busy, off: !m.enabled || !!absent })}
-        <div class="mem-main"><b>${esc(memName(m.id))}</b><small>${esc([m.model, m.effort].filter(Boolean).join(" · "))}</small>${state}</div>
-        <div class="mem-calls">${esc(counts[m.id] || 0)}${m.max_calls ? `<small>/ ${esc(m.max_calls)}</small>` : ""}</div></div>`;
-    }).join("");
-    const total = Number((v.counters || {}).total) || 0;
-    const max = v.max_calls || 1;
-    const segs = Object.entries(counts).map(([k, n]) => [k, Number(n) || 0]).filter(([, n]) => n > 0);
-    const labor = segs.filter(([k]) => k.startsWith("labor:")).reduce((a, [, n]) => a + n, 0);
-    const bar = segs.map(([k, n]) => `<i class="${memClass(k)}" style="width:${Math.min(100, (n / max) * 100).toFixed(2)}%" title="${esc(memName(k))} ${n}"></i>`).join("");
-    const legend = segs.map(([k, n]) => `<span class="${memClass(k)}"><i></i>${esc(memName(k))} ${n}</span>`).join("");
-    const tasks = (v.tasks || []).map((t) => `<button class="task-row" data-act="task" data-tid="${esc(t.id)}"><i class="ts ${esc(t.status)}"></i><span class="tid">${esc(t.id)}</span><span class="tt">${esc(str(t.title))}</span>${avatar(str(t.owner), { size: "sm" })}</button>`).join("");
-    const warns = (v.warnings || []).slice(-8).reverse().map((w) => `<div class="warn-item"><time>${esc(mdhm(str(w.time)))}</time>${inline(str(w.text))}</div>`).join("");
-    const laborItems = (v.labor || []).slice(-8).reverse().map((l) => `<div class="warn-item"><time>${esc(str(l.phase))} · ${esc(str(l.worker || l.requester))} · ${esc(laborState(l, v))}</time>${inline(str(l.why || l.prompt).slice(0, 160))}</div>`).join("");
-    return `<div class="panel"><h4>${T("members")}</h4>${mems}</div>
-      <div class="panel"><h4>${T("budget")}</h4><div class="budget-num"><b>${total}</b><span>/ ${esc(max)}</span><span class="spacer"></span><span class="muted">${T("member_calls")} ${total - labor} · ${T("labor_calls")} ${labor}</span></div>
-        <div class="budget-bar">${bar}</div><div class="legend">${legend}</div></div>
-      ${tasks ? `<div class="panel"><h4>${T("tasks")}<span class="n">${v.tasks.length}</span></h4>${tasks}</div>` : ""}
-      ${warns ? `<div class="panel"><h4>${T("warnings")}<span class="n">${v.warnings.length}</span></h4>${warns}</div>` : ""}
-      ${laborItems ? `<div class="panel"><h4>${T("labor")}<span class="n">${v.labor.length}</span></h4>${laborItems}</div>` : ""}
-      <div class="panel"><h4>${T("project")}</h4><div class="path">${esc(v.project_dir)}</div></div>`;
-  }
-
   // ---------- 文档标签 ----------
   // 账本和日志都是越往后越新：超长时读最新的一段。
   const TAIL = { ledger: 1000000, log: 200000 };
@@ -724,149 +358,11 @@
     return `<div class="doc">${note}<div class="md">${md(text)}</div></div>`;
   }
 
-  // ---------- 主渲染 ----------
-  async function renderView(keepScroll) {
-    const v = S.view; if (!v) return;
-    const seq = ++S.renderSeq;
-    const tab = S.tab;
-    let html, ok = true;
-    try {
-      if (tab === "talk") html = renderTalk(v);
-      else if (tab === "plan") html = await renderPlan(v);
-      else if (tab === "overview") html = renderRail(v);
-      else html = await renderDoc(v, tab);
-    } catch (e) {
-      console.error(e);
-      ok = false;
-      html = `<p class="muted">${T("load_fail")}：${esc(e.message)}</p>`;
-    }
-    if (seq !== S.renderSeq || v !== S.view) return ok;
-    const el = $("#view");
-    // 替换前才读滚动位置：加载期间主人可能已经滚动过
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    const top = el.scrollTop;
-    el.innerHTML = html;
-    if (keepScroll) el.scrollTop = atBottom && ["talk", "log", "ledger"].includes(tab) ? el.scrollHeight : top;
-    else el.scrollTop = (tab === "log" || tab === "ledger" || (tab === "talk" && topicStatus(v) === "running")) ? el.scrollHeight : 0;
-    tick();
-    return ok;
-  }
-  function renderEmpty() {
-    for (const id of ["#head", "#stepper", "#banner", "#tabs", "#rail"]) $(id).innerHTML = "";
-    let msg;
-    if (S.current && S.loadError) msg = `<div class="big">⚠️</div>${T("topic_fail")}<p class="muted">${esc(S.loadError)}</p>`;
-    else if (S.current) msg = `<div class="big">⏳</div>${T("loading")}`;
-    else msg = `<div class="big">🏯</div>${esc(S.topics.length ? T("pick") : T("no_topics"))}`;
-    $("#view").innerHTML = `<div class="empty"><div>${msg}</div></div>`;
-    document.title = T("app_name");
-  }
-  async function renderAll(keepScroll) {
-    const v = S.view;
-    if (!v) { renderEmpty(); return true; }
-    renderHead(v); renderStepper(v); renderBanner(v); renderTabs(v);
-    $("#rail").innerHTML = renderRail(v);
-    const ok = await renderView(keepScroll);
-    S.first = false;
-    return ok;
-  }
-  function applyI18n() {
-    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
-    $$("[data-i18n]").forEach((el) => (el.textContent = T(el.dataset.i18n)));
-    $$("[data-i18n-ph]").forEach((el) => (el.placeholder = T(el.dataset.i18nPh)));
-    $$("[data-lang-btn]").forEach((el) => (el.textContent = lang === "zh" ? "EN" : "中"));
-    setConn(S.conn, true);
-  }
-  function applyTheme() {
-    document.documentElement.dataset.theme = theme;
-    $$("[data-theme-btn]").forEach((el) => { el.innerHTML = theme === "dark" ? ICON.sun : ICON.moon; el.title = theme === "dark" ? T("theme_light") : T("theme_dark"); });
-  }
-  function setConn(ok, relabel) {
-    if (!relabel) S.fails = ok ? 0 : S.fails + 1;
-    S.conn = ok;
-    const el = $("#conn"); el.classList.toggle("lost", !ok);
-    // 连续几次连不上，多半是观察台服务已经退出（比如窗口被判定关闭）
-    el.querySelector("span").textContent = ok ? T("conn_ok") : S.fails >= 3 ? T("server_gone") : T("conn_lost");
-  }
-  function tick() {
-    const now = Date.now();
-    for (const el of $$("[data-since]")) {
-      const a = parseTime(el.dataset.since);
-      const b = el.dataset.until ? parseTime(el.dataset.until) : now;
-      if (!isNaN(a)) el.textContent = fmtClock((b - a) / 1000);
-    }
-  }
-
-  // ---------- 数据同步 ----------
-  let topicsBusy = false;
-  async function pollTopics() {
-    if (topicsBusy) return; // 上一次还没回来就不叠请求
-    topicsBusy = true;
-    try {
-      const d = await api("/api/topics");
-      S.topics = d.topics || []; setConn(true);
-      if (!S.current || !S.topics.some((t) => t.name === S.current)) {
-        const pick = S.topics.find((t) => t.running) || S.topics.find((t) => t.phase === "await_human") || S.topics[0];
-        if (pick) { select(pick.name); return; }
-        if (S.current || S.view) { closeDrawer(); Object.assign(S, { current: "", view: null, stamp: "", sig: "" }); S.renderSeq++; setHash(); }
-      }
-      renderTopics();
-      if (!S.view) renderEmpty();
-    } catch (e) { if (!e.http) setConn(false); } finally { topicsBusy = false; }
-  }
-  // mode：不写是普通轮询（带 stamp）；"refresh" 是定时兜底，不带 stamp，但上一次还没回来就不发；
-  // "switch" 是切换议题，直接作废旧请求。
-  let reqId = 0;
-  async function pollTopic(mode) {
-    if (!S.current || (S.polling && mode !== "switch")) return;
-    const my = ++reqId; const name = S.current;
-    const stale = () => my !== reqId || name !== S.current;
-    S.polling = true;
-    try {
-      const d = await api(`/api/topic?name=${enc(name)}&stamp=${mode ? "" : enc(S.stamp)}`);
-      setConn(true);
-      if (stale() || d.unchanged) return;
-      const sig = JSON.stringify(d);
-      if (sig === S.sig) { S.stamp = d.stamp; return; } // 内容没变（兜底强刷时常见），不重绘
-      const same = !!S.view && S.view.name === d.name;
-      S.view = d; S.loadError = "";
-      let ok = false;
-      try { ok = await renderAll(same); } catch (e) { console.error(e); }
-      if (stale() || S.view !== d) return; // 渲染期间换了议题或来了更新的数据：不能再动共享状态
-      // 渲染（含账本、计划这类文件）成功才记下，失败时下一轮重新拉、重新试
-      if (ok) { S.stamp = d.stamp; S.sig = sig; } else { S.stamp = ""; S.sig = ""; }
-      if (pendingOpen && pendingOpen.topic === name) { const k = pendingOpen.key; pendingOpen = null; openDrawer({ type: "result", key: k }, "data"); }
-      else if (S.drawer) refreshDrawer(true);
-    } catch (e) {
-      if (stale()) return;
-      if (e.http) { S.loadError = e.message; if (!S.view) renderEmpty(); } else setConn(false);
-    } finally { if (my === reqId) S.polling = false; }
-  }
-  function setHash() {
-    let h = S.current ? `#topic=${enc(S.current)}` : "#";
-    if (S.current && S.tab !== "talk") h += `&tab=${enc(S.tab)}`;
-    if (S.drawer && S.drawer.ref.type === "result") h += `&open=${enc(S.drawer.ref.key)}`;
-    history.replaceState(null, "", h);
-  }
-  function select(name, tab) {
-    if (S.current !== name) {
-      closeDrawer();
-      Object.assign(S, { view: null, stamp: "", sig: "", seen: new Set(), first: true, planPath: null, planCache: {}, tab: tab || "talk", loadError: "" });
-      S.renderSeq++; // 让旧议题还在路上的渲染作废
-      if (pendingOpen && pendingOpen.topic !== name) pendingOpen = null;
-      S.current = name;
-      renderEmpty(); // 立刻清掉旧议题，显示加载中
-    }
-    setHash();
-    renderTopics();
-    pollTopic("switch");
-  }
-
-  // ---------- 抽屉：只记引用，每次按最新数据重建 ----------
   function drawerSpec(ref) {
     const v = S.view; if (!v) return null;
     if (ref.type === "result") {
       const r = (v.results || []).find((x) => x.key === ref.key); if (!r) return null;
-      const tabs = [{ id: "data", label: T("act_data"), data: r.data || {} }];
+      const tabs = [{ id: "data", label: L("概览","Overview"), data: r.data || {} }];
       if (r.file) tabs.push({ id: "text", label: T("act_text"), path: r.file });
       if (r.prompt) tabs.push({ id: "prompt", label: T("act_prompt"), path: r.prompt });
       if (r.raw) tabs.push({ id: "raw", label: T("act_raw"), path: r.raw, kind: "pre", tail: 400000 });
@@ -884,86 +380,942 @@
     }
     return null;
   }
-  function openDrawer(ref, active) {
-    const spec = drawerSpec(ref); if (!spec) return;
-    S.drawer = { ref, active: spec.tabs.some((t) => t.id === active) ? active : spec.tabs[0].id, name: S.current, key: "", loading: "" };
-    $("#scrim").hidden = false;
-    $("#drawer").classList.add("open"); $("#drawer").setAttribute("aria-hidden", "false");
-    setHash();
-    refreshDrawer(false);
+
+  // 正文只允许固定的排版标签。地址、HTML 和类似按钮的字符串都作为文本展示。
+  function inline(value) {
+    return esc(value).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   }
-  function closeDrawer() {
-    if (!S.drawer) return;
-    S.drawer = null; S.drawerSeq++;
-    $("#scrim").hidden = true;
-    $("#drawer").classList.remove("open"); $("#drawer").setAttribute("aria-hidden", "true");
-    setHash();
+  const L = (zh, en) => lang === "zh" ? zh : en;
+  const count = (n, zh, en) => L(`${n} ${zh}`, `${n} ${en}${n===1?"":"s"}`);
+  const S = {topics: [], current: "", view: null, page: "", tab: "talk", filter: "", route: 0,
+    render: 0, detail: 0, planPath: "", online: true, unread: 0, flow: false};
+  const app = $("#app"), scroll = $("#scroll"), modal = $("#modal");
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  const theme = () => localStorage.getItem("gs.theme") || (system.matches ? "dark" : "light");
+  const narrow = () => matchMedia("(max-width:959px)").matches;
+  const setTheme = () => document.documentElement.dataset.theme = theme();
+  system.addEventListener("change", setTheme);
+  setTheme();
+
+  // 凭据仅保存在闭包。写请求使用每次确认独有的键，网络重试沿用同一键。
+  let token, exchange;
+  async function api(url, body, key) {
+    const headers = {};
+    if (body) {
+      headers["Content-Type"] = "application/json";
+      if (url !== "/api/v1/session/exchange") {
+        await exchange;
+        if (!token) throw Error(L("会话已过期，请刷新页面。","Session expired. Reload the page."));
+        headers["X-Gosanke-Token"] = token;
+      }
+      if (key) headers["Idempotency-Key"] = key;
+    }
+    const response = await fetch(url, {method: body ? "POST" : "GET", cache: "no-store", mode: "same-origin",
+      redirect: "error", headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30000)});
+    const data = await response.json();
+    if (!response.ok) {
+      if (response.status === 403 && body) token = null;
+      const english = {400:"Check the fields, permissions, directory and budgets.",403:"Access denied or session expired. Reload the page.",
+        404:"Item not found.",409:"This version expired or the topic is busy. Refresh and review again.",
+        413:"The request exceeds 256 KiB.",422:"Local rules block this model.",502:"The local gateway is unavailable."};
+      throw Object.assign(Error(L(data.error || T("load_fail"), english[response.status] || "Operation failed. Refresh to confirm the result.")), {http:response.status});
+    }
+    return data;
   }
-  async function refreshDrawer(fromPoll) {
-    const d = S.drawer; if (!d) return;
-    if (d.name !== S.current) { closeDrawer(); return; }
-    const spec = drawerSpec(d.ref); if (!spec) { closeDrawer(); return; }
-    if (!spec.tabs.some((t) => t.id === d.active)) d.active = spec.tabs[0].id;
-    $("#drawerHead").innerHTML = `${spec.member ? avatar(spec.member, { size: "lg" }) : ""}<div class="t"><b>${esc(spec.title)}</b><small>${esc(spec.sub || "")}</small></div>
-      <button class="icon-btn" data-act="close" title="${T("close")}">✕</button>`;
-    $("#drawerTabs").innerHTML = spec.tabs.length > 1 ? spec.tabs.map((t) => `<button class="btn ${t.id === d.active ? "on" : ""}" data-act="dtab" data-id="${t.id}">${esc(t.label)}</button>`).join("") : "";
-    const tab = spec.tabs.find((t) => t.id === d.active);
-    const body = $("#drawerBody");
-    if (tab.data !== undefined) { S.drawerSeq++; d.key = ""; body.innerHTML = renderData(tab.data); return; }
-    const key = `${tab.id}|${tab.path}`;
-    if (fromPoll && (d.key === key || d.loading === key)) return; // 已加载或正在加载的文件不随轮询重载
-    d.key = ""; d.loading = key;
-    const seq = ++S.drawerSeq;
-    body.innerHTML = `<p class="muted">${T("loading")}</p>`;
+  const post = (path, body, key) => api("/api/v1/" + path, body, key);
+  async function bootstrap() {
+    const meta = $('meta[name="gosanke-bootstrap"]');
+    meta?.remove();
+    if (!meta) return;
+    const body = {bootstrap_token:meta.content};
+    meta.content = "";
+    token = (await post("session/exchange", body)).token;
+  }
+  exchange = bootstrap().catch(() => { token = null; });
+  const icons = {
+    add:"M12 5v14M5 12h14", left:"M3 4h18v16H3zM9 4v16", right:"M3 4h18v16H3zM15 4v16",
+    settings:"M9.5 3l.6-1h3.8l.8 2.7 2.3 1.4 2.8-.5 1.9 3.4-2 2v2l2 2-1.9 3.4-2.8-.5-2.3 1.4-.8 2.7h-3.8l-.8-2.7L7 17.9l-2.8.5L2.3 15l2-2v-2l-2-2 1.9-3.4 2.8.5 2.3-1.4zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0",
+    search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6", close:"M6 6l12 12M6 18L18 6",
+    dark:"M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11", light:"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4",
+    check:"M4 12l5 5L20 6", down:"M6 9l6 6 6-6", back:"M15 6l-6 6 6 6", next:"M9 6l6 6-6 6",
+    talk:"M4 4h16v13H9l-5 4zM8 9h8m-8 4h5", plan:"M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h4",
+    result:"M5 21V3m0 1h14l-3 5 3 5H5", brief:"M5 3h10l4 4v14H5zM14 3v6h5", log:"M4 6l6 6-6 6m9 0h7",
+    ledger:"M5 4h14v16H5zM9 4v16", edit:"M4 20l4-1L21 6l-3-3L5 16zM14 7l3 3",
+    copy:"M9 9h12v12H9zM15 6V3H3v12h3", expand:"M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6",
+    wait:"M12 8v5m0 3v.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0", stop:"M5 12h14",
+    clock:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2", up:"M6 15l6-6 6 6",
+  };
+  const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
+  const button = (act, label, cls="", attrs="", symbol="") =>
+    `<button type="button" class="${cls}" data-act="${act}" ${attrs}>${symbol ? icon(symbol) : ""}${esc(label)}</button>`;
+  const ib = (act, name, label, attrs="") => button(act,"","icon",`title="${esc(label)}" aria-label="${esc(label)}" ${attrs}`,name);
+  const attr = value => `data-value="${esc(value)}"`;
+  const link = (act,label,value) => button(act,label,"link",attr(value));
+  const muted = s => `<span class="muted">${esc(s)}</span>`;
+  const empty = s => `<div class="empty">${esc(s)}</div>`;
+  const tag = s => `<span class="tag">${esc(s)}</span>`;
+  const row = html => `<div class="row">${html}</div>`;
+  const gap = '<span class="gap"></span>';
+  const sidebarButton = () => ib("sidebar","left",L("议题列表","Topics"));
+  const settingsLabel = () => L("设置","Settings");
+  const newLabel = () => L("新建议题","New topic");
+  const roleLabel = k => k === "brains" ? L("大脑","Brains") : T("labor");
+  const no = () => L("取消","Cancel");
+  const back = () => L("返回修改","Back to edit");
+  const details = (label,html,id="") => `<details data-fold="${esc(id)}"><summary>${esc(label)}</summary>${html}</details>`;
+  const file = (v,path,tail=0) => api(`/api/file?name=${enc(v.name)}&path=${enc(path)}&tail=${tail}`);
+  const memName = id => id === "human" ? T("human") : S.view?.roster.find(m=>m.id===id)?.display || str(id);
+  const identityColors=new Map([["claude",0],["codex",1],["antigravity",2]]);
+  function avatar(id, name=memName(id)) {
+    let hash = 0;
+    for (const c of str(id)) hash = (Math.imul(hash,31) + c.codePointAt(0)) >>> 0;
+    const slot = identityColors.get(id) ?? hash % 7;
+    const glyph = id==="codex" ? "X" : Array.from(str(name||id))[0]?.toUpperCase();
+    return `<span aria-hidden="true" class="avatar c${slot}">${esc(glyph)}</span>`;
+  }
+  function status(v) {
+    if (v.phase === "cancelled") return ["stop","muted",T("st_cancelled")];
+    if (v.phase === "done") return v.outcome && v.outcome !== "success" ?
+      ["wait","bad",TM("outcome",v.outcome)] : ["check","ok",L("已完成","Completed")];
+    if (v.phase === "await_human") return ["wait","warn",L("待决定","Needs decision")];
+    return v.running ? ["clock","info",T("st_running")] : ["stop","muted",L("未运行","Idle")];
+  }
+  function chrome() {
+    document.documentElement.lang=L("zh-CN","en");
+    $("#brand").innerHTML=`<img src="/static/icon.svg" alt="" width="28" height="28"><b>gosanke</b>${gap}${sidebarButton()}`;
+    $("#tools").innerHTML=`<a class="primary" href="#new" title="${newLabel()}">${icon("add")}<span>${newLabel()}</span></a>
+      <label class="search">${icon("search")}<input id="q" type="search" placeholder="${T("search")}" aria-label="${T("search")}" value="${esc(S.filter)}"></label>`;
+    $("#foot").innerHTML=`<a href="#settings/models" title="${settingsLabel()}">${icon("settings")}<span>${settingsLabel()}</span></a>
+      <div class="row"><small id="conn"></small>${gap}${ib("theme",theme()==="dark"?"light":"dark",L("切换主题","Switch theme"))}
+      ${button("lang",L("EN","中"),"icon")}</div>`;
+    connection(S.online);
+    topics();
+  }
+  function connection(ok) {
+    S.online=ok;
+    $("#conn").innerHTML=`<i class="dot ${ok?"ok":"bad"}"></i>${ok?L("已同步","Synced"):T("conn_lost")}`;
+  }
+  function topics() {
+    const groups = [[],[],[]];
+    for (const t of S.topics) {
+      if (!(t.name+" "+t.title).toLowerCase().includes(S.filter.toLowerCase())) continue;
+      groups[t.phase==="await_human"?0:t.running?1:2].push(t);
+    }
+    $("#topics").innerHTML=groups.map((items,i)=>items.length?`<h4>${[L("待决定","Needs decision"),T("st_running"),L("历史","History")][i]}${gap}${items.length}</h4>`+items.map(t=>{
+      const [sym,cls,label]=status(t);
+      return `<a class="topic ${S.page==="topic"&&t.name===S.current?"selected":""}" href="#topic=${enc(t.name)}" title="${esc(t.name)}">
+        <span class="${cls}">${icon(sym)}</span><div><b>${esc(t.title)}</b><small>${esc(mdhm(t.created))} · ${esc(label)}</small></div></a>`;
+    }).join(""):"").join("")||empty(L("暂无匹配议题","No matching topics"));
+  }
+
+  // 议题、名册和时间线
+  const tabs = ["talk","plan","result","brief","ledger","log"];
+  const tabLink = (v,k) => `#topic=${enc(v.name)}&tab=${k}`;
+  function heading(v) {
+    const [sym,cls,label]=status(v), steps=stepList(v);
+    const current=v.phase==="cancelled"?-1:currentStep(v,steps);
+    const duration=(parseTime(v.finished)-parseTime(v.created))/1000;
+    const flow=steps.map((s,i)=>`<button data-act="phase" ${attr(s.k)} class="${s.skip?"muted":current===i?"info":""}">${s.skip?"–":current>i?"✓":i+1} ${T("step_"+s.k)}${s.skip?" · "+(s.note||T("skipped")):""}</button>`).join("");
+    const state=`<span class="state ${cls}">${v.running?'<i class="spinner"></i>':icon(sym)}${esc(label)}</span>`;
+    const meta=[v.running && steps[current] && T("step_"+steps[current].k),v.plan_version && T("version",v.plan_version),
+      TM("mode",v.mode),v.mode==="work"&&TM("policy",v.policy),count(v.counters.total,"次调用","call"),duration>0 && L("历时 ","Elapsed ")+fmtClock(duration)].filter(Boolean);
+    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1 title="${esc(v.title)}">${esc(v.title)}</h1>${gap}
+      ${state}${ib("overview","right",L("运行概况","Overview"))}</div>
+      <div class="meta">${esc(meta.join("  ·  "))}${button("flow",L("流程","Stages"),"link",`aria-expanded="${S.flow}"`,S.flow?"up":"down")}</div>
+      ${S.flow?`<nav class="flow">${flow}</nav>`:""}
+      <nav class="tabs">${tabs.map(k=>`<a class="${S.tab===k?"active":""}" href="${tabLink(v,k)}">${icon(k)}${T("tab_"+k)}</a>`).join("")}</nav>`;
+    document.title=v.title+" · gosanke";
+  }
+  function overview(v) {
+    const {members:counts,total}=v.counters;
+    const heading=(label,n)=>`<h3>${label}${gap}${muted(n)}</h3>`;
+    const roster=new Map(v.roster.map(m=>[m.id,m]));
+    const names=k=>[...new Set(asArr(v[k]).filter(id=>typeof id==="string"))];
+    const groups=["brains","workers"].map(k=>{
+      const ids=names(k);
+      return `<section>${heading(roleLabel(k),ids.length)}${ids.map(id=>{
+        const m=roster.get(id)||{}, dual=names("brains").includes(id)&&names("workers").includes(id);
+        const detail=[m.interface,m.resolved_model||m.model,m.effort].filter(Boolean).join(" · ");
+        return `<div class="person">${avatar(id)}<div><div class="row"><b>${esc(memName(id))}</b>${id===v.chair?tag(T("chair")):""}${dual?tag(L("兼任","Dual")):""}${gap}
+          <span class="num">${Number(counts[id])||0}${m.max_calls!=null?muted(" / "+m.max_calls):""}</span></div>
+          <small title="${esc(id)}">${esc(detail)}</small>
+          ${m.enabled===false?muted(T("m_off")):v.absent[id]?`<small class="warn">${T("m_absent")} · ${esc(str(v.absent[id]))}</small>`:""}</div></div>`;
+      }).join("") || muted(L("名单为空","No members"))}</section>`;
+    }).join("");
+    const done=v.tasks.filter(t=>t.status==="done").length;
+    const bar=Object.entries(counts).map(([id,n])=>`<i title="${esc(memName(id))} · ${Number(n)}" style="width:${Math.min(100,Math.max(0,100*n/(Number(v.max_calls)||1)))}%"></i>`).join("");
+    const record=(title,items,render)=>`<section>${heading(title,items.length)}${items.length?items.slice().reverse().map(x=>`<div class="record">${render(x)}</div>`).join(""):muted(L("暂无记录","No records"))}</section>`;
+    $("#rail").innerHTML=`<header class="row"><h2>${L("运行概况","Overview")}</h2>${gap}${ib("overview","close",T("close"))}</header>
+      <section>${heading(T("budget"),total+" / "+v.max_calls)}<div class="meter">${bar}</div>
+      <small>${L("按模型计次，兼任角色共享额度","Dual roles share one call limit per model.")}</small></section>
+      ${groups}
+      ${v.tasks.length?`<section>${heading(T("tasks"),done+" / "+v.tasks.length)}${v.tasks.map(t=>`<div class="runTask">${link("task",t.id+" · "+t.title,t.id)}${muted(TM("task_status",t.status))}</div>`).join("")}</section>`:""}
+      ${v.warnings.length?record(T("warnings"),v.warnings,x=>`<small>${esc(mdhm(str(x.time)))}</small>${inline(x.text)}`):""}
+      ${record(L("力工请求记录","Worker requests"),v.labor,x=>`<small>${esc([x.worker||x.requester,laborState(x,v)].join(" · "))}</small>${inline(str(x.why||x.prompt).slice(0,180))}`)}
+      <section>${heading(T("project"),"")}<code>${esc(v.project_dir)}</code>${row(link("snapshot",L("查看议题快照","View topic snapshot")))}</section>`;
+  }
+  function result(r) {
+    const d=r.data||{}, id=r.member;
+    const hasPlan=d.approach||d.conclusion;
+    const vote=["agree","amend","dissent"].includes(d.vote)?T("v_"+d.vote):str(d.vote);
+    const info=[vote,d.verdict&&TM("verdict",d.verdict),r.reused&&T("reused"),!r.ok&&T("failed")].filter(Boolean);
+    const summary=r.error||r.summary||d.summary||T("empty");
+    const numbers=[["tasks",T("tasks")],["risks",F("risks")],["questions_for_user",L("待确认","Questions")],["issues",F("issues")],["changed_files",T("changed")]]
+      .filter(([k])=>asArr(d[k]).length).map(([k,label])=>button("field",label+" "+asArr(d[k]).length,"link",attr(r.key)+` data-field="${k}"`)).join("");
+    const reviews=asArr(d.reviews).filter(x=>x&&typeof x==="object").map(x=>row(`<b>→ ${esc(memName(x.of))}</b>${muted([T("agrees")+" "+asArr(x.agree).length,T("concerns")+" "+asArr(x.concerns).length,T("missing")+" "+asArr(x.missing).length].join(" · "))}`)).join("");
+    const role=asArr(S.view.brains).includes(id)?L("大脑","Brain"):asArr(S.view.workers).includes(id)?L("力工","Worker"):"";
+    return `<article class="event" data-key="${esc(r.key)}" data-phase="${esc(r.phase)}">${avatar(id)}
+      <div class="eventText"><div class="row"><b>${esc(memName(id))}</b>${id===S.view.chair?tag(T("chair")):""}
+        ${muted([role,phaseName(r.phase)].filter(Boolean).join(" · "))}${info.map(tag).join("")}${gap}
+        <time>${esc(hms(r.time))} · ${fmtDur(r.elapsed)}</time></div>
+        <div class="summary ${r.ok?"":"bad"}">${inline(str(summary))}</div>${reviews}
+        ${r.warnings.map(w=>`<div class="warn">${esc(w)}</div>`).join("")}
+        <div class="eventFoot">${numbers}${gap}${hasPlan?button("unfold",L("展开方案","Show proposal"),"link","", "down"):""}
+        ${button("result",L("查看详情","Details"),"link",attr(r.key),"next")}</div>
+        ${hasPlan?`<div class="proposal md" hidden>${md(str(hasPlan))}</div>`:""}</div></article>`;
+  }
+  function safeResult(r) {
+    try { return result(r); }
+    catch { return row(muted(T("render_fallback"))+esc(r.summary)); }
+  }
+  function discussion(v) {
+    const sections=buildSections(v);
+    return (v.bad_records?muted(T("bad_records",v.bad_records)):"")+sections.map((s,i)=>{
+      const [title,sub]=sectionTitle(s,v);
+      const votes=s.items.filter(it=>it.r?.phase==="vote").map(it=>it.r);
+      const tally=votes.length?["agree","amend","dissent"].map(k=>T("v_"+k)+" "+votes.filter(r=>r.ok&&r.data?.vote===k).length).join(" · "):sub;
+      return `<section class="stage"><div class="stageTitle"><span class="index">${String(i+1).padStart(2,"0")}</span><h2>${esc(title)}</h2>${muted(tally)}</div>
+        ${s.items.map(({r,h})=>r?safeResult(r):`<article class="event">${avatar("human")}<div>${row(`<b>${T("human")}</b>${tag(TM("action",str(h.action)))}${gap}${muted(hms(str(h.time)))}`)}<p>${inline(str(h.text||h.about))}</p></div></article>`).join("")}</section>`;
+    }).join("")||empty(T("talk_empty"));
+  }
+  function taskTable(list,historical,v) {
+    const cols=[T("tasks"),T("owner"),T("reviewer"),T("depends"),F("status")];
+    return table(cols,list.map(t=>{
+      const live=!historical && v.tasks.find(x=>x.id===t.id);
+      return [live?link("task",t.id+" · "+t.title,t.id):esc(t.id+" · "+t.title),esc(memName(t.owner)),
+        esc(asArr(t.reviewers||t.reviewer).map(memName).join(", ")||"—"),esc(asArr(t.depends).join(", ")||"—"),
+        esc(live?TM("task_status",live.status):"—")];
+    }));
+  }
+  function table(head,rows) {
+    return `<div class="table"><table><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map(r=>`<tr>${r.map(v=>`<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+  async function plan(v) {
+    if (!v.plan) return empty(T("plan_none"));
+    const path=S.planPath, p=path?JSON.parse((await file(v,path)).text):v.plan;
+    const ver=s=>Number(s.match(/plan_v(\d+)/)?.[1]);
+    const list=asArr(p.tasks).filter(x=>x&&typeof x==="object");
+    const block=(name,body)=>body?`<section class="block"><h2>${esc(name)}</h2>${body}</section>`:"";
+    const part=k=>isEmpty(p[k])?"":renderValue(p[k]);
+    const extra=Object.fromEntries(Object.entries(p).filter(([k])=>!["summary","goal","tasks","approach","conclusion","risks","acceptance","changes_from_previous","action_items"].includes(k)));
+    const changes=part("changes_from_previous");
+    return `<div class="plan">${row(`<h2>${T("plan_ver",path?ver(path):v.plan_version)}</h2>${gap}
+      <select id="versions" aria-label="${T("tab_plan")}">${v.plans.map(f=>option(ver(f)===v.plan_version?"":f,"v"+ver(f)+(ver(f)===v.plan_version?" · "+T("current"):""),path)).join("")}</select>`)}
+      ${path?muted(L("历史计划，不显示当前执行状态。","Historical plan. Current execution status is omitted.")):""}
+      ${block(L("决议摘要","Decision summary"),part("summary")+(changes?details(T("changes"),changes,"changes"):""))}
+      ${block(T("goal"),part("goal"))}
+      ${list.length?block(T("tasks"),taskTable(list,path,v)+list.filter(t=>path||!v.tasks.some(live=>live.id===t.id)).map(t=>details(t.id+" · "+t.title,renderData(t),t.id)).join("")):block(T("action_items"),part("action_items"))}
+      ${block(L("实施方案","Approach"),part("approach")||part("conclusion"))}
+      ${block(L("风险与验收","Risks and acceptance"),part("risks")+part("acceptance")+list.filter(t=>!isEmpty(t.acceptance)).map(t=>`<b>${esc(t.id)}</b>${renderValue(t.acceptance)}`).join(""))}
+      ${isEmpty(extra)?"":details(L("依据与其他信息","Rationale and more"),renderData(extra),"more")}</div>`;
+  }
+
+  function approvalImpact(v) {
+    switch (v.pending_human?.kind) {
+      case "scope_violation": return L("批准会接受越界改动并恢复流程，请先核对文件。","Approval accepts out-of-scope changes. Check the files first.");
+      case "local_review": case "human_task": return L("批准表示你已核验任务，后续任务可以开始。","Approval confirms your verification and releases dependent tasks.");
+      default: return L("批准后将进入执行阶段，模型可能修改项目文件并消耗额度。","Approval allows execution. Models may change files and use your call budget.");
+    }
+  }
+  const resumeImpact = () => L("启动会消耗调用额度，执行任务时可能修改项目文件。","Starting uses the call budget and may change project files during execution.");
+  function banner(v) {
+    const p=v.pending_human;
+    if (["done","cancelled"].includes(v.phase)) return "";
+    if (v.running&&!p) return `<div class="live">${v.in_flight.map(x=>`<span>${esc(memName(x.member))} · ${esc(x.fixing?T("fixing"):phaseName(x.phase)||x.phase_name)} <time data-since="${esc(x.since)}"></time></span>`).join("")||L("调度器正在推进议题","Scheduler running")}</div>`;
+    const more=details(L("更多 · 复制命令","More · Copy commands"),replyCmds(p?.kind||"resume",v).map(cmdRow).join(""),"commands");
+    if (!p) return `<section class="notice">${row(`<b>${T("idle_title")}</b>${gap}${button("start",L("启动 / 续跑","Start / resume"),"primary")}`)}${more}</section>`;
+    const todo=p.kind==="approve_plan"?L("等待批准第 "+v.plan_version+" 版计划","Approve plan v"+v.plan_version):TM("kind",p.kind);
+    const actions=["reject","answer","approve"].filter(k=>v.pending_id&&v.actions.includes(k));
+    const tasks=asArr(v.plan?.tasks);
+    const text=str(p.text);
+    return `<section class="notice"><div class="row warn">${icon("wait")}<h2>${esc(todo)}</h2>${gap}${tasks.length?T("tasks_n",tasks.length):""}</div>
+      ${text.length>220?details(text.slice(0,120)+"…",md(text),"pending"):md(text)}${p.options?renderValue(p.options):""}
+      ${actions.includes("approve")?`<p>${approvalImpact(v)}</p>`:""}
+      ${row(`${v.plan?`<a href="${tabLink(v,"plan")}">${T("see_plan")}</a>`:""}${gap}
+        ${actions.map(k=>button("decide",T("r_"+k),k==="reject"?"btn":"primary",attr(k))).join("")}`)}${more}</section>`;
+  }
+  function showDialog(title,body,footer="",panel=false) {
+    $("#toast").hidden=true;
+    modal.className=panel?"editor":"";
+    modal.innerHTML=`<header class="row"><h2>${esc(title)}</h2>${gap}${ib("cancel","close",T("close"))}</header>
+      <div class="dialogBody">${body}<p role="alert" class="bad" id="error"></p></div>
+      <footer class="row">${footer||button("cancel",T("close"),"btn")}</footer>`;
+    if (!modal.open) modal.showModal();
+    $(".dialogBody").scrollTop=0;
+  }
+  function noticeResult(r) {
+    toast(r.launch_ok===false?L("已记录，但启动失败。请查看议题后续跑。","Recorded, but launch failed. Check the topic before resuming."):
+      r.started?L("已启动","Started"):L("已记录","Recorded"));
+  }
+  let decision;
+  function confirmDecision(action) {
+    const v=S.view, p=v.pending_human, start=action==="start";
+    if (!start && (!v.pending_id||!v.actions.includes(action)||!["approve","reject","answer"].includes(action))) return;
+    const label=start?L("确认启动","Confirm start"):T("r_"+action);
+    decision={v,action};
+    const hint=p?.kind==="members"?L("输入“重试”以恢复成员","Enter 重试 to retry all members"):
+      p?.kind==="budget"?L("追加调用次数（正整数）","Additional calls (positive integer)"):
+      action==="reject"?L("修改意见（必填）","Feedback (required)"):action==="answer"?L("回答（必填）","Answer (required)"):L("附言（可选）","Note (optional)");
+    showDialog(label,`<b>${esc(v.title)}</b><p>${start?resumeImpact():esc([TM("kind",p.kind),p.task,p.kind==="approve_plan"&&T("version",v.plan_version)].filter(Boolean).join(" · "))}</p>
+      ${action==="approve"?`<p class="warn">${approvalImpact(v)}</p>`:""}
+      ${start?"":`<label>${hint}<textarea id="reply" rows="5"></textarea></label>${check("resume",L("记录后继续运行，会消耗额度","Resume after recording and use the call budget"),true)}`}`,
+      gap+button("cancel",no(),"btn")+button("send",label,"primary"));
+  }
+  async function sendDecision() {
+    const {v,action}=decision, text=$("#reply")?.value.trim();
+    if (["answer","reject"].includes(action)&&!text) throw Error(L("请先填写内容。","Enter your response first."));
+    const body=action==="start"?{}:{pending_id:v.pending_id,state_revision:v.state_revision,text,resume:$("#resume").checked};
+    const path="topics/"+enc(v.name)+"/"+action;
+    const r=await commit(path,body);
+    modal.close();
+    noticeResult(r);
+    await poll();
+  }
+
+  // 详情面板与文件读取
+  function closeDetail() {
+    S.detail++; S.ref=null;
+    $("#detail").hidden=true;
+    app.classList.remove("inspecting","full");
+    $(".chosen")?.classList.remove("chosen");
+    S.returnTo?.focus({preventScroll:true});
+    S.returnTo=null;
+  }
+  async function inspect(ref,index=0) {
+    const spec=drawerSpec(ref);
+    if (!spec) return;
+    if (!S.ref) S.returnTo=document.activeElement;
+    S.ref=ref;
+    const serial=++S.detail, v=S.view;
+    const r=ref.type==="result"&&v.results.find(x=>x.key===ref.key);
+    const n=v.results.indexOf(r);
+    const tab=spec.tabs[index]||spec.tabs[0];
+    const nav=r?ib("prev","back",L("上一条","Previous"),n===0?"disabled":"")+ib("next","next",L("下一条","Next"),n===v.results.length-1?"disabled":""):"";
+    $("#detail").hidden=false;
+    app.classList.add("inspecting");
+    $$(".event").forEach(e=>e.classList.toggle("chosen",e.dataset.key===ref.key&&!!r));
+    $("#detailTop").innerHTML=`<div class="row">${avatar(spec.member)}<h2>${esc(spec.title)}</h2>${gap}${nav}${ib("full","expand",L("切换全屏","Toggle full screen"))}${ib("close","close",T("close"))}</div>
+      <small>${esc(r?[r.time,fmtDur(r.elapsed),usageText(r.usage)].filter(Boolean).join(" · "):spec.sub)}</small>
+      <nav class="tabs">${spec.tabs.map((t,i)=>button("file",t.label,i===index?"active":"",attr(i))).join("")}</nav>`;
+    $('#detailTop [data-act="close"]').focus({preventScroll:true});
+    const area=$("#detailBody");
+    area.scrollTop=0;
+    area.innerHTML=empty(T("loading"));
+    if (!tab.path) {
+      area.innerHTML=(r?.error?`<p class="bad">${esc(r.error)}</p>`:"")+renderData(tab.data)+(r?details(L("技术详情","Technical details"),`<code>${esc(r.key)}</code><pre>${esc(JSON.stringify(r.usage,null,2))}</pre>`):"");
+      return;
+    }
     try {
-      const f = await api(`/api/file?name=${enc(d.name)}&path=${enc(tab.path)}${tab.tail ? `&tail=${tab.tail}` : ""}`);
-      if (seq !== S.drawerSeq) return;
-      d.key = key; d.loading = "";
-      const note = f.truncated ? `<p class="note">${f.from_end ? T("tail_only") : T("truncated")}</p>` : "";
-      body.innerHTML = note + (tab.kind === "pre" ? `<pre class="doc-pre">${esc(f.text)}</pre>` : `<div class="md">${md(f.text)}</div>`);
-    } catch (e) {
-      if (seq !== S.drawerSeq) return; // 失败分支同样检查：旧请求失败不能盖掉当前标签
-      d.loading = ""; // 不记 key：数据更新时会再试
-      body.innerHTML = `<p class="muted">${T("load_fail")}：${esc(e.message)}</p>`;
+      const doc=await file(v,tab.path,tab.tail);
+      if (serial!==S.detail) return;
+      area.innerHTML=`<small>${esc(doc.path)}</small>${doc.truncated?muted(T(doc.from_end?"tail_only":"truncated")):""}`+
+        (tab.kind==="pre"?`<pre>${esc(doc.text)}</pre>`:`<div class="md">${md(doc.text)}</div>`);
+    } catch(e) { if (serial===S.detail) area.textContent=e.message; }
+  }
+  const grip=$("#grip");
+  function resizePanel(px) {
+    app.style.setProperty("--detail",Math.min(innerWidth-360,Math.max(400,px))+"px");
+  }
+  grip.onpointerdown=e=>grip.setPointerCapture(e.pointerId);
+  grip.onpointermove=e=>{if (grip.hasPointerCapture(e.pointerId)) resizePanel(innerWidth-e.clientX);};
+  grip.onkeydown=e=>{if (["ArrowLeft","ArrowRight"].includes(e.key)) resizePanel($("#detail").offsetWidth+(e.key==="ArrowLeft"?32:-32));};
+
+  // 设置和新建议题共用草稿编辑器。只提交用户改过的白名单字段。
+  const sections = () => ({
+    models:L("模型与强度","Models & effort"),roles:L("成员与分工","Roles & chair"),
+    defaults:L("议题默认值","Topic defaults"),connections:L("接口与连接","Connections"),
+    risk:L("风险与安全","Risk & security"),appearance:L("外观与语言","Appearance")
+  });
+  const scope = () => L("全局默认用于新议题。本次覆盖仅用于正在创建的议题。已有议题沿用冻结快照，重新加载时会应用更严格的安全限制。","Defaults apply to new topics. Overrides affect only the topic being created. Existing snapshots retain their settings, subject to stricter safety rules on reload.");
+  const modelLabel = () => L("模型","Model");
+  const quotaLabel = () => L("调用额度","Call limit");
+  const effortLabel = () => L("思考强度","Effort");
+  const ifaceLabel = () => L("接口","Interface");
+  const stagedLabel = () => L("按阶段设置","By stage");
+  const option = (v,s,selected) => `<option value="${esc(v)}" ${String(v)===String(selected)?"selected":""}>${esc(s)}</option>`;
+  const input = (id,label,v,attrs="") => `<label>${esc(label)}<input id="${id}" value="${esc(v)}" ${attrs}></label>`;
+  const select = (id,label,v,options,attrs="") => `<label>${esc(label)}<select id="${id}" ${attrs}>${Object.entries(options).map(([k,s])=>option(k,s,v)).join("")}</select></label>`;
+  const check = (id,label,on,attrs="") => `<label class="check"><input type="checkbox" id="${id}" ${on?"checked":""} ${attrs}>${esc(label)}</label>`;
+  const val = id => $("#"+id).value.trim();
+  const number = (id,label,n,min=1) => input(id,label,n,`type="number" min="${min}" step="1"`);
+  const enabled = m => m?.enabled!==false;
+  const effort = level => ({none:L("无","None"),low:L("低","Low"),medium:L("中","Medium"),high:L("高","High"),xhigh:L("极高","Extra high"),max:L("最高","Maximum")})[level]||L("默认","Default");
+  const nameOf = id => draft.models[id]?.display||id;
+  const pretty = obj => `<pre>${esc(JSON.stringify(obj,null,2))}</pre>`;
+  const dict = v => v!==null && typeof v==="object" && !Array.isArray(v);
+  const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
+  function difference(base,next) {
+    const changes=Object.create(null);
+    for (const k of Object.keys(next)) {
+      if (same(base[k],next[k])) continue;
+      changes[k]=dict(next[k])&&dict(base[k])?difference(base[k],next[k]):next[k];
+    }
+    return changes;
+  }
+  function patch() {
+    const changes=difference(saved.settings,draft);
+    for (const id of Object.keys(saved.settings.models)) {
+      if (!Object.hasOwn(draft.models,id)) (changes.models??={})[id]=null;
+    }
+    return changes;
+  }
+  let saved, caps, draft, edit, projects, preview, form;
+  const creating = () => S.page==="new";
+  const activeIds = k => draft[k].filter(id=>enabled(draft.models[id])&&draft.models[id]?.max_calls!==0);
+  function riskSummary(data,confirm=false) {
+    const blocks=data.risk_blocks||[], warns=data.risk_warnings||[];
+    const message = hit => L(hit.message,({google:"Proxy use may violate service terms and lead to suspension. Prefer official agy or direct Google API access.",
+      auto:"Unknown downstream provider and billing.",openai:"Proxy use may consume subscription quota."})[hit.category]||"Matched local proxy rule "+hit.rule);
+    return [...blocks,...warns].map(hit=>`<div class="notice ${hit.allowed?"warn":"bad"}"><b>${hit.allowed?L("代理风险警告","Proxy warning"):L("本机规则禁止","Blocked locally")} · ${esc(hit.model)}</b>
+      <small>${esc([hit.member,hit.route].filter(Boolean).join(" · "))}</small>${esc(message(hit))}</div>`).join("")+
+      (confirm&&warns.length?check("acceptRisk",L("我已了解以上风险","I understand these risks"),false):"");
+  }
+  function modelsTable() {
+    const fields=[L("名称","Name"),ifaceLabel(),modelLabel(),effortLabel(),quotaLabel(),L("角色","Roles"),""];
+    const rows=Object.entries(draft.models).map(([id,m])=>{
+      const who=`<div class="row">${avatar(id,nameOf(id))}<div>${link("edit",nameOf(id),id)}${id!==nameOf(id)?muted(id):""}</div></div>`;
+      const roles=["brains","workers"].filter(k=>draft[k].includes(id)).map(k=>tag(roleLabel(k))).join(" ");
+      return [who,esc(m.interface),esc(dict(m.model)?stagedLabel():m.model||"—"),
+        link("edit",dict(m.effort)?stagedLabel():effort(m.effort),id),esc(m.max_calls??"∞"),
+        enabled(m)?roles||muted("—"):muted(L("已停用","Disabled")),
+        row(ib("edit","edit",L("编辑","Edit"),attr(id))+(creating()?"":ib("clone","copy",L("复制模型","Duplicate model"),attr(id))))];
+    });
+    return `<div class="row"><h2>${L("模型清单","Model registry")}</h2>${muted(rows.length)}${gap}
+      ${creating()?"":button("add",L("添加模型","Add model"),"btn","","add")}</div>${table(fields,rows)}
+      <small>${L("点击名称或强度编辑。兼任两种角色的模型共用一份额度。","Select a name or effort to edit. Dual roles share one call limit.")}</small>`;
+  }
+  function rolesForm() {
+    const d=draft, brains=activeIds("brains");
+    const options=Object.fromEntries(brains.map(id=>[id,nameOf(id)]));
+    const choices=["brains","workers"].map(k=>`<div><h3>${roleLabel(k)}</h3>${Object.entries(d.models).map(([id,m],i)=>
+      check(k+i,nameOf(id),d[k].includes(id),`data-role="${k}" ${attr(id)} ${enabled(m)?"":"disabled"}`)).join("")}</div>`).join("");
+    const order=d.chair_fallback||[];
+    const remaining=brains.filter(id=>id!==d.chair&&!order.includes(id));
+    return `<div class="grid">${choices}</div><small>${L("至少两名可用大脑。力工可为空，兼任共用额度。","At least two available brains. Workers are optional. Dual roles share a budget.")}</small>
+      <div class="grid">${select("chair",T("chair"),d.chair,options)}${select("finalizer",L("收尾核验人","Final verifier"),d.finalizer,{"":T("chair"),...options})}</div>
+      <h3>${L("主席顺延","Chair succession")}</h3>
+      ${order.map((id,i)=>row(`${i+1}. ${esc(nameOf(id))}${gap}${ib("up","up",L("上移","Move up"),attr(i)+(i?"":" disabled"))}
+      ${ib("down","down",L("下移","Move down"),attr(i)+(i===order.length-1?" disabled":""))}${ib("remove","close",L("移除","Remove"),attr(i))}`)).join("")}
+      ${remaining.map(id=>button("fallback",nameOf(id),"btn",attr(id),"add")).join("")}
+      <small>${L("指定顺序用完后，按大脑名单顺延。","Remaining brains follow in roster order.")}</small>`;
+  }
+  function defaultsForm() {
+    const d=draft, discuss=d.mode==="discuss";
+    const help=discuss?L("只协商，不执行任务。","Discussion only. No tasks will run."):
+      d.policy==="auto"?L("达成共识后可直接修改文件，遇到异常仍会暂停。","Consensus can trigger file changes without approval. Exceptions can still pause execution."):
+      d.policy==="strict"?L("批准计划后，每个任务开工前也需确认。","Approve the plan and each task before execution."):
+      L("批准计划后，执行者可以修改项目文件。","Executors may edit project files after plan approval.");
+    return `<div class="grid">${select("mode",L("运行模式","Mode"),d.mode,I18N[lang].mode)}
+      ${select("policy",L("审批策略","Approval"),d.policy,I18N[lang].policy,discuss?"disabled":"")}</div><small>${help}</small>
+      <div class="grid">${number("max_calls",T("budget"),d.max_calls)}${number("max_parallel",L("最大并发","Max parallel calls"),d.max_parallel)}
+      ${check("critique",T("step_critique"),d.critique)}${number("critique_peers",L("评审人数（留空为全部）","Peers (blank for all)"),d.critique_peers==="all"?"":d.critique_peers)}</div>
+      ${creating()?"":input("team_name",L("团队名称","Team name"),d.team_name)}`;
+  }
+  function settingsContent() {
+    switch(S.tab) {
+      case "roles": return rolesForm();
+      case "defaults": return defaultsForm();
+      case "connections": return table([modelLabel(),ifaceLabel(),L("密钥环境变量","Key variable"),""],Object.entries(saved.settings.models).map(([id,m])=>[
+        esc(m.display||id),esc(m.interface),esc(m.api_key_env||"—"),button("check",L("检查连接","Check connection"),"btn",attr(id))]))+
+        muted(L("只检查已保存的连接，不发起模型推理。","Checks saved connections without inference."));
+      case "risk": return `<p>${L("公开默认规则对代理渠道发出警告。本机禁止规则优先，网页不能解除。","Public defaults warn about proxy routes. Local blocks take precedence and cannot be removed here.")}</p>
+        <div class="grid"><div><h3>${T("warnings")}</h3>${pretty(draft.risk.warn)}</div><div><h3>${L("本机禁止","Local blocks")}</h3>${pretty(draft.risk.block)}</div></div>
+        <small>${L("密钥只接受环境变量名。脚本、可执行文件及凭据绑定不开放网页编辑。","Only environment variable names are accepted. Scripts, executables and credential bindings cannot be edited here.")}</small>`;
+      case "appearance": return row(button("theme",L("切换深浅主题","Switch theme"),"btn")+button("lang",L("English","简体中文"),"btn"));
+      default: return modelsTable();
     }
   }
+  function settingsPage() {
+    const tabs=Object.entries(sections()).map(([k,label])=>`<a class="${S.tab===k?"active":""}" href="#settings/${k}">${label}</a>`).join("");
+    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${settingsLabel()}</h1>${gap}
+      ${button("discard",L("放弃修改","Discard"),"btn")}${button("previewSave",L("预览并保存","Review & save"),"primary",saved.read_only?"disabled":"")}</div><nav class="tabs">${tabs}</nav>`;
+    $("#view").innerHTML=`<div class="workspace"><h1>${sections()[S.tab]}</h1><p class="muted">${scope()}</p>
+      ${saved.read_only?`<p class="warn">${L("隔离模式未指定本机配置文件，无法保存。","No local settings file in isolated mode. Saving is disabled.")}</p>`:""}
+      <section class="box" id="config">${settingsContent()}</section>
+      ${riskSummary(saved)}
+      <div class="row"><small>${L("本机默认设置","Local defaults")} · config.local.json</small>${gap}<small id="dirty"></small></div></div>`;
+    dirty();
+  }
+  function dirty() {
+    const node=$("#dirty");
+    if (node) node.textContent=Object.keys(patch()).length?L("有未保存的修改","Unsaved changes"):L("已与本机设置同步","Up to date");
+  }
+  function checkRoles() {
+    if (activeIds("brains").length<2) throw Error(L("至少需要两名有可用额度的大脑。","At least two brains need available calls."));
+  }
+  function normalizeRoles() {
+    const available=activeIds("brains");
+    if (!available.includes(draft.chair)) draft.chair=[...draft.chair_fallback,...available].find(id=>available.includes(id))||"";
+    draft.chair_fallback=draft.chair_fallback.filter(id=>available.includes(id)&&id!==draft.chair);
+    if (!available.includes(draft.finalizer)) draft.finalizer="";
+  }
+  function role(k,id,on) {
+    if (on&&!draft[k].includes(id)) draft[k].push(id);
+    if (!on) draft[k]=draft[k].filter(x=>x!==id);
+  }
+  function refreshConfig() {
+    const y=scroll.scrollTop;
+    const folds=$$("#config details[open]").map(x=>x.dataset.fold);
+    $("#config").innerHTML=creating()?newConfig():settingsContent();
+    $$("#config details").forEach(x=>x.open=folds.includes(x.dataset.fold));
+    scroll.scrollTop=y;
+    dirty();
+  }
 
-  // ---------- 事件 ----------
-  document.addEventListener("click", (e) => {
-    const a = e.target.closest("[data-act]"); if (!a) return;
-    const act = a.dataset.act;
-    if (act === "select") select(a.dataset.name);
-    else if (act === "tab") { if (!S.view) return; S.tab = a.dataset.tab; setHash(); renderTabs(S.view); renderView(false); }
-    else if (act === "open") openDrawer({ type: "result", key: a.dataset.key }, a.dataset.view);
-    else if (act === "task") openDrawer({ type: "task", tid: a.dataset.tid }, "diff");
-    else if (act === "dtab") { if (S.drawer) { S.drawer.active = a.dataset.id; refreshDrawer(false); } }
-    else if (act === "close") closeDrawer();
-    else if (act === "plan-ver") { if (!S.view) return; const n = +(a.dataset.path.match(/plan_v(\d+)/) || [])[1]; S.planPath = n === S.view.plan_version ? null : a.dataset.path; renderView(false); }
-    else if (act === "copy") { navigator.clipboard.writeText(a.dataset.copy).then(() => toast(T("copied")), () => toast(a.dataset.copy)); }
-    else if (act === "theme") { theme = theme === "dark" ? "light" : "dark"; localStorage.setItem("gs.theme", theme); applyTheme(); }
-    else if (act === "lang") {
-      lang = lang === "zh" ? "en" : "zh"; localStorage.setItem("gs.lang", lang);
-      applyI18n(); applyTheme(); renderTopics(); renderAll(true).catch(console.error);
-      if (S.drawer) { S.drawer.key = ""; refreshDrawer(false); }
+  // 型号和强度分别切换统一值与按阶段值。未更改的阶段保持原有继承关系。
+  function stageFields(key) {
+    const obj=edit[key], staged=dict(obj);
+    const names={default:L("默认","Default"),deliberate:L("协商","Deliberation"),execute:L("执行","Execution"),review:L("审查与收尾","Review & wrap-up"),assist:L("协助","Assistance")};
+    const fields=(staged?["default",...caps.kinds.filter(k=>k!=="default")]:["all"]).map(k=>{
+      const value=staged?obj[k]:obj;
+      const label=staged?names[k]:"";
+      const id=key+"-"+k;
+      return key==="model"?input(id,label,value,'list="catalog" autocomplete="off"'):
+        select(id,label,value??"",Object.fromEntries(caps.efforts.map(x=>[x,effort(x)])));
+    });
+    return `<div class="row"><h3>${key==="model"?modelLabel():effortLabel()}</h3>${gap}
+      ${button("stages",staged?L("改为统一","Use one value"):stagedLabel(),"link",attr(key))}</div>
+      <div class="${staged?"grid":""}">${fields.join("")}</div>`;
+  }
+  function readStage(key) {
+    if (!dict(edit[key])) return val(key+"-all");
+    const obj={...edit[key]};
+    for (const k of caps.kinds) {
+      const value=val(key+"-"+k);
+      if (value||Object.hasOwn(obj,k)) obj[k]=value;
+    }
+    return obj;
+  }
+  const remote = iface => ["magpie","openai-api","anthropic-api"].includes(iface);
+  function editModel(id,copy=false) {
+    const source=draft.models[id]||{interface:Object.keys(caps.interfaces)[0],enabled:true};
+    const original=!!id&&!copy;
+    const persisted=original&&Object.hasOwn(saved.settings.models,id);
+    edit={id:original?id:"",model:source.model??"",effort:source.effort??""};
+    const title=original?L("编辑模型","Edit model")+" · "+nameOf(id):copy?L("复制模型","Duplicate model"):L("添加模型","Add model");
+    const fixed=original?"disabled":"";
+    const legacy=id.includes(":")&&!copy;
+    const locked=creating()||original&&!!source.api_key_env;
+    const body=`<div class="grid">${input("display",L("显示名称","Display name"),source.display)}
+      ${input("mid",L("模型 ID","Model ID"),edit.id,`required maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,31}" ${fixed}`)}</div>
+      <div class="row"><h3>${ifaceLabel()}</h3>${gap}
+        <button type="button" class="link" disabled>${stagedLabel()}</button></div>
+      ${select("interface","",source.interface,Object.fromEntries(Object.keys(caps.interfaces).map(i=>[i,i])),fixed+' aria-label="'+ifaceLabel()+'"')}
+      <small>${original?L("每个模型只支持一个固定接口。要更换接口，请在全局设置复制模型。","Each model has one fixed interface. Duplicate it in Settings to change interfaces."):L("每个模型仅支持一个接口，所有阶段共用。","Only one interface per model is supported across stages.")}</small>
+      <div id="remote" ${remote(source.interface)?"":"hidden"}>
+      ${input("url",L("接口地址","Base URL"),copy?"":source.base_url,locked&&!copy?"disabled":"")}
+      ${input("env",L("密钥环境变量名","Key environment variable"),copy?"":source.api_key_env,`pattern="[A-Za-z_][A-Za-z0-9_]*" autocomplete="off" ${creating()?"disabled":""}`)}
+      <small>${L("只填变量名，请勿输入密钥。已有密钥不能改绑地址。","Enter a variable name only. Existing keys cannot be redirected.")}</small></div>
+      <datalist id="catalog"></datalist><div id="modelFields">${stageFields("model")}</div>
+      ${persisted?row(link("refresh",L("刷新已保存的型号","Refresh saved models"),id)+link("check",L("检查已保存的连接","Check saved connection"),id)):""}
+      <div id="probe"></div><div id="effortFields">${stageFields("effort")}</div>
+      ${number("limit",L("单个议题最多调用（留空不限）","Calls per topic (blank for unlimited)"),source.max_calls,0)}
+      ${row(check("enabled",L("启用","Enabled"),enabled(source))+["brains","workers"].map(k=>check("edit"+k,roleLabel(k),original&&draft[k].includes(id))).join(""))}
+      ${input("note",L("备注","Note"),source.note)}
+      ${persisted?`<small>${L("已保存的能力","Saved capabilities")} · ${esc(caps.models[id]?.capabilities.map(k=>L(({text:"文本",read:"读取",write:"写入",commands:"运行命令"})[k]||k,k)).join(" · ")||"—")}</small>`:""}
+      ${legacy?muted(L("旧版内部 ID 不能直接编辑，请复制为新模型。","Legacy IDs are read-only. Duplicate to create a new model.")):""}
+      ${persisted&&!creating()?muted(L("继承或受保护的模型只能停用，删除资格由保存预览校验。","Inherited and protected models can only be disabled. Preview checks deletion eligibility.")):""}`;
+    showDialog(title,body,(original&&!creating()?button("delete",L("删除模型","Delete model"),"link bad",legacy?"disabled":""):"")+
+      gap+button("cancel",no(),"btn")+button("apply",L("应用到草稿","Apply to draft"),"primary",legacy?"disabled":""),true);
+  }
+  function applyModel() {
+    if (!validate(modal)) return;
+    const id=val("mid"), iface=val("interface");
+    if (!edit.id&&[...Object.keys(draft.models),...Object.keys(saved.settings.models)].some(k=>k.toLowerCase()===id.toLowerCase()))
+      throw Error(L("模型 ID 已存在。","Model ID already exists."));
+    const m={...(Object.hasOwn(draft.models,id)?draft.models[id]:{}),interface:iface,enabled:$("#enabled").checked};
+    const set=(k,v)=>{if (v!==""||Object.hasOwn(m,k)) m[k]=v;};
+    set("display",val("display")); set("note",val("note"));
+    set("model",readStage("model")); set("effort",readStage("effort"));
+    if (val("limit")||m.max_calls!=null) m.max_calls=val("limit")?Number(val("limit")):null;
+    if (remote(iface)&&!creating()) {
+      if (val("url")) {
+        const url=URL.parse(val("url"));
+        if (!url||url.username||url.password||url.search||url.hash) throw Error(L("请填写不含凭据、查询参数或片段的地址。","Enter an endpoint without credentials, query or fragment."));
+        m.base_url=val("url");
+      }
+      if (val("env")) m.api_key_env=val("env");
+      else if (m.api_key_env) throw Error(L("不能清空已绑定的密钥变量。","A bound key variable cannot be cleared."));
+    }
+    draft.models[id]=m;
+    for (const k of ["brains","workers"]) role(k,id,$("#edit"+k).checked);
+    normalizeRoles();
+    modal.close(); refreshConfig();
+  }
+  function validate(node) {
+    for (const el of $$("input,select,textarea",node)) if (!el.reportValidity()) return false;
+    return true;
+  }
+  async function probe(id,action) {
+    const place=modal.open?$("#probe"):null;
+    const res=await post("connections/"+enc(id)+"/"+action,{});
+    if (place&&(!place.isConnected||!modal.open)) return;
+    if (action==="refresh") {
+      $("#catalog").innerHTML=res.models.map(m=>option(m,m)).join("");
+      place.innerHTML=muted(res.models.join(" · ")||L("未返回型号，可手填","No models returned. Enter manually."));
+    } else {
+      const html=esc(res.ok?L("连接可用","Available"):L("连接不可用","Unavailable"))+riskSummary(res);
+      if (place) place.innerHTML=html;
+      else showDialog(id,html);
+    }
+  }
+  function diffTable(rows,snapshot=false) {
+    return table([L("字段","Field"),snapshot?L("快照","Snapshot"):L("原值","Before"),snapshot?L("当前默认","Latest"):L("新值","After"),...(snapshot?[L("实际生效","Effective")]:[])],
+      rows.map(x=>[esc(x.path),...[...(snapshot?[x.snapshot,x.latest,x.effective]:[x.before,x.after])].map(y=>`<code>${esc(str(y) || "—")}</code>`)]));
+  }
+  async function snapshot() {
+    const v=S.view;
+    const data=await api("/api/v1/topics/"+enc(v.name)+"/settings");
+    if (S.view!==v) return;
+    showDialog(L("议题设置 · 只读","Topic settings · Read only"),`<p>${scope()}</p>
+      <small>${L("无快照的旧议题以兼容配置为准。","Legacy topics without snapshots use compatibility settings.")}</small>
+      ${data.config_changes.length?diffTable(data.config_changes,true):muted(L("与当前默认值一致","Matches current defaults"))}
+      ${details(L("快照","Snapshot"),pretty(data.snapshot))}${details(L("生效设置","Effective settings"),pretty(data.settings))}`);
+  }
+  async function reviewSave() {
+    if (!validate($("#view"))) return;
+    checkRoles();
+    const changes=patch();
+    if (!Object.keys(changes).length) return toast(L("没有需要保存的修改","No changes to save"));
+    const seq=S.route;
+    let data;
+    try {
+      data=await post("settings/preview",{base_revision:saved.base_revision,changes});
+    } catch (e) {
+      if (e.http===400 && Object.values(changes.models||{}).includes(null))
+        throw Error(L("无法预览删除。继承或受保护的模型只能停用，请检查角色和主席。","Deletion unavailable. Inherited or protected models can only be disabled. Check roles and chair."));
+      throw e;
+    }
+    if (seq!==S.route) return;
+    if (!same(changes,patch())) throw Error(L("草稿已变化，请重新预览。","Draft changed. Preview again."));
+    preview=data;
+    showDialog(L("确认设置差异","Review changes"),`<p>${scope()}</p>${diffTable(data.changes)}${riskSummary(data,true)}`,
+      button("cancel",back(),"btn")+gap+button("save",L("确认保存","Save changes"),"primary",data.risk_blocks.length||!data.changes.length?"disabled":""));
+  }
+  function acknowledge() {
+    if (["acceptRisk","acceptDir"].some(id=>$("#"+id)&&!$("#"+id).checked)) throw Error(L("请勾选确认项。","Check the confirmation boxes first."));
+  }
+  async function saveSettings() {
+    acknowledge();
+    await commit("settings/save",{base_revision:preview.base_revision,preview_id:preview.preview_id});
+    modal.close(); toast(L("设置已保存","Settings saved"));
+    await route(true);
+  }
+  function newConfig() {
+    return defaultsForm()+details(sections().roles,rolesForm(),"roles")+details(sections().models,modelsTable(),"models");
+  }
+  function newPage() {
+    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${newLabel()}</h1>${gap}${muted(L("填写议题  /  预览  /  确认","Compose  /  Preview  /  Confirm"))}</div>`;
+    $("#view").innerHTML=`<div class="compose">
+      <section class="box">${input("title",L("议题标题","Topic title"),form.title,'required maxlength="200"')}
+        ${input("project_dir",T("project"),form.project_dir,'required list="projects" autocomplete="off"')}
+        <datalist id="projects">${projects.map(p=>option(p,p)).join("")}</datalist>
+        ${row(muted(L("选择最近目录，或输入现有目录的绝对路径。","Select a recent directory or enter an absolute path."))+gap+link("validate",L("验证目录","Validate path")))}
+        <label>${L("议题书","Brief")}<textarea id="brief_text" rows="7" required maxlength="120000" placeholder="${L("写下目标、约束和验收条件","Describe goals, constraints and acceptance criteria")}">${esc(form.brief_text)}</textarea></label>
+        <label class="upload">${L("导入 Markdown 或文本","Import Markdown or text")}<input id="import" type="file" accept=".md,.txt"></label>
+      </section>
+      <section class="box"><h2>${L("本次覆盖","Topic overrides")}</h2><small>${L("仅此议题生效，不修改全局默认。","Applies to this topic only. Defaults are unchanged.")}</small>
+        <div id="config">${newConfig()}</div></section>
+      <div class="row actions">${check("launch",L("创建后立即启动","Start after creation"),form.start)}${gap}${button("preview",L("预览议题","Preview topic"),"primary","","next")}</div></div>`;
+  }
+  async function reviewTopic() {
+    if (!validate($("#view"))) return;
+    checkRoles();
+    if (!form.title.trim()||!form.brief_text.trim()) throw Error(L("标题和议题书不能为空。","Enter a title and brief."));
+    const seq=S.route, request={...form,overrides:patch(),settings_revision:saved.base_revision};
+    const p=await post("topics/preview",request);
+    if (seq!==S.route) return;
+    if (!same(request,{...form,overrides:patch(),settings_revision:saved.base_revision})) throw Error(L("草稿已变化，请重新预览。","Draft changed. Preview again."));
+    preview=p;
+    const summary=[[T("project"),p.project_dir],[L("运行模式","Mode"),TM("mode",p.mode)+" · "+(p.mode==="work"?TM("policy",p.policy):"—")],
+      [T("budget"),p.max_calls],[T("step_critique"),p.critique?L("开启","On"):L("关闭","Off")],
+      ...["brains","workers"].map(k=>[roleLabel(k),p[k].map(nameOf).join(", ")||"—"]),
+      [T("chair"),nameOf(p.chair)],[L("收尾核验人","Final verifier"),nameOf(p.finalizer)]];
+    showDialog(L("预览议题","Preview topic"),`<h2>${esc(p.title)}</h2>
+      <dl>${summary.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+      ${details(L("本次覆盖","Topic overrides"),pretty(request.overrides))}${details(L("议题书","Brief"),md(request.brief_text))}
+      <h3>${L("等价命令 · PowerShell","Equivalent PowerShell command")}</h3>
+      ${cmdRow(["",p.cli_command])}<small>${L("命令中使用的 议题.md 需包含同样的议题书。","Save the same brief in 议题.md before using this command.")}</small>
+      ${riskSummary(p,true)}${p.requires_new_dir_confirmation?check("acceptDir",L("确认使用新目录","Confirm new directory")+" · "+p.project_dir,false):""}
+      <p class="warn">${p.start?(p.mode==="discuss"?L("启动会消耗调用额度，不执行任务。","Starting uses calls. No tasks will run."):resumeImpact()):L("仅创建，不调用模型。","Create only. No models will be called.")}</p>`,
+      button("cancel",back(),"btn")+gap+button("create",p.start?L("确认创建并启动","Create and start"):L("仅创建","Create only"),"primary",p.risk_blocks.length?"disabled":""));
+  }
+  async function createTopic() {
+    acknowledge();
+    const r=await commit("topics",{preview_id:preview.preview_id,confirm_new_dir:!!$("#acceptDir")?.checked,start:preview.start});
+    modal.close(); noticeResult(r); form=null;
+    location.hash="topic="+enc(r.name);
+  }
+
+  // 路由和轮询。跨页、跨版本的迟到响应不能替换当前内容。
+  function dismiss() {
+    app.classList.remove("show-left","show-right");
+    $("#veil").hidden=true;
+  }
+  function showSide(side) {
+    const open=app.classList.contains("show-"+side);
+    dismiss();
+    if (!open) {app.classList.add("show-"+side); $("#veil").hidden=false;}
+  }
+  function tick() {
+    $$("[data-since]").forEach(el=>el.textContent=fmtClock((Date.now()-parseTime(el.dataset.since))/1000));
+  }
+  function latest() {
+    const el=$("#latest");
+    el.hidden=!S.view||(!S.view.running&&!S.unread&&scroll.scrollTop<120)||S.tab!=="talk"||scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<120;
+    el.textContent=S.unread?L("↓ 新发言 "+S.unread,"↓ "+count(S.unread,"","new message")):L("↓ 回到最新","↓ Latest");
+    if (el.hidden) S.unread=0;
+  }
+  scroll.onscroll=latest;
+  async function renderTopic(v,keep=false) {
+    const seq=++S.render;
+    const y=scroll.scrollTop, follow=keep&&S.tab==="talk"&&scroll.scrollHeight-y-scroll.clientHeight<80;
+    const expanded=new Set($$(".proposal:not([hidden])").map(x=>x.closest("article").dataset.key));
+    const folds=$$("#scroll details[open]").map(x=>x.dataset.fold);
+    heading(v); overview(v); $("#banner").innerHTML=banner(v); tick();
+    const html=S.tab==="talk"?discussion(v):S.tab==="plan"?await plan(v):await renderDoc(v,S.tab);
+    if (seq!==S.render) return;
+    $("#view").innerHTML=html;
+    if (keep) {
+      $$("#scroll details").forEach(x=>x.open=folds.includes(x.dataset.fold));
+      $$(".event").forEach(x=>{
+        if (expanded.has(x.dataset.key)&&$(".proposal",x)) unfold(x);
+        if (S.ref?.key===x.dataset.key) x.classList.add("chosen");
+      });
+    }
+    scroll.scrollTop=follow?scroll.scrollHeight:keep?y:0;
+    latest();
+  }
+  function unfold(event) {
+    const body=$(".proposal",event);
+    body.hidden=!body.hidden;
+    $('[data-act="unfold"]',event).innerHTML=icon(body.hidden?"down":"up")+(body.hidden?L("展开方案","Show proposal"):L("收起方案","Hide proposal"));
+  }
+  async function loadTopic(name,keep) {
+    const seq=++S.fetchNo;
+    const old=keep?S.view:null;
+    const v=await api(`/api/topic?name=${enc(name)}&stamp=${enc(old?.stamp||"")}`);
+    if (seq!==S.fetchNo||S.page!=="topic"||name!==S.current||v.unchanged) return;
+    if (!old) S.flow=v.running&&!narrow();
+    else S.unread+=Math.max(0,v.results.length-old.results.length);
+    S.view=v;
+    await renderTopic(v,!!old);
+  }
+  async function poll() {
+    if (S.polling) return;
+    S.polling=true;
+    try {
+      const {topics:list}=await api("/api/topics");
+      if (!same(list,S.topics)) { S.topics=list; topics(); }
+      if (S.page==="topic") {
+        if (!S.current&&list.length) await route();
+        else if (S.current) await loadTopic(S.current,true);
+      }
+      connection(true);
+    } catch { connection(false); }
+    finally {S.polling=false;}
+  }
+  S.fetchNo=0;
+  async function route(force=false) {
+    const seq=++S.route, hash=location.hash.slice(1);
+    const args=new URLSearchParams(hash);
+    const previous=S.page;
+    const next=hash.startsWith("settings/")||hash==="settings"?"settings":hash==="new"?"new":"topic";
+    const tab=hash.split("/")[1];
+    const name=args.get("topic")||S.topics[0]?.name||"";
+    dismiss(); closeDetail(); modal.close(); S.render++; S.fetchNo++;
+    const sameTopic=next==="topic"&&name===S.current&&S.view;
+    S.page=next;
+    S.tab=next==="settings"?(Object.hasOwn(sections(),tab)?tab:"models"):tabs.includes(args.get("tab"))?args.get("tab"):"talk";
+    S.current=name;
+    S.planPath=""; S.unread=0;
+    app.classList.toggle("workspaceMode",next!=="topic");
+    $("#foot a").classList.toggle("selected",next==="settings");
+    $("#banner").innerHTML=""; $("#head").innerHTML=""; $("#latest").hidden=true;
+    $("#view").innerHTML=empty(T("loading")); scroll.scrollTop=0;
+    topics(); document.title=T("app_name");
+    if (next!=="topic") {
+      S.view=null;
+      if (previous!==next||!saved||saved.page!==next||force) {
+        const data=await Promise.all([api("/api/v1/settings"),api("/api/v1/capabilities"),creating()?api("/api/v1/projects"):null]);
+        if (seq!==S.route) return;
+        [saved,caps]=data; saved.page=next; draft=structuredClone(saved.settings);
+        draft.chair_fallback??=[]; projects=data[2]?.projects||[];
+        if (creating()) form={title:"",project_dir:"",brief_text:"",start:false};
+      }
+      if (creating()) newPage(); else settingsPage();
+      return;
+    }
+    if (!sameTopic) { S.view=null; $("#rail").innerHTML=""; }
+    if (!name) {
+      $("#head").innerHTML=row(sidebarButton()+newLabel());
+      $("#view").innerHTML=empty(L("还没有议题","No topics yet"))+row(`<a class="primary" href="#new">${newLabel()}</a>`);
+      return;
+    }
+    if (sameTopic) await renderTopic(S.view);
+    else await loadTopic(name,false);
+    if (seq===S.route&&args.get("open")) await inspect({type:"result",key:args.get("open")});
+  }
+  function report(e) {
+    const msg=e.name==="TypeError"||e.name==="TimeoutError"?L("请求未完成，请刷新确认操作结果。","Request incomplete. Reload to verify the result."):e.message;
+    if (modal.open) { $("#error").textContent=msg; $("#error").scrollIntoView({block:"nearest"}); }
+    else toast(msg);
+  }
+  function routeError(e) {
+    $("#view").innerHTML=empty(e.message); report(e);
+  }
+  let writing=false, retry;
+  async function commit(path,body) {
+    if (writing) throw Error(L("正在提交","Submitting"));
+    writing=true;
+    if (retry?.path!==path||!same(retry.body,body)) retry={path,body,key:crypto.randomUUID()};
+    try {
+      const data=await post(path,body,retry.key);
+      retry=null;
+      if (!data.ok) throw Error(L("启动未成功，请刷新确认。","Launch failed. Refresh to check."));
+      return data;
+    } finally {writing=false;}
+  }
+  function changeConfig(el) {
+    const k=el.id;
+    if (el.dataset.role) {
+      role(el.dataset.role,el.dataset.value,el.checked);
+      normalizeRoles(); refreshConfig();
+    } else if (["mode","policy","chair","finalizer","team_name","critique","max_calls","max_parallel","critique_peers"].includes(k)) {
+      draft[k]=el.type==="checkbox"?el.checked:el.type==="number"?(el.value===""?null:Number(el.value)):el.value;
+      if (["mode","policy","chair"].includes(k)) {normalizeRoles(); refreshConfig();}
+    }
+    dirty();
+  }
+  document.addEventListener("input",e=>{
+    const el=e.target;
+    if (el.id==="q") { S.filter=el.value; topics(); }
+    if (el.closest("#config")) changeConfig(el);
+    if (creating()&&["title","brief_text","project_dir","launch"].includes(el.id)) {
+      if (el.id==="launch") form.start=el.checked;
+      else form[el.id]=el.value;
     }
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.drawer) closeDrawer(); });
-  $("#q").addEventListener("input", (e) => { S.filter = e.target.value; renderTopics(); });
-  $("#topicSel").addEventListener("change", (e) => { if (e.target.value) select(e.target.value); });
-  window.addEventListener("hashchange", () => {
-    const h = parseHash();
-    if (h.topic && h.topic !== S.current) { pendingOpen = h.open ? { topic: h.topic, key: h.open } : null; select(h.topic, h.tab); return; }
-    const tab = h.tab || "talk"; // 去掉 tab 参数就回到讨论页
-    if (tab !== S.tab && S.view) { S.tab = tab; renderTabs(S.view); renderView(false); }
-    if (h.open) { if (!S.drawer || S.drawer.ref.key !== h.open) openDrawer({ type: "result", key: h.open }, "data"); }
-    else if (S.drawer && S.drawer.ref.type === "result") closeDrawer();
+  document.addEventListener("change",async e=>{
+    const el=e.target;
+    try {
+      if (el.id==="interface") $("#remote").hidden=!remote(el.value);
+      if (el.id==="versions") {S.planPath=el.value; await renderTopic(S.view);}
+      if (el.id==="import"&&el.files[0]) {
+        if (el.files[0].size>256*1024) throw Error(L("文件超过 256 KiB","File exceeds 256 KiB"));
+        const text=await el.files[0].text();
+        if (el.isConnected) $("#brief_text").value=form.brief_text=text;
+      }
+    } catch(err) {report(err);}
   });
-
-  applyTheme(); applyI18n(); renderEmpty();
-  pollTopics();
-  if (S.current) pollTopic("switch");
-  setInterval(pollTopics, 5000);
-  setInterval(() => pollTopic(false), 2000);
-  setInterval(() => pollTopic("refresh"), 30000); // 兜底：哪怕 stamp 漏了某种变化，最多半分钟也会刷新
-  setInterval(tick, 1000);
+  async function action(el) {
+    const act=el.dataset.act, value=el.dataset.value, v=S.view;
+    switch (act) {
+      case "sidebar": return narrow()?showSide("left"):app.classList.toggle("collapsed");
+      case "overview":
+        if (innerWidth<1280) {closeDetail();return showSide("right");}
+        if (S.ref) {closeDetail();app.classList.remove("noRail");return;}
+        return app.classList.toggle("noRail");
+      case "dismiss": return dismiss();
+      case "theme": localStorage.setItem("gs.theme",theme()==="dark"?"light":"dark"); setTheme(); chrome(); return;
+      case "lang": lang=L("en","zh"); localStorage.setItem("gs.lang",lang); chrome();
+        if (creating()) return newPage();
+        return route();
+      case "flow": S.flow=!S.flow; return heading(v);
+      case "phase": {
+        const key=value==="approve"?"plan":"talk";
+        history.replaceState(null,"",tabLink(v,key)); S.tab=key;
+        await renderTopic(v,true);
+        const target=$$(".event").find(e=>e.dataset.phase===value);
+        if (target) target.scrollIntoView(); else scroll.scrollTop=0;
+        return;
+      }
+      case "latest": scroll.scrollTop=scroll.scrollHeight; return;
+      case "unfold": return unfold(el.closest("article"));
+      case "field":
+        await inspect({type:"result",key:value});
+        $("#detailBody .kv-item").find(x=>x.dataset.field===el.dataset.field)?.scrollIntoView({block:"start"});
+        return;
+      case "result": return inspect({type:"result",key:value});
+      case "task": dismiss(); return inspect({type:"task",tid:value});
+      case "file": return inspect(S.ref,Number(value));
+      case "prev": case "next": {
+        const i=v.results.findIndex(r=>r.key===S.ref.key);
+        const r=v.results[i+(act==="prev"?-1:1)];
+        if (r) return inspect({type:"result",key:r.key});
+        return;
+      }
+      case "close": return closeDetail();
+      case "full": return app.classList.toggle("full");
+      case "copy": await navigator.clipboard.writeText(el.dataset.copy); el.textContent=L("已复制","Copied"); return;
+      case "snapshot": return snapshot();
+      case "decide": return confirmDecision(value);
+      case "start": return confirmDecision("start");
+      case "send": return sendDecision();
+      case "cancel": return modal.close();
+      case "discard": return route(true);
+      case "add": return editModel("");
+      case "clone": case "edit": return editModel(value,act==="clone");
+      case "apply": return applyModel();
+      case "delete":
+        delete draft.models[edit.id];
+        for (const k of ["brains","workers","reviewers"]) if (Array.isArray(draft[k])) role(k,edit.id,false);
+        normalizeRoles(); modal.close(); return refreshConfig();
+      case "check": case "refresh": return probe(value,act);
+      case "stages": {
+        const old=readStage(value);
+        edit[value]=dict(old)?old.default??old.deliberate??"":Object.fromEntries(caps.kinds.map(k=>[k,old]));
+        $("#"+value+"Fields").innerHTML=stageFields(value);
+        return;
+      }
+      case "fallback": draft.chair_fallback.push(value); return refreshConfig();
+      case "up": case "down": case "remove": {
+        const i=Number(value), list=draft.chair_fallback;
+        const [id]=list.splice(i,1);
+        if (act!=="remove") list.splice(i+(act==="up"?-1:1),0,id);
+        return refreshConfig();
+      }
+      case "previewSave": return reviewSave();
+      case "save": return saveSettings();
+      case "validate": {
+        const p=await post("projects/validate",{project_dir:form.project_dir});
+        return toast(L("目录有效","Valid directory")+" · "+p.path);
+      }
+      case "preview": return reviewTopic();
+      case "create": return createTopic();
+    }
+  }
+  document.addEventListener("click",async e=>{
+    if (e.target.closest("a")) dismiss();
+    const el=e.target.closest("[data-act]");
+    if (!el||el.disabled||writing) return;
+    const lock=["preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
+    if (lock) el.disabled=true;
+    try {await action(el);} catch(err) {report(err);}
+    finally {if (lock) el.disabled=false;}
+  });
+  modal.oncancel=e=>{if (writing) e.preventDefault();};
+  document.addEventListener("keydown",e=>{
+    if (e.key==="Escape"&&!modal.open) { if (!$("#veil").hidden) dismiss(); else closeDetail(); }
+  });
+  addEventListener("resize",dismiss);
+  addEventListener("hashchange",()=>route().catch(routeError));
+  chrome();
+  (async()=>{
+    try {S.topics=(await api("/api/topics")).topics; await route();}
+    catch(e) {connection(false);routeError(e);}
+    setInterval(poll,2500);
+    setInterval(tick,1000);
+  })();
 })();

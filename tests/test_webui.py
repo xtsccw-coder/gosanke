@@ -40,7 +40,7 @@ class TestWebUiHttp(unittest.TestCase):
         self.cfg["index_file"] = str(self.tmp / "索引.md")
         self.cfg["runtime_dir"] = str(self.tmp / "runtime")
 
-        self.srv = webui.ObserverServer(("127.0.0.1", 0), self.cfg)
+        self.srv = webui.ObserverServer(("127.0.0.1", 0), self.cfg, local_path=self.tmp / "config.local.json")
         self.port = self.srv.server_address[1]
         self._thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
         self._thread.start()
@@ -90,18 +90,15 @@ class TestWebUiHttp(unittest.TestCase):
         return t
 
     def test_host_validation(self) -> None:
-        for ok_host in (
-            f"127.0.0.1:{self.port}",
+        status, _, data = self._get_json("/api/ping", host=f"127.0.0.1:{self.port}")
+        self.assertEqual(status, 200)
+        self.assertEqual(data.get("app"), webui.APP_ID)
+
+        for bad_host in (
             f"localhost:{self.port}",
             f"[::1]:{self.port}",
             f"LOCALHOST:{self.port}",
-        ):
-            with self.subTest(ok_host=ok_host):
-                status, _, data = self._get_json("/api/ping", host=ok_host)
-                self.assertEqual(status, 200)
-                self.assertEqual(data.get("app"), webui.APP_ID)
-
-        for bad_host in (
+            "127.0.0.1",
             f"evil.example:{self.port}",
             "127.0.0.1:1",
             "localhost",
@@ -391,8 +388,8 @@ class TestWebUiHttp(unittest.TestCase):
 
         st_ico, h_ico, body_ico = self._request("GET", "/favicon.ico")
         self.assertEqual(st_ico, 200)
-        self.assertTrue(h_ico["content-type"].startswith("image/svg+xml"))
-        self.assertIn(b"<svg", body_ico.lower())
+        self.assertEqual(h_ico["content-type"], "image/x-icon")
+        self.assertEqual(body_ico[:4], b"\x00\x00\x01\x00")
 
     def test_security_headers(self) -> None:
         cases = [

@@ -1,32 +1,46 @@
 {
-  "_说明": "复制本文件为 config.local.json（放在仓库根目录或 ~/.gosanke/config.local.json）并按需填写本机路径与模型；config.local.json 已加入 .gitignore，不会入库。",
-  "record_root": "~/.gosanke/topics",
-  "index_file": "",
-  "members": {
-    "claude": {
-      "model": "opus"
+  "_说明": "两个 HTTP 大脑和一个工具力工。请替换为账户可用的型号，提前设置对应环境变量。工具力工需要本地 magpie 和支持 --bare 的 Claude Code。仅用 HTTP 时将 access 改为 text。",
+  "schema_version": 2,
+  "brains": ["claude_api", "gpt_api"],
+  "workers": ["deepseek_mp"],
+  "chair": "claude_api",
+  "chair_fallback": ["gpt_api"],
+  "reviewers": "brains",
+  "models": {
+    "claude_api": {
+      "interface": "anthropic-api",
+      "driver": "http",
+      "base_url": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "thinking_mode": "adaptive",
+      "effort": {"deliberate": "high", "review": "high"},
+      "max_tokens": 16384,
+      "max_calls": 20,
+      "share_files": []
     },
-    "codex": {
-      "adapter": "exec",
-      "model": "",
-      "sandbox": "workspace-write"
+    "gpt_api": {
+      "interface": "openai-api",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-5.4",
+      "api_key_env": "OPENAI_API_KEY",
+      "effort": {"deliberate": "high", "review": "high"},
+      "max_calls": 20,
+      "share_files": []
     },
-    "antigravity": {
-      "model": ""
+    "deepseek_mp": {
+      "interface": "magpie",
+      "adapter": "builtin",
+      "access": "agent",
+      "base_url": "http://127.0.0.1:3425",
+      "model": "pick:deepseek,qwen-coder",
+      "effort": {"execute": "high", "assist": "medium"},
+      "max_calls": 20
     }
   },
-  "labor": {
-    "enabled": false,
-    "workers": [
-      {
-        "id": "my-api",
-        "kind": "openai",
-        "enabled": false,
-        "display": "OpenAI 兼容接口",
-        "base_url": "https://api.example.com/v1",
-        "model": "deepseek-chat",
-        "api_key_env": "MY_LABOR_API_KEY"
-      }
-    ]
+  "labor": {"enabled": true, "max_per_phase": 3, "max_total": 10, "timeout_sec": 900},
+  "risk": {
+    "block": [],
+    "warn": ["gemini", "google", "antigravity", "vertex", "^auto/", "^openai/"]
   }
 }

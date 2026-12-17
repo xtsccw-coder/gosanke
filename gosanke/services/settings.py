@@ -1,0 +1,317 @@
+"""本机设置的白名单投影、差异预览和原子保存。只接收调用方指定的目标路径。"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import math
+import os
+import re
+import tempfile
+import threading
+from pathlib import Path
+
+from .. import config, magpie, materials, transports
+from ..registry import EFFORTS, KINDS, ModelRegistry, validate_id
+from ..topic import MODE_TEXT, POLICY_TEXT
+from ..web_security import Conflict, PREVIEW_TTL, Previews, audit, check_audit
+from ..winutil import NamedMutex, topic_mutex_name
+
+COMMON = {"brains", "workers", "chair", "chair_fallback", "finalizer", "reviewers", "critique_peers",
+          "max_parallel", "max_calls", "critique", "team_name", "policy", "mode", "labor", "models"}
+_LABOR = {"enabled", "max_per_phase", "max_total"}
+_TOPIC_MODEL = {"display", "enabled", "model", "effort", "max_calls", "note", "min_interval_sec"}
+_MODEL = _TOPIC_MODEL | {"interface", "share_files", "inline_max_chars", "api_key_env", "base_url",
+                         "thinking_mode", "effort_budgets", "effort_param", "effort_map",
+                         "allow_empty_key", "readonly_no_shell"}
+_ENV = re.compile("[A-Za-z_][A-Za-z0-9_]*")
+_CREDENTIALS = {"api_key_dpapi", "oauth_token_dpapi", "api_key", "oauth_token"}
+_PROTECTED_MODEL = _CREDENTIALS | {"task_script", "exe", "claude_exe", "gateway_conf", "gateway_launcher"}
+_previews = Previews()
+_lock = threading.RLock()
+
+
+def _fields(obj, allowed):
+    if not isinstance(obj, dict) or obj.keys() - allowed:
+        raise ValueError("包含不允许修改的字段，或字段格式不正确")
+
+
+def _strings(value):
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ValueError("需要字符串列表")
+
+
+def _validate_model(old, mc, topic):
+    _fields(mc, _TOPIC_MODEL if topic else _MODEL)
+    for key, value in mc.items():
+        if key in ("enabled", "allow_empty_key", "readonly_no_shell"):
+            if type(value) is not bool:
+                raise ValueError("开关必须是布尔值")
+        elif key in ("model", "effort"):
+            if isinstance(value, dict):
+                _fields(value, {*KINDS, "default"})
+            for v in value.values() if isinstance(value, dict) else [value]:
+                if not isinstance(v, str) or not v.isprintable() or v.startswith("-") or materials.redact(v) != v:
+                    raise ValueError("型号或思考强度无效")
+        elif key in ("effort_map", "effort_budgets"):
+            _fields(value, set(EFFORTS))
+            for v in value.values():
+                if not (isinstance(v, str) and v.strip() if key == "effort_map" else type(v) is int and v > 0):
+                    raise ValueError("思考映射或额度无效")
+        elif key == "share_files":
+            _strings(value)
+        elif key == "min_interval_sec":
+            if (type(value) not in (int, float) or not math.isfinite(value)
+                    or value < max(10, old.get(key, 10))):
+                raise ValueError("不得降低调用间隔")
+        elif key in ("max_calls", "inline_max_chars"):
+            if not (key == "max_calls" and value is None) and (type(value) is not int or value < 0):
+                raise ValueError("额度无效")
+        elif not isinstance(value, str) or materials.redact(value) != value:
+            raise ValueError("字段值无效或含有凭据")
+    if "api_key_env" in mc and not _ENV.fullmatch(mc["api_key_env"]):
+        raise ValueError("只能填写环境变量名")
+    if old and mc.get("interface", old["interface"]) != old["interface"]:
+        raise ValueError("不能给已登记的模型更换接口")
+    interface = old.get("interface", mc.get("interface"))
+    if interface not in ("openai-api", "anthropic-api", "magpie") and mc.keys() & {"base_url", "api_key_env"}:
+        raise ValueError("该接口不能指定密钥或地址")
+    if "base_url" in mc:
+        url = magpie.base_url(mc)
+        if any(old.get(k) for k in _CREDENTIALS | {"api_key_env"}) and url != magpie.base_url(old):
+            raise ValueError("禁止改绑已有密钥的地址")
+
+
+def validate_changes(cfg, changes, *, topic=False):
+    _fields(changes, COMMON if topic else COMMON | {"risk"})
+    for key, value in changes.items():
+        if key in ("brains", "workers", "chair_fallback", "reviewers"):
+            if key != "reviewers" or value != "brains":
+                _strings(value)
+        elif key in ("chair", "finalizer", "team_name", "mode", "policy"):
+            if not isinstance(value, str) or (key != "finalizer" and not value.strip()):
+                raise ValueError("需要有效的名称或模式")
+        elif key == "critique" and type(value) is not bool:
+            raise ValueError("critique 必须是布尔值")
+        elif key in ("max_parallel", "max_calls", "critique_peers"):
+            if key == "critique_peers" and value in (None, "all"):
+                continue
+            if type(value) is not int or value <= 0:
+                raise ValueError("预算、并发数和交叉评审数须为正整数")
+    labor = changes.get("labor", {})
+    _fields(labor, _LABOR)
+    for key, v in labor.items():
+        if not (type(v) is bool if key == "enabled" else type(v) is int and v >= 0):
+            raise ValueError("力工开关或额度无效")
+    risk = changes.get("risk", {})
+    _fields(risk, {"warn", "block"})
+    for rules in risk.values():
+        _strings(rules)
+    if "block" in risk and set(magpie.policy(cfg)["block"]) - set(risk["block"]):
+        raise ValueError("不能删除现有阻断规则")
+    models = changes.get("models", {})
+    if not isinstance(models, dict):
+        raise ValueError("models 必须是以模型 ID 为键的对象")
+    for mid, mc in models.items():
+        validate_id(mid)
+        old = cfg["models"].get(mid)
+        if mc is None and old and not topic:
+            continue
+        if topic and not old:
+            raise ValueError("不能在本次议题中新增模型")
+        _validate_model(old or {}, mc, topic)
+
+
+def _review(cfg, changes):
+    reg = ModelRegistry.from_config(cfg)
+    if cfg.get("mode", "work") not in MODE_TEXT or cfg.get("policy", "plan") not in POLICY_TEXT:
+        raise ValueError("无效的模式或策略")
+    if reg.brain_count < 2:
+        raise ValueError("至少需要两家可用大脑")
+    for key in ("chair", "finalizer"):
+        selected = changes.get(key) if key == "chair" else cfg.get(key)
+        if selected and selected not in reg.available_brains():
+            raise ValueError("主席和收尾核验人须为可用大脑")
+    if set(changes.get("chair_fallback", [])) - set(reg.brains):
+        raise ValueError("候补主席须为已启用大脑")
+    if isinstance(changes.get("reviewers"), list) and set(changes["reviewers"]) - set(reg.reviewers):
+        raise ValueError("审查人没有对应权限")
+    for mc in cfg["models"].values():
+        if mc["interface"] in ("openai-api", "anthropic-api", "magpie"):
+            transports.validate(mc)
+    return magpie.static_risks(cfg, reg)
+
+
+def topic_overrides(cfg, changes):
+    validate_changes(cfg, changes, topic=True)
+    patch = {"schema_version": 2, **changes}
+    _review(config.apply_overrides(cfg, patch), changes)
+    return patch
+
+
+def _visible(value):
+    if isinstance(value, dict):
+        return {k: _visible(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_visible(v) for v in value]
+    return materials.redact(value) if isinstance(value, str) else value
+
+
+def public_config(cfg):
+    out = {k: cfg[k] for k in COMMON - {"models", "labor"} if k in cfg}
+    out["labor"] = {k: v for k, v in cfg.get("labor", {}).items() if k in _LABOR}
+    out["risk"] = magpie.policy(cfg)
+    out["models"] = {}
+    for mid, mc in cfg["models"].items():
+        row = {k: v for k, v in mc.items() if k in _MODEL}
+        if not isinstance(row.get("api_key_env"), str) or not _ENV.fullmatch(row["api_key_env"]):
+            row.pop("api_key_env", None)
+        for field, value in list(row.items()):
+            if isinstance(value, dict):
+                allowed = set(EFFORTS) if field in ("effort_map", "effort_budgets") else {*KINDS, "default"}
+                row[field] = {k: v for k, v in value.items() if k in allowed and isinstance(v, (int, str))}
+            elif isinstance(value, list):
+                row[field] = [v for v in value if isinstance(v, str)]
+        if "base_url" in row:
+            try:
+                row["base_url"] = magpie.route(mc)
+            except ValueError:
+                row.pop("base_url")
+        out["models"][mid] = row
+    return _visible(out)
+
+
+def _read(path):
+    if not os.path.lexists(path):
+        return None
+    if not materials._plain(path):
+        raise ValueError("配置文件不可为链接")
+    return path.read_bytes()
+
+
+def revision(cfg, raw):
+    effective = json.dumps(config.snapshot_config(cfg), sort_keys=True, ensure_ascii=False).encode()
+    return hashlib.sha256(effective + (b"\0" + raw if raw is not None else b"\1")).hexdigest()
+
+
+def sanitized_settings(cfg, local_path):
+    raw = _read(Path(local_path)) if local_path is not None else None
+    return dict(settings=public_config(cfg), base_revision=revision(cfg, raw), local_config_exists=raw is not None,
+                **_visible(magpie.static_risks(cfg, ModelRegistry.from_config(cfg))))
+
+
+def _diff(before, after, prefix=""):
+    for key in sorted(before.keys() | after.keys()):
+        path = prefix + key
+        left, right = before.get(key), after.get(key)
+        if isinstance(left, dict) and isinstance(right, dict):
+            yield from _diff(left, right, path + ".")
+        elif left != right or (key in before) != (key in after):
+            yield dict(path=path, before=left, after=right)
+
+
+def _candidate(cfg, raw, changes):
+    validate_changes(cfg, changes)
+    local = config.parse_json(raw.decode("utf-8-sig")) if raw is not None else {}
+    if not isinstance(local, dict):
+        raise ValueError("本机设置格式无效")
+    base = config.snapshot_config(cfg)
+    patch = copy.deepcopy(changes)
+    # 仅在需要新角色字段时把旧层转换为 v2；不把全局默认值或兼容视图整份写回。
+    if {"models", "brains", "workers"} & patch.keys() or "enabled" in patch.get("labor", {}):
+        if "members" in local or "workers" in local.get("labor", {}) or local.get("schema_version") == 1:
+            local = config._normalize_layer(local, base)
+            local.pop("_legacy_workers", None)
+            local.update(brains=cfg["brains"], workers=cfg["workers"])
+        local["schema_version"] = 2
+    for mid, mc in list(patch.get("models", {}).items()):
+        old = base["models"].get(mid)
+        if mc is None:
+            if changes.get("chair", base.get("chair")) == mid:
+                raise ValueError("删除当前主席前须指定另一位可用大脑")
+            # null 删除本层新增的条目。上层继承项只能停用，避免删除后恢复旧脚本或密钥。
+            if (mid not in local.get("models", {}) or mid in config._load_global(include_local=False)["models"]
+                    or any(old.get(k) or local["models"][mid].get(k) for k in _PROTECTED_MODEL)):
+                raise ValueError("继承或受保护的模型只能停用")
+            del local["models"][mid], base["models"][mid], patch["models"][mid]
+            for role in ("brains", "workers", "chair_fallback", "reviewers"):
+                if isinstance(base.get(role), list) and mid in base[role] and role not in changes:
+                    patch[role] = [i for i in patch.get(role, base[role]) if i != mid]
+        elif old:
+            # 重复提供 interface 会令合并器把旧力工当成全新条目。
+            mc.pop("interface", None)
+        elif mc.get("interface") == "magpie":
+            mc["access"] = "text"
+    candidate = config.apply_overrides(config._merge_layer(base, {"schema_version": 2, **patch}))
+    for mid, mc in candidate["models"].items():
+        if mid not in changes.get("models", {}) or not mc.get("api_key_env"):
+            continue
+        bound = {magpie.base_url(old) for old in cfg["models"].values()
+                 if (old.get("api_key_env") or "").casefold() == mc["api_key_env"].casefold()}
+        if bound and magpie.base_url(mc) not in bound:
+            raise ValueError("不能将已绑定的密钥转至另一地址")
+    risks = _review(candidate, changes)
+    output = config.deep_merge(local, patch)
+    # 实际要写回的整层也必须能加载。防止旧层格式转换重新引入脚本、密钥或错误的接口。
+    reloaded = config._merge_layer(base, output)
+    if reloaded["models"] != candidate["models"] or set(reloaded["risk"]["block"]) != set(candidate["risk"]["block"]):
+        raise Conflict("本机模型或风险策略与生效配置不一致，请重新加载")
+    return candidate, output, risks
+
+
+def preview_settings(cfg, local_path, *, base_revision, changes):
+    path = Path(local_path).absolute()
+    raw = _read(path)
+    if revision(cfg, raw) != base_revision:
+        raise Conflict()
+    candidate, output, risks = _candidate(cfg, raw, changes)
+    diff = list(_diff(public_config(cfg), public_config(candidate)))
+    with _lock:
+        key = _previews.put((path, base_revision, output, candidate, [d["path"] for d in diff]))
+    return dict(ok=True, preview_id=key, base_revision=base_revision, changes=diff, scope="future_topics",
+                expires_in=PREVIEW_TTL, warnings=_visible(risks["risk_warnings"]), **_visible(risks))
+
+
+def _replace(path, raw, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if raw is not None:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".bak.", delete=False) as backup:
+            backup.write(raw)
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".", suffix=".tmp", delete=False)
+    try:
+        with tmp:
+            tmp.write(content)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        if _read(path) != raw:
+            raise Conflict()
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def save_settings(cfg, local_path, *, preview_id, base_revision, idempotency_key="", source="web"):
+    path = Path(local_path).absolute()
+    with _lock:
+        target, expected, output, candidate, fields = _previews.get(preview_id)
+        if path != target or expected != base_revision:
+            raise Conflict()
+        mutex = NamedMutex(topic_mutex_name(path, "settings")) if os.name == "nt" else None
+        try:
+            if mutex and not mutex.acquire(3):
+                raise Conflict("另一个进程正在保存配置")
+            raw = _read(path)
+            if revision(cfg, raw) != expected:
+                raise Conflict()
+            content = (json.dumps(output, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
+            check_audit(cfg)
+            _replace(path, raw, content)
+            del _previews.items[preview_id]
+            cfg.update(candidate)
+            current = revision(cfg, content)
+            audit(cfg, "settings.save", source=source, key=idempotency_key, config_revision=current,
+                  changed_fields=fields)
+            return dict(ok=True, base_revision=current, scope="future_topics")
+        finally:
+            if mutex:
+                mutex.close()

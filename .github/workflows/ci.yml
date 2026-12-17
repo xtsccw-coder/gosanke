@@ -79,11 +79,20 @@ jobs:
           assert gui_ep.load() is main_web and callable(main_web)
           assert gcfg.DEFAULT_CONFIG.resolve() == (gcfg.PKG_DIR / "config.default.json").resolve()
           cfg = gcfg.load_config(include_local=False)
-          assert cfg["members"]["codex"]["adapter"] == "exec"
+          assert cfg["schema_version"] == 2
+          interfaces = {"claude": "claude-cli", "codex": "codex-cli", "antigravity": "agy"}
+          assert cfg["brains"] == list(interfaces) and cfg["workers"] == []
+          assert {k: v["interface"] for k, v in cfg["models"].items()} == interfaces
+          assert all(m["enabled"] and m["model"] == "" for m in cfg["models"].values())
+          assert cfg["models"]["codex"]["adapter"] == "exec"
+          assert cfg["models"]["codex"].get("via", "direct") == "direct"
+          assert cfg["risk"]["block"] == cfg["labor"]["exclude"] == []
+          assert cfg["risk"]["warn"] == ["gemini", "google", "antigravity", "vertex", "^auto/", "^openai/"]
           assert cfg["labor"]["enabled"] is False
           expected_prompts = {
-              "common.md", "critique.md", "deliver.md", "execute.md", "finalize_discuss.md",
-              "finalize_work.md", "fix_json.md", "header.md", "labor_agent_extra.md",
+              "common.md", "critique.md", "deliver.md", "deliver_stdout.md", "execute.md",
+              "finalize_discuss.md", "finalize_work.md", "fix_json.md", "fix_json_stdout.md",
+              "header.md", "labor_agent_extra.md",
               "labor_read.md", "labor_requests.md", "labor_text.md", "propose.md",
               "review.md", "synthesize_discuss.md", "synthesize_work.md", "system.md", "vote.md",
           }
@@ -94,6 +103,12 @@ jobs:
           expected_static = {"index.html", "style.css", "app.js", "icon.svg", "icon.ico"}
           actual_static = {p.name for p in STATIC.iterdir() if p.is_file()}
           assert expected_static.issubset(actual_static), f"missing static: {expected_static - actual_static}"
+          assert all((STATIC / name).stat().st_size for name in expected_static)
+          ico = (STATIC / "icon.ico").read_bytes()
+          assert ico[:4] == bytes((0, 0, 1, 0))
+          count = int.from_bytes(ico[4:6], "little")
+          sizes = {(ico[i] or 256, ico[i+1] or 256) for i in range(6, 6 + 16 * count, 16)}
+          assert {(n, n) for n in (16, 24, 32, 48, 64, 128, 256)} <= sizes, sizes
           print("WHEEL_SMOKE_OK", gcfg.DEFAULT_CONFIG, len(actual_prompts), sorted(actual_static))
           "@
             if ($LASTEXITCODE -ne 0) { throw "wheel import/resource smoke failed" }
