@@ -121,7 +121,8 @@ class FakeLabor(LaborPool):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="gosanke_test_"))
+        # resolve：GitHub 的 Windows 机器上 TEMP 是 8.3 短路径（RUNNER~1），程序里的路径会被展开成长路径
+        self.tmp = Path(tempfile.mkdtemp(prefix="gosanke_test_")).resolve()
         self.project = self.tmp / "project"
         self.project.mkdir()
         self.cfg = load_config()
@@ -151,7 +152,7 @@ class TestCli(unittest.TestCase):
         import contextlib
         import io as _io
         from gosanke import cli
-        tmp = Path(tempfile.mkdtemp(prefix="gosanke-cli-"))
+        tmp = Path(tempfile.mkdtemp(prefix="gosanke-cli-")).resolve()
         try:
             proj = tmp / "proj"
             proj.mkdir()
@@ -2230,7 +2231,7 @@ class TestSafety(unittest.TestCase):
 
 class TestSnapshot(unittest.TestCase):
     def setUp(self):
-        self.d = Path(tempfile.mkdtemp(prefix="gosanke_snap_"))
+        self.d = Path(tempfile.mkdtemp(prefix="gosanke_snap_")).resolve()
 
     def tearDown(self):
         shutil.rmtree(self.d, ignore_errors=True)
