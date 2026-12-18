@@ -1,32 +1,100 @@
-# gosanke
+![gosanke · Independent proposals. One shared plan.](docs/assets/gosanke-en.svg)
 
-English · [简体中文](README.md) · [Design](docs/design.md) · [Roadmap](docs/roadmap.md)
+[简体中文](README.md) · [Start on Windows](#start-on-windows) · [Two APIs](#start-with-two-api-models) · [Pick magpie models](#choose-exact-magpie-models) · [Design](docs/design.md) · [Roadmap](docs/roadmap.md)
 
-Give at least two models the same brief. Each writes a proposal independently, critiques its peers, and votes on a plan drafted by the chair. Stop at a written conclusion or let the team execute tasks, review changes and request rework. A Python scheduler counts votes and calls, records decisions and resumes interrupted topics.
+**gosanke is a local Windows workbench for teams of AI models.** Give two or more models the same brief and see where they agree and which risks remain. Stop at a written conclusion or approve a plan for capable members to execute, review and revise. Resume interrupted topics where they left off.
 
-**Brains** deliberate and make decisions. **Workers** help on request or take assigned tasks. For example, two text-only brains can agree on a fix and assign it to a worker that can edit files. The roster determines roles. The interface determines what each model can do.
+**Brains** deliberate and decide. **Workers** help on request or take assigned tasks. Start with 2–3 brains and add workers as needed. Mix CLIs and APIs or select different models from one provider. The default trio is optional.
+
+![Propose, cross-review, synthesize, vote and conclude. Revisions go back to synthesis.](docs/assets/flow-en.svg)
+
+> **Try the offline demo** in Getting started. A bookstore needs new prices on its website within a minute. One simulated member suggests expiring cached prices. Another suggests clearing the cache on every price change. See how peer review handles a lost update.
+
+![The workbench showing independent proposals and peer review for the bookstore example](docs/assets/topic-en.png)
+
+*Captured with demo data in an isolated workspace. The sample discussion is in Chinese. The offline demo shows a report and leaves your history unchanged.*
+
+## License and sources
+
+gosanke is released under the [MIT License](LICENSE). You may use, modify, sell and redistribute it if you keep the copyright and license notice. The portable ZIP preserves CPython's own license and notices in [third-party notices](THIRD_PARTY_NOTICES.md). Model providers, CLIs and magpie remain subject to their own terms.
 
 ## Quick start
 
-Use Windows 10/11, Python 3.12+ and PowerShell. The scheduler uses only the standard library at runtime. The public configuration selects Claude Code, Codex and Google Antigravity. Install and sign in to the CLIs you select. All three `model` values are empty so each CLI picks its own model. The choice is yours; for Claude we recommend Opus, which gives better deliberation and review quality with fewer rework cycles and better overall token efficiency. With API keys only, start with the [HTTP example](#api-keys-only).
+### Start on Windows
 
-From the repository root, run the following commands. You can explore the workbench without starting a topic.
+1. On Windows 10/11 x64, **extract all of `gosanke-windows-x64.zip`** into a new writable folder. Python is included. The smaller `gosanke-source.zip` requires a local Python 3.12+ installation.
+2. Open the extracted `gosanke` folder and double-click **`Start.cmd`**. Keep the console open. If the browser does not open, copy the `http://127.0.0.1:port/` URL from the console. Press Ctrl+C in the console to stop the workbench. Background topics already started run independently.
+3. Click **Try offline demo**. No credentials or credits are needed. The sample report is in Chinese. If you already have topics, use **Getting started** in the sidebar. Choose **Open setup wizard** for APIs or **Choose roles** for installed CLIs. Start with two brains. Running a real topic may incur charges.
+
+In PowerShell, run `.\Start.cmd --check` in the extracted folder to check local files and settings or `.\Start.cmd --demo` to bypass local settings. Checks do not install software or verify logins or balances. For temporary API key variables, stop the old workbench and run `.\Start.cmd` in the same shell where you set the variables.
+
+**Manual updates and sharing** — Extract updates to a fresh folder. Back up `config.local.json` and `config.local.json.teams.json` from the old folder before migrating them. Copies can share settings and default topic history under `~/.gosanke`. Share the original ZIP. A used folder may contain private settings.
+
+### Automatic updates
+
+In the Windows x64 portable edition, open **Settings → Updates**. Automatic updates are off by default. Use **Check for updates** for a one-time check and choose whether to download. **Turn on** enables background checks at workbench startup, at most once per 24 hours, and downloads newer stable releases automatically. Checks use this project's [GitHub Releases](https://github.com/xtsccw-coder/gosanke/releases) without uploading credentials, settings or topics. A private repository or missing release may show as unavailable.
+
+When **Restart** appears, save drafts, close the workbench and double-click the **original** `Start.cmd`. The updater checks size, SHA-256, version and startup with your existing settings. Versions live side by side under `.gosanke-updates`. Settings, teams and topics stay in place. Existing background jobs continue. Let them finish before switching to avoid opening a topic with two versions.
+
+- **Cancel switch** discards a pending switch. After switching, choose the previous version on the same page and restart to roll back. Both actions turn off automatic updates. Rolling back does not undo changes to settings or project files.
+- Network or verification failures leave the current version in place. A failed startup check restores the working version and disables automatic updates. To recover from a damaged update folder, close all processes, rename the folder as a backup and launch the original version. Retained versions consume disk space.
+- Older builds without the updater need a one-time manual upgrade. Source checkouts, source ZIPs, pip installs and isolated mode never auto-update. `--check` and `--demo` do not check for or apply new releases.
+
+### Run from a full checkout
+
+Use Windows 10/11, Python 3.12+ and PowerShell. The scheduler needs only the Python standard library. Try it from the repository root **without installing anything else, signing in or setting API keys**.
 
 ```powershell
-python -m pip install -e .
-gosanke doctor
-gosanke web
+python -B -X utf8 gosanke.py demo
 ```
 
-You can also replace `gosanke` with `python -B -X utf8 gosanke.py` in a checkout. `doctor` checks the records directory, CLI login or version, signatures and selected proxy catalogs without requesting generation. `doctor --offline` checks configuration and local paths only.
+Two simulated brains discuss a bookstore price change using scripted replies. Follow their proposals, peer reviews, the chair's synthesis, the other member's vote and the final report. All seven calls are simulated. The demo skips local settings and credentials and removes its temporary project on exit.
+
+### Choose your team
+
+In the portable folder, use `.\gosanke.cmd` for `gosanke` below. With a local Python installation, install the command with `python -m pip install -e .` or use `python -B -X utf8 gosanke.py`.
+
+- **Already using CLIs?** The recommended default team is Claude Code, Codex and Google Antigravity. Each CLI chooses its own model by default. We recommend Opus for complex deliberation and review with Claude. Run `gosanke web` and select your team under **Settings → Roles & chair**. Install and sign in to only the CLIs you select.
+- **Using API keys only?** The two-brain setup below runs without any model CLI or magpie. You can mix interfaces or use different models from one provider.
+- **Want a mix?** Add models under **Models & effort** and assign their roles. Start with **2–3 brains and add workers as needed**. Deliberation requires at least two available brains. Workers are optional. Neither roster has a fixed upper limit. Provider limits and call budgets still apply.
+
+### Start with two API models
+
+Replace `MODEL_A` and `MODEL_B` with model IDs available to your accounts. Repeat `--api` for each brain. The first chairs the discussion by default. These commands create local settings and check configuration and local paths offline.
+
+```powershell
+gosanke init --api openai-api MODEL_A --api anthropic-api MODEL_B
+gosanke doctor --offline
+```
+
+Set `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in the PowerShell window that will run gosanke. These prompts mask input and set the variables for the current process and its children. Keep keys out of command arguments, JSON and briefs.
+
+```powershell
+$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'OpenAI key' -AsSecureString)).Password
+$env:ANTHROPIC_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Anthropic key' -AsSecureString)).Password
+gosanke doctor
+```
+
+For these HTTP interfaces, `doctor` checks configuration and the presence of key sources. It cannot verify key validity, model access or balances. For selected CLIs and magpie it can also check login, versions, signatures or model catalogs. It sends no generation requests.
+
+`init` writes `~/.gosanke/config.local.json` by default and stops if local settings already exist. Use `--output team.example.json` to save a new file for manual merging. See [API keys only](#api-keys-only) for custom endpoints, same-provider teams and workers.
+
+### Run a discussion
+
+Choose a trusted project directory. The example uses the current one. `new` creates a topic and prints a call estimate.
 
 ```powershell
 gosanke new --title "Cache design" --dir "$PWD" --mode discuss --text "Compare two cache invalidation strategies. List risks and verification steps."
-gosanke start "Cache design"
+```
+
+**Even a discussion can incur charges once started.** Check your team and budget first. Use `run` for the foreground or `start` for the background. The `--run` and `--start` flags on `new` also start immediately.
+
+```powershell
+gosanke run "Cache design"
 gosanke status "Cache design"
 ```
 
-`new` alone creates a topic. `start`, `run` and the `--start` or `--run` flags can incur charges. Replace the current directory with your project directory as needed. For a longer brief, use `--brief issue.md` instead of `--text`. Include the goal, context, constraints, allowed files and acceptance checks. The optional [Claude Code skill](claude-skill/SKILL.md) helps create topics, relay decisions and verify results.
+For a longer brief, use `--brief issue.md` instead of `--text`. Include the goal, context, constraints, allowed files and acceptance checks. The optional [Claude Code skill](claude-skill/SKILL.md) helps create topics, relay decisions and verify results.
 
 ## Models and roles
 
@@ -69,36 +137,16 @@ Use a single `effort` such as `"high"` or a stage map such as `{"deliberate":"hi
 
 ## API keys only
 
-This local configuration needs no CLI login. Set both key variables in the environment where you launch gosanke. Substitute model IDs available to your accounts and start a magpie service with a matching model. `pick:` tries keywords in order against the current catalog. Without a proxy, set `workers` to `[]` and disable `labor.enabled`.
+`init` creates a discussion team with IDs `brain1`, `brain2` and so on. Each generated member is text-only and starts with an empty `share_files` list. The short forms use the official OpenAI Chat Completions and Anthropic Messages endpoints. To try two models from one compatible service, save a sample like this. Replace the URL, model IDs and `MY_KEY` with your service details and the **name of a key environment variable**.
 
-```json
-{
-  "schema_version": 2,
-  "brains": ["claude_api", "gpt_api"],
-  "workers": ["deepseek_mp"],
-  "chair": "claude_api",
-  "chair_fallback": ["gpt_api"],
-  "models": {
-    "claude_api": {
-      "interface": "anthropic-api", "driver": "http",
-      "model": "claude-opus-5-5", "api_key_env": "ANTHROPIC_API_KEY",
-      "thinking_mode": "adaptive", "effort": "high", "share_files": []
-    },
-    "gpt_api": {
-      "interface": "openai-api", "base_url": "https://api.openai.com/v1",
-      "model": "gpt-5.4", "api_key_env": "OPENAI_API_KEY",
-      "effort": "high", "share_files": []
-    },
-    "deepseek_mp": {
-      "interface": "magpie", "adapter": "builtin", "access": "text",
-      "base_url": "http://127.0.0.1:3425", "model": "pick:deepseek,qwen-coder"
-    }
-  },
-  "labor": {"enabled": true}
-}
+```powershell
+gosanke init --api openai-api MODEL_A https://example.invalid/v1 MY_KEY --api openai-api MODEL_B https://example.invalid/v1 MY_KEY --output team.example.json
 ```
 
-All three entries here are text-only. Use `--mode discuss` or `kind="text"` tasks. HTTP models cannot take `read`, `write` or `requires_commands` tasks. For a worker that edits files, see [config.local.example.json](config.local.example.json). Set `access="agent"`, install Claude Code with `--bare` support and make sure you trust the proxy with tool context. The built-in driver refuses to fall back to a normal signed-in session.
+- Supply the base URL only. The driver appends `/chat/completions` or `/v1/messages`. Check the destination before providing a key.
+- Repeat `--api` for more brains or add `--worker-api openai-api MODEL_C` for a text worker. Each `--worker-api` adds a worker and enables assistance. Requests for help can cost extra.
+- A normal round including wrap-up takes about `3n + 1` calls for `n` available brains including the chair. Expect 7 for two brains, 10 for three, or 16 for five. Skipping peer review gives `2n + 1`. Revisions, retries, assistance, execution and task reviews add calls. Each brain reviews all other proposals for up to four submissions, then two by default. Set `critique_peers` to a positive integer or `"all"` to change the number of proposals per reviewer.
+- HTTP members can take `kind="text"` tasks. For file access see the [two APIs plus magpie example](config.local.example.json). Its tool worker requires a local magpie service, Claude Code with `--bare` support and your consent to send tool context to the proxy.
 
 **Authorize source sharing per recipient.** HTTP brains default to an empty `share_files` list. Allow specific project-relative paths such as `["src/cache.py","tests/test_cache.py"]` on the recipient. Filtering covers diffs, new files, repairs and finalization. If no independent local reviewer is available, missing authorization, ambiguous paths or no usable Git diff cause remote pre-review to be skipped. Even an authorized pre-review is advisory. Verify locally and approve before dependent tasks can start, including under `auto`. Briefs and pasted text can reach providers, so remove sensitive content yourself.
 
@@ -124,12 +172,52 @@ Run `gosanke web` or the installed `gosanke-observer` launcher. Use `--browser` 
 
 The server binds only to `127.0.0.1`. Writes require the expected Host, same-origin Origin, a 256-bit random token and allowed actions and fields. Decisions carry a `pending_id`. Writes are deduplicated, CLI and web launches share a lock, and operations go to `audit.jsonl`. The UI cannot inject scripts, replace executables or redirect an existing key to a new endpoint. Keep the port private and grant tools only in trusted projects.
 
+### Add a model in the workbench
+
+Run `gosanke web` and open **Settings → Models & effort → Add model**. For APIs, set keys in the environment that launches the workbench as described in [Start with two API models](#start-with-two-api-models). Only enter variable names in the form.
+
+1. **Interface**. Choose OpenAI API, Anthropic API, magpie or one of the three local CLIs. New magpie entries are text-only. When duplicating a model, choosing the same interface carries over the model, effort and call limit. Enter the endpoint, key variable and roles separately.
+2. **Model & roles**. Keep the generated member ID and optionally add a display name. Enter the provider's model ID for APIs or leave it blank for CLI defaults. For a custom service, use its base URL and check the key variable. Choose one effort level or set it by stage. Select brain, worker, both or neither to register without assigning roles.
+3. **Review**. Check capabilities, the four stage settings, risk notices and the resulting roster. The offline check cannot verify login, balance or remote availability. Click **Add to draft** to continue adding models.
+
+For an API-only discussion, add two brains to the same draft and select **Discuss with new brains only**. Check the list before applying. This clears workers from the draft and keeps existing models registered. Alternatively, choose members under **Roles & chair**. Confirm **Review & save** to write local settings. To fetch the model catalog, reopen a saved model and click **Refresh saved models**. This requests a directory without requesting generation.
+
+### Choose exact magpie models
+
+magpie is a gateway. Different routes can offer the same model, so check the full ID.
+
+1. Go to **Settings → Models & effort → Add model** and click **Choose one or more local magpie models**. This reads `http://127.0.0.1:3425/v1/models` on demand without starting inference. For custom addresses or offline setup, use **Enter manually**.
+2. Search by model or route. Check **Brain**, **Worker** or both for each model. Searching preserves earlier choices. Select **Next · Review**, check the full IDs and roles, then add them to the draft.
+3. In **Roles & chair**, deselect unused defaults. Enable worker assistance if desired. It consumes additional calls. Finish with **Review & save**. New magpie entries in the UI are text-only.
+
+| Example member | Exact route ID | Role |
+|---|---|---|
+| First brain | `workbuddy/deepseek-v4.1-flash` | Propose and review |
+| Second brain | `workbuddy/kimi-k3.1-pro` | Propose and review |
+| Optional worker | `raccoon/sn-qwen4-max` | Take assigned text tasks |
+
+![Selecting two brains and one worker in a sample magpie catalog](docs/assets/catalog-en.png)
+
+The screenshot shows a sample subset. Availability depends on your local catalog. **Each selected row becomes one member** with its own name and call limit. Dual roles share that limit. An unavailable exact ID fails without switching routes. The legacy `pick:deepseek,kimi` rule tries keywords in order to select **one** model. Select two separate rows for two participants.
+
+### Save and switch teams
+
+Under **Settings → Roles & chair**, select brains, workers, executors, task reviewers, chair, fallback chairs and final verifier. Click **Save as team**. For example, save a two-brain discussion team, then add a worker that can edit files and save a second team for development. Save new models to the registry first.
+
+- **One topic**. Pick a team under **New topic → Topic overrides**. Review the roster and estimated calls. The title, brief, budget, mode and approval policy stay unchanged. You can undo the last switch.
+- **Future topics**. Selecting a team in Settings changes the draft. Confirm **Review & save** to change defaults. Existing topics keep their snapshots.
+- **Manage teams**. Use the pencil icon to rename a team, update it from the draft or delete it. Each member ID uses the current model and effort from the registry. Fix the registry or update the team if a member is missing, disabled, has a zero call limit or has changed interface type.
+
+The workbench keeps `config.local.json.teams.json` beside its local settings. It stores names, roles, IDs and interface types only. Keys, endpoints, scripts, project content and model parameters stay out of this file. Switching teams does not turn on worker assistance or start a model.
+
 ## Running and recovering
 
-`work` executes an agreed plan. `discuss` stops at a conclusion. The default `plan` policy waits for approval, `strict` adds approval before each automated task, and `auto` still pauses for scope violations or required local verification. `--fast` normally selects two brains, skips cross-critique and retains voting and independent review. After three revisions by default, unresolved dissent goes to a human.
+The public defaults use `work`, which executes an agreed plan. The API setup created by `init` uses `discuss`, which stops at a conclusion. The default `plan` policy waits for approval, `strict` adds approval before each automated task, and `auto` still pauses for scope violations or required local verification. `--fast` normally selects two brains, skips cross-critique and retains voting and independent review. After three revisions by default, unresolved dissent goes to a human.
 
 | Command | Purpose |
 |---|---|
+| `demo` | Try a simulated discussion in a temporary directory without model access, credentials or local settings. |
+| `init --help` | Learn how to create an API team with one `--api` per brain and optional `--worker-api` entries. |
 | `new --brains claude,codex --workers helper --set models.codex.effort.review=high` | Add title, project and brief arguments. Use registered IDs. `--members` remains an alias for `--brains`. |
 | `list`, `status [topic] --tail 15` | Check phase, calls, absences, settings and pending decisions. Omit the topic for the latest one. |
 | `start [topic]`, `run [topic]` | Resume in the background or foreground. Use PowerShell for background launches. |
@@ -144,6 +232,8 @@ Topics under `~/.gosanke/topics/` contain the brief (`议题.md`), ledger (`账�
 Existing `members`, `labor.workers` and `labor.exclude` still work. Each layer is normalized before merging. Exclusions become `risk.block`. Keep v1 and v2 role fields in separate files. Legacy worker arrays replace earlier arrays, including disabled and empty cases. Switching an ID to another interface replaces its whole entry. Legacy magpie without a script stays text-only. A missing script never enables built-in tools. Open old topics without rewriting `state.json`. New topics freeze settings at creation while newer security restrictions still apply.
 
 ## Offline checks
+
+Run these developer checks from a full checkout. Both ZIPs omit tests and build tools.
 
 ```powershell
 python -B -X utf8 -m unittest discover -s tests

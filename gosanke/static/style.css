@@ -74,6 +74,11 @@ pre code,#rail code,.cmd code {padding:0;background:none}
 .selected {background:var(--select);color:var(--brand)!important}
 .selected b {font-weight:600}
 #foot {border-top:var(--border);padding:12px 16px}
+#foot #updateBadge {color:var(--brand);background:var(--select);font-weight:600}
+#updatePanel .updateActions {flex-wrap:wrap;margin:16px 0}
+#updatePanel h3 {margin:0}
+#updatePanel hr {border:0;border-top:var(--border);margin:22px 0}
+#updatePanel button {white-space:normal}
 #foot a {color:var(--text);font-size:var(--base);padding:8px;justify-content:flex-start;margin-bottom:8px}
 #conn {padding-left:8px}
 .dot {display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor}
@@ -175,10 +180,39 @@ td .avatar {flex:none}
 .workspaceMode #view {max-width:1180px}
 .workspace,.compose {margin:28px auto}
 .compose {max-width:800px}
+.welcome {max-width:900px;margin:24px auto}
+.welcome .box {margin:14px 0}
+.welcome .intro {border-top:3px solid var(--brand)}
+.welcome .intro h2 {font-size:var(--xl)}
+.welcome .intro p {max-width:66ch;margin:12px 0 16px}
+.welcomeOptions {display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.welcomeOptions .box {display:flex;flex-direction:column;align-items:flex-start;margin-bottom:0}
+.welcomeOptions .box h3 {font-size:var(--lg);margin:0}
+.welcomeOptions p {flex:1;margin-bottom:16px;color:var(--muted)}
+.welcomeChecks {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:16px 0}
+.welcomeChecks b {font-weight:600}
+.welcome .ready>.row+small {margin-top:8px}
+.welcome .startRow {padding-top:16px;margin-top:16px;border-top:var(--border)}
+.welcomeReport {white-space:pre-wrap;font:inherit;line-height:1.7}
+@media(max-width:719px) {
+  .welcomeOptions {grid-template-columns:1fr;gap:0}
+  .welcomeChecks {grid-template-columns:1fr 1fr}
+  .welcome {margin:12px auto}
+}
 .box {padding:24px;border:var(--border);background:var(--surface);border-radius:8px;margin:20px 0}
 .box>.row>h2 {margin:0}
 .workspace .box td:nth-child(3) {min-width:140px}
 .box h3,dialog h3 {margin:16px 0 8px}
+.teamBar {padding-bottom:16px;margin-bottom:16px;border-bottom:var(--border)}
+.teamBar>.row {margin-bottom:8px;gap:12px}
+.teamCards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:8px;margin:12px 0}
+.teamCard {display:flex;align-items:center;min-width:0;border:1px solid var(--edge);border-radius:var(--r);padding-right:6px}
+.teamCard.current {border-color:var(--brand);background:var(--select)}
+.teamCard.current strong {color:var(--brand)}
+.pickTeam {flex:1;display:block;text-align:left;min-width:0;padding:10px 12px}
+.pickTeam strong {display:block;font-weight:600}
+.pickTeam svg {vertical-align:middle;margin-right:5px}
+.pickTeam small {margin-top:3px}
 .grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:0 20px}
 .roleChoices {grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
 label {display:block;font-size:var(--sm);font-weight:500;margin:14px 0 8px}
@@ -203,6 +237,53 @@ dialog>footer {border-top:var(--border)}
 .dialogBody .row h3 {margin:0}
 #modelFields,#effortFields {margin:20px 0 8px;padding-top:16px;border-top:var(--border)}
 .dialogBody small {margin:8px 0}
+.rosterHint {margin:14px 0 8px;padding:10px 12px;background:var(--side);border-radius:var(--r);font-size:var(--sm)}
+.wizardSteps {display:flex;list-style:none;margin:4px 0 20px;padding:0;gap:8px;align-items:center}
+.wizardSteps li {display:flex;align-items:center;gap:6px;font-size:var(--sm);color:var(--muted)}
+.wizardSteps li:not(:last-child) {flex:1}
+.wizardSteps li:not(:last-child)::after {content:"";height:1px;flex:1;background:var(--edge)}
+.wizardSteps span {display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--side);font-size:var(--xs)}
+.wizardSteps .reached {color:var(--brand);font-weight:600}
+.wizardSteps .reached span {background:var(--select)}
+.wizardSteps [aria-current=step] span {color:var(--on);background:var(--brand)}
+.providerList {display:grid;gap:8px;margin:8px 0 20px}
+.providerList button {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 12px;border:1px solid var(--edge);padding:10px 14px;text-align:left}
+.providerList button:hover,.providerList button:focus-visible {border-color:var(--brand)}
+.providerList strong {font-size:var(--base);font-weight:600}
+.providerList small {grid-column:1;margin:0}
+.providerList code,.providerList svg {grid-row:1/3;color:var(--muted)}
+.providerList code {grid-column:2;font-size:var(--xs)}
+.providerList svg {grid-column:3}
+.mpOpen {width:100%;white-space:normal;color:var(--brand);margin-top:-8px}
+.mpSearch {position:relative;margin:16px 0 10px}
+.mpSearch svg {position:absolute;left:12px;top:11px;color:var(--muted)}
+.mpSearch input {padding-left:36px}
+.mpLine {display:grid;grid-template-columns:minmax(0,1fr) 64px 64px;align-items:center;border-bottom:var(--border);padding-left:12px}
+.mpLine code {font-size:var(--sm);white-space:normal;overflow-wrap:anywhere}
+.mpLine label {display:grid;place-items:center;margin:0;min-height:42px;cursor:pointer}
+.mpLine:has(:checked) {background:var(--select);color:var(--brand)}
+.mpLine:has(:disabled) {color:var(--muted)}
+.mpHeader {background:var(--side);color:var(--muted);font-size:var(--sm);min-height:36px}
+.mpHeader b:not(:first-child) {text-align:center}
+#mpList {max-height:min(41dvh,380px);overflow:auto;scrollbar-gutter:stable}
+.mpHeader {overflow:auto;scrollbar-gutter:stable}
+@media(max-width:480px) {
+  .mpLine {grid-template-columns:minmax(0,1fr) 48px 48px;padding-left:4px}
+  .mpHeader {font-size:var(--xs)}
+}
+.editor:has(.wizardSteps) .dialogBody {flex:1}
+#setupReview dl {grid-template-columns:minmax(90px,25%) minmax(0,1fr)}
+#setupReview .table {margin:16px 0}
+#setupReview td {overflow-wrap:anywhere;white-space:normal}
+#setupForm h3 {margin:0}
+#setupForm #modelFields,#setupForm #effortFields {margin-top:18px}
+#setupForm .check {margin:6px 8px 8px 0}
+#setupForm .row+div>label {margin-top:6px}
+@media(max-width:420px) {
+  .providerList code {display:none}
+  .wizardSteps li {font-size:var(--xs)}
+  .wizardSteps,.wizardSteps li {gap:4px}
+}
 .cmd {flex-wrap:wrap;gap:12px;background:var(--bg);padding:12px;border-radius:var(--r);margin:8px 0}
 .cmd code {flex:1;min-width:120px}
 dl {display:grid;grid-template-columns:120px 1fr;gap:8px;font-size:var(--sm)}

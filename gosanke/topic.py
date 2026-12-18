@@ -109,7 +109,7 @@ class Topic:
         }
         topic.save_state(state)
         topic.ledger_file.write_text(
-            f"# 御三家协商：{title}\n\n"
+            f"# {cfg.get('team_name') or 'gosanke 协商组'}：{title}\n\n"
             f"- 创建：{state['created']}\n"
             f"- 模式：{MODE_TEXT.get(mode, mode)}（{mode}） | 策略：{POLICY_TEXT.get(policy, policy)}（{policy}）"
             f" | 主席：{cfg['members'].get(chair, {}).get('display', chair)}\n"
@@ -234,14 +234,15 @@ def append_index(cfg: dict, topic: Topic, stage: str, mode: str, status: str, pr
     try:
         index.parent.mkdir(parents=True, exist_ok=True)
         if not index.exists():
-            index.write_text("# Codex 派活索引\n\n| 时间 | 任务 | 轮次 | 模式 | 状态 | 工作目录 | 记录 |\n"
+            index.write_text("# gosanke 议题索引\n\n| 时间 | 任务 | 轮次 | 模式 | 状态 | 工作目录 | 记录 |\n"
                              "|---|---|---|---|---|---|---|\n", encoding="utf-8")
         try:
             link = topic.dir.relative_to(index.parent).as_posix()
         except ValueError:
             link = topic.dir.as_posix()
         title = topic.load_state().get("title", topic.dir.name).replace("|", " ")
-        row = (f"| {now().strftime('%Y-%m-%d %H:%M')} | 御三家：{title} | {stage} | {MODE_TEXT.get(mode, mode)} | "
+        team = " ".join(str(cfg.get("team_name") or "gosanke 协商组").split()).replace("|", " ")
+        row = (f"| {now().strftime('%Y-%m-%d %H:%M')} | {team}：{title} | {stage} | {MODE_TEXT.get(mode, mode)} | "
                f"{status} | `{project_dir}` | [打开](<{link}/账本.md>) |\n")
         with open(index, "a", encoding="utf-8") as f:
             f.write(row)

@@ -6,6 +6,12 @@
 
 | 范围 | 已实现的行为 | 回归检查 |
 |---|---|---|
+| 便携版自动更新 | 在“设置 → 软件更新”手动检查或开启自动更新。只接受指定 GitHub 仓库中更新的正式版。保留初始版本、个人设置和旧版回退入口。 | `test_updates.py` 与 `test_step5a.py` 覆盖无网络默认、频率、版本、校验、互斥和请求权限。`tools/check_portable_update.py` 用实际 ZIP 模拟升级、回退和启动损坏。 |
+| 精确选模 | 本机 magpie 目录支持按完整线路搜索、批量勾选大脑和力工、核对风险并加入草稿。工作台可单独开启讨论时向力工求助。 | `test_step5a.py` 覆盖目录权限、去重、风险、离线校验、独立分工、保存和固定型号下线。 |
+| Windows 便携包 | 完整解压后双击 `Start.cmd`。上手指南提供本机检查、离线演示、接入向导和角色选择。 | `test_start_windows.py` 测试解压、损坏配置、文件缺失和打包范围。工作台测试检查令牌、演示隔离和多副本识别。 |
+| 接入向导 | 按接口填写型号、阶段强度与分工。核对页列出能力、风险和参会名单，新增两位大脑后可单独组成讨论组。 | `test_step5a.py` 中的 wizard 测试覆盖六类接口、离线验证、角色保存、风险与地址绑定。 |
+| 阵容模板 | 在设置或新建议题中保存、切换、撤销、更新和删除多套分工。模板只引用已登记成员，套用后仍按原流程预览。 | `test_step5a.py` 覆盖版本冲突、成员失效、模式与权限、只读隔离、写入失败和旧议题快照。 |
+| 首次使用 | `demo` 用预设回复走完双人讨论。`init` 按用户指定的 API 成员生成本机配置，已有文件不会被覆盖。CLI 和立项预览共用调用量估算。 | `test_quickstart.py` 覆盖无密钥演示、配置隔离、多成员组合和两类本地 HTTP 接口的完整讨论。CI 也会在安装包上试运行两个入口。 |
 | 模型与兼容 | `models` 登记接口，`brains` 选大脑，`workers` 选力工。兼任共享额度。v1 分层转换，旧 magpie 不会自动获得工具权限。 | `test_step1.py`，有无快照、同名隔离、接口更换、强度和启动互斥 |
 | 调度 | 按任务能力派工，历史执行者回避审查，缺本地审查者交人工。 | `test_step2.py`，多人互评、兼任、额度和返工 |
 | 代理 | 公开 `risk.block=[]`，`risk.warn` 提醒 Google 系代理封号、`^auto/` 路由与计费、`^openai/` 订阅额度三类风险。本机旧 `labor.exclude` 仍可硬阻断。 | `test_step3.py`，解析真实型号后复检、官方渠道豁免、强制 `--bare` |
@@ -14,15 +20,23 @@
 
 ## 发布前检查
 
+在完整仓库用 `python -B -X utf8 tools/build_portable.py --source-only` 离线生成精简源码包。去掉 `--source-only` 会下载固定版本的官方 CPython 嵌入包，并同时构建 Windows x64 便携包。已有官方 ZIP 时可改用 `--runtime-zip 文件路径`。核对 `dist/SHA256SUMS.txt`，在无系统 Python 的环境解压便携包，验证 `Start.cmd --check`、`Start.cmd --demo` 和首次打开工作台。打包不会自动发布。
+
 1. 运行 `python -B -X utf8 -m unittest discover -s tests`、`python -B -X utf8 tools/check_release_hygiene.py` 和 `git diff --check`。检查源码与包内默认一致，三家 CLI 型号留空，Codex 直连 `exec`，力工名单为空，无本机配置进入发布文件。
 2. 分别隔离和加载本机配置，核对大脑、力工、警告与硬阻断。用 `doctor` 检查已选接口。只读回放旧议题，确认状态和快照未被改写。
 3. 在源码树外的干净环境安装 wheel，检查两个入口、`--help`、默认配置、20 个提示词、工作台静态文件及多尺寸 ICO。CI 另查 PowerShell 5.1 脚本编码和语法。
 4. 离线测试无法确认各厂商线上型号与档位的兼容性。发布前若有实机授权，再核实 agy 完整标签与原生强度、Codex 续接、magpie 工具调用及 HTTP 端点。检查桌面图标显示效果。
 
-## 尚待维护者决定
+### 便携版更新发布要求
 
-- 选择许可证并同步 `LICENSE` 与包元数据。
-- 正式公开前确认发布历史范围，避免公开含本机信息的早期提交。
+1. 首次提供自动更新的包也要完整解压。构建前同步 `pyproject.toml` 和 `gosanke/__init__.py` 的版本。后续版本号须递增，正式标签采用 `v主版本.次版本.修订号`。
+2. 本地执行 `python -B -X utf8 tools/check_portable_update.py dist/gosanke-windows-x64.zip`。它只在临时目录模拟下一版，测试切换、回退、读取原目录配置与损坏版本拒绝。手动触发的 CI 也运行此检查。
+3. 维护者批准公开与发布后，将 `gosanke-windows-x64.zip` 作为同名附件放入本项目正式 Release，另附 `gosanke-source.zip` 和 `SHA256SUMS.txt`。确认 [GitHub 最新正式版接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) 可匿名访问，并检查便携包的 `digest` 为 `sha256:` 加上清单中的对应摘要。避免覆盖已发布的同名版本。
+4. 从上一版的干净副本验证检查、下载、重启切换与回退。更新器依赖原始启动器的协议，变更启动入口、包布局或协议前需做跨版本验证。仓库地址、所有者或更新信任方式改变时要安排迁移。
+
+## v0.5.0 发布候选
+
+项目采用 [MIT 许可证](../LICENSE)，版本变化见 [发布说明](../CHANGELOG.md)。发布前分别检查候选文件、已有公开历史和最终附件，确认不包含个人设置、运行记录或凭据。
 
 ## 历史修复记录
 

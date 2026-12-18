@@ -2,17 +2,21 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import sys
 import threading
 import time
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import cli, config, magpie, materials, services
+from . import __version__, cli, config, magpie, materials, services, updates
 from .agents import AntigravityMember
 from .labor import LaborPool
-from .registry import KINDS
-from .services import settings
+from .registry import KINDS, ModelRegistry
+from .winutil import expand
+from .services import settings, teams
 from .topic import Topic, TopicLocked
 from .web_security import (PREVIEW_TTL, Conflict, Previews, RequestError, audit, check_audit, idempotency_key,
                            read_request, validate_project_dir)
@@ -20,9 +24,10 @@ from .web_security import (PREVIEW_TTL, Conflict, Previews, RequestError, audit,
 _PREFIX = "/api/v1/"
 _ACTION = re.compile(r"topics/([^/]+)/(start|approve|reject|answer|skip|revive|cancel)")
 _CONNECTION = re.compile(r"connections/([^/]+)/(check|refresh)")
-_MUTATIONS = {"settings/save", "topics"}
-_POST = _MUTATIONS | {"session/exchange", "settings/preview", "settings/backups", "settings/restore-preview",
-                      "models/preview", "projects/validate", "topics/preview"}
+_TEAM_WRITES = {"settings/teams/save", "settings/teams/delete"}
+_MUTATIONS = {"settings/save", "topics"} | _TEAM_WRITES
+_POST = _MUTATIONS | {"session/exchange", "updates", "welcome", "demo", "settings/preview", "settings/backups", "settings/restore-preview", "models/validate",
+                      "models/preview", "models/magpie", "projects/validate", "topics/preview", "settings/teams", "settings/teams/resolve"}
 
 
 def _only(data, allowed, required=()):
@@ -51,6 +56,33 @@ def _command(args, start):
     return " ".join(parts)
 
 
+def _welcome(cfg, local_path):
+    """只查本地环境。不执行外部程序，不探测供应商、密钥或登录状态。"""
+    registry = ModelRegistry.from_config(cfg)
+    configured = local_path is not None and Path(local_path).is_file()
+    if local_path is not None and local_path in config._local_config_paths(config.DEFAULT_CONFIG):
+        configured |= any(p.is_file() for p in config._local_config_paths(config.DEFAULT_CONFIG))
+    records = Path(expand(cfg["record_root"]))
+    parent = next((p for p in (records, *records.parents) if p.exists()), None)
+    tools = {}
+    for mid in registry.participants:
+        mc = cfg["models"][mid]
+        kind = mc["interface"]
+        if kind not in ("claude-cli", "codex-cli", "agy"):
+            continue
+        if kind == "agy":
+            found = Path(expand(mc.get("exe") or r"%LOCALAPPDATA%\agy\bin\agy.exe")).is_file()
+        else:
+            exe = "claude" if kind == "claude-cli" else "codex"
+            found = (bool(mc.get("exe") and Path(expand(mc["exe"])).is_file()) or bool(shutil.which(exe))
+                     or kind == "claude-cli" and (Path.home() / ".local/bin/claude.exe").is_file())
+        tools[mid] = bool(found)
+    return dict(version=__version__, python=sys.version.split()[0], configured=configured,
+                read_only=local_path is None, records_writable=bool(parent and parent.is_dir() and os.access(parent, os.W_OK)),
+                powershell=bool(shutil.which("powershell")), git=bool(shutil.which("git")),
+                brains=list(registry.available_brains()), workers=list(registry.workers), tools=tools)
+
+
 def _snapshot(topic, latest):
     frozen, _, _, effective = config._topic_config(topic.dir, latest)
     snapshot = settings.public_config(frozen or effective)
@@ -72,6 +104,23 @@ def _snapshot(topic, latest):
             changes.append(dict(path=path, snapshot=before, latest=after, effective=used, effect=row["effect"]))
     return dict(snapshot=snapshot, settings=actual, config_changes=changes,
                 config_summary=config.config_summary(changes) if changes else "", scope="frozen_topic")
+
+
+def _magpie_directory(cfg):
+    """首次接入只允许读默认本机目录。不能由请求指定地址、凭据或启动程序。"""
+    mc = dict(interface="magpie", base_url=magpie.DEFAULT_URL, access="text")
+    try:
+        names = magpie.list_models(mc)
+    except magpie.GatewayError:
+        raise RequestError(502, "无法连接本地代理，未能刷新模型目录") from None
+    risk = magpie.policy(cfg)
+    rows = []
+    for name in dict.fromkeys(names):
+        if not magpie._valid_id(name) or materials.redact(name) != name:
+            continue
+        hits = magpie.assess(mc, name, risk)
+        rows.append(dict(model=name, blocked=any(not h["allowed"] for h in hits), risks=hits))
+    return dict(base_url=mc["base_url"], entries=rows)
 
 
 def _model_preview(cfg, data):
@@ -197,6 +246,8 @@ class Workbench:
         self.lock = threading.RLock()
         self.previews = Previews()
         self.replays = {}
+        self.demo_lock = threading.Lock()
+        self.updates = updates.Manager(config.ROOT, local_path is not None)
 
     @property
     def cfg(self):
@@ -227,6 +278,8 @@ class Workbench:
         return Topic(path, include_local=self.server.include_local)
 
     def get(self, route):
+        if route == "updates":
+            return self.updates.status()
         if route == "capabilities":
             return {**services.capabilities(self.config_snapshot()),
                     "features": {"settings": True, "topic_preview": True, "decisions": True, "connections": True}}
@@ -304,6 +357,15 @@ class Workbench:
         return dict(name=t.dir.name, **result)
 
     def mutate(self, route, data, record):
+        if route in _TEAM_WRITES:
+            delete = route == "settings/teams/delete"
+            required = {"name", "base_revision", "teams_revision"}
+            if not delete:
+                required.add("roles")
+            _only(data, required if delete else required | {"previous"}, required)
+            result = teams.change(self.cfg, self.local_path, delete=delete, **data)
+            record["config_revision"] = result["teams_revision"]
+            return result
         if route == "settings/save":
             _only(data, {"preview_id", "base_revision"}, {"preview_id", "base_revision"})
             return services.save_settings(self.cfg, self.local_path, idempotency_key=record["key"], **data)
@@ -341,7 +403,7 @@ class Workbench:
         return result
 
     def write(self, handler, route, data, digest):
-        if route == "settings/save" and self.local_path is None:
+        if (route == "settings/save" or route in _TEAM_WRITES) and self.local_path is None:
             raise RequestError(403, "隔离模式未指定本机配置文件")
         key = idempotency_key(handler.headers, data)
         with self.lock:
@@ -354,7 +416,8 @@ class Workbench:
             # 同一服务生命周期内不淘汰已完成的写操作。达到上限后拒绝新写入。
             if len(self.replays) >= 16384:
                 raise RequestError(503, "操作记录已满，请重启工作台")
-            action = {"settings/save": "settings.save", "topics": "topics.create"}.get(route, route.rsplit("/", 1)[-1])
+            action = {"settings/save": "settings.save", "topics": "topics.create", "settings/teams/save": "teams.save",
+                      "settings/teams/delete": "teams.delete"}.get(route, route.rsplit("/", 1)[-1])
             check_audit(self.cfg)
             record = dict(action=action, key=key)
             status, result = _response(lambda: self.mutate(route, data, record))
@@ -370,9 +433,42 @@ class Workbench:
             return status, result
 
     def post(self, route, data):
+        if route == "updates":
+            _only(data, {"action", "version"}, {"action"})
+            action = data["action"]
+            if action not in ("check", "enable", "disable", "download", "cancel", "rollback"):
+                raise RequestError(400, "无效的更新操作")
+            if action == "download":
+                if not isinstance(data.get("version"), str) or not re.fullmatch(updates.VERSION, data["version"]):
+                    raise RequestError(400, "请重新检查版本")
+            elif "version" in data:
+                raise RequestError(400, "无效的版本参数")
+            if self.local_path is None or not self.updates.enabled:
+                raise RequestError(403, "仅可在 Windows 便携版中更新")
+            try:
+                self.updates.request(action, data.get("version", ""))
+                if action == "enable":
+                    self.updates.daily()
+                return self.updates.status()
+            except updates.UpdateError:
+                raise Conflict("更新状态已变化或另一个更新正在运行，请刷新") from None
+            except OSError:
+                raise RequestError(400, "无法写入更新目录，请检查权限和磁盘空间") from None
         if route == "session/exchange":
             _only(data, {"bootstrap_token"}, {"bootstrap_token"})
             return self.server.sessions.exchange(data["bootstrap_token"])
+        if route == "welcome":
+            _only(data, set())
+            return _welcome(self.config_snapshot(), self.local_path)
+        if route == "demo":
+            _only(data, set())
+            if not self.demo_lock.acquire(blocking=False):
+                raise Conflict("演示正在运行，请稍后重试")
+            try:
+                from .demo import run_demo
+                return dict(report=run_demo())
+            finally:
+                self.demo_lock.release()
         if route == "projects/validate":
             _only(data, {"project_dir", "path"})
             if len(data) != 1:
@@ -383,6 +479,18 @@ class Workbench:
                 raise RequestError(400, str(e)) from None
         if route == "models/preview":
             return _model_preview(self.config_snapshot(), data)
+        if route == "models/magpie":
+            _only(data, set())
+            if self.local_path is None:
+                raise RequestError(403, "隔离模式未指定本机配置文件")
+            return _magpie_directory(self.config_snapshot())
+        if route == "models/validate":
+            fields = {"mid", "model", "base_revision"}
+            _only(data, fields, fields)
+            with self.lock:
+                if self.revision() != data["base_revision"]:
+                    raise Conflict()
+                return settings.preview_model(self.config_snapshot(), mid=data["mid"], model=data["model"])
         match = _CONNECTION.fullmatch(route)
         if match:
             _only(data, set())
@@ -392,6 +500,13 @@ class Workbench:
         with self.lock:
             if self.local_path is None:
                 raise RequestError(403, "隔离模式未指定本机配置文件")
+            if route == "settings/teams":
+                _only(data, set())
+                return teams.listing(self.local_path)
+            if route == "settings/teams/resolve":
+                fields = {"base_revision", "teams_revision", "name", "mode"}
+                _only(data, fields, fields)
+                return teams.resolve(self.cfg, self.local_path, **data)
             if route == "settings/backups":
                 _only(data, set())
                 return settings.backups(self.local_path)

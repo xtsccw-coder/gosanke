@@ -13,9 +13,9 @@ from pathlib import Path
 
 from .. import config, magpie, materials, transports
 from ..agents import AntigravityMember
-from ..registry import EFFORTS, KINDS, ModelRegistry, validate_id
+from ..registry import EFFORTS, INTERFACES, KINDS, ModelRegistry, validate_id
 from ..topic import MODE_TEXT, POLICY_TEXT
-from ..web_security import Conflict, PREVIEW_TTL, Previews, audit, check_audit
+from ..web_security import Conflict, PREVIEW_TTL, Previews, RequestError, audit, check_audit
 from ..winutil import NamedMutex, topic_mutex_name
 
 COMMON = {"brains", "workers", "executors", "chair", "chair_fallback", "finalizer", "reviewers", "critique_peers",
@@ -218,6 +218,81 @@ def _diff(before, after, prefix=""):
             yield dict(path=path, before=left, after=right)
 
 
+def _check_binding(cfg, mc):
+    if not mc.get("api_key_env"):
+        return
+    bound = {magpie.base_url(old) for old in cfg["models"].values()
+             if (old.get("api_key_env") or "").casefold() == mc["api_key_env"].casefold()}
+    if bound and magpie.base_url(mc) not in bound:
+        raise RequestError(400, "不能将已绑定的密钥转至另一地址")
+
+
+def preview_model(cfg, *, mid, model):
+    """向导仅做离线校验，不读取密钥、不访问用户给出的 URL，也不产生可提交的保存凭据。"""
+    try:
+        validate_id(mid)
+    except ValueError:
+        raise RequestError(400, "模型 ID 格式不正确或使用了保留名") from None
+    if any(key.casefold() == mid.casefold() for key in cfg["models"]):
+        raise RequestError(400, "模型 ID 已存在")
+    _fields(model, {"interface", "display", "model", "effort", "base_url", "api_key_env",
+                    "max_calls", "note", "enabled"})
+    interface = model.get("interface")
+    if interface not in INTERFACES or materials.redact(mid) != mid:
+        raise ValueError("无效的接口或名称")
+    try:
+        _validate_model({}, model, False)
+    except magpie.GatewayError:
+        raise RequestError(400, "请检查接口地址，只有本机回环地址可用 HTTP") from None
+    mc = dict(model)
+    if interface != "magpie":
+        raw_model = mc.get("model", "")
+        names = list(raw_model.values()) if isinstance(raw_model, dict) else [raw_model]
+        if any(name.startswith("pick:") for name in names):
+            raise RequestError(400, "请检查型号，只有 magpie 支持 pick: 规则")
+    if interface in ("openai-api", "anthropic-api", "magpie"):
+        if not mc.get("base_url"):
+            raise RequestError(400, "请填写接口的基础地址")
+        url = magpie.base_url(mc)
+        if url.lower().endswith(("/chat/completions", "/v1/messages", "/models")):
+            raise RequestError(400, "只填基础地址，请去掉请求路径")
+        if interface == "magpie":
+            mc["access"] = "text"
+        elif not mc.get("api_key_env"):
+            raise RequestError(400, "请填写密钥环境变量名")
+        _check_binding(cfg, mc)
+        for kind in KINDS:
+            name = config.per_kind(mc.get("model"), kind, "")
+            if not name:
+                raise RequestError(400, "请填写默认型号或补齐各阶段的型号")
+            if interface == "magpie" and name.startswith("pick:"):
+                if not any(part.strip() for part in name[5:].split(",")):
+                    raise RequestError(400, "请在 pick: 后填写选模关键词")
+            elif not magpie._valid_id(name):
+                raise RequestError(400, "请检查型号，只有 magpie 支持 pick: 规则")
+    # 使用和保存设置相同的接口默认值和能力判断。只预览新成员，不携带整个草稿。
+    one = config._merge_layer({}, dict(schema_version=2, models={mid: mc}, brains=[mid], workers=[],
+                                       risk=magpie.policy(cfg)))
+    reg = ModelRegistry.from_config(one)
+    effective = one["models"][mid]
+    stages = []
+    for kind in KINDS:
+        name = config.per_kind(effective.get("model"), kind, "")
+        effort = config.per_kind(effective.get("effort"), kind, "")
+        if interface == "agy":
+            try:
+                args = AntigravityMember.model_args(effective, kind)
+            except ValueError:
+                raise RequestError(400, "agy 强度无效或与标签冲突。请使用基名或匹配的强度。") from None
+            name = args[1] if "--model" in args else ""
+            effort = args[-1] if "--effort" in args else ""
+        if interface == "magpie" or (interface == "anthropic-api" and transports.thinking_mode(effective) == "none"):
+            effort = ""
+        stages.append(dict(stage=kind, model=name, effort=effort))
+    return dict(capabilities=sorted(reg.models[mid].capabilities), stages=stages,
+                **magpie.static_risks(one, reg))
+
+
 def _candidate(cfg, raw, changes):
     validate_changes(cfg, changes)
     local = config.parse_json(raw.decode("utf-8-sig")) if raw is not None else {}
@@ -253,13 +328,15 @@ def _candidate(cfg, raw, changes):
         elif mc.get("interface") == "magpie":
             mc["access"] = "text"
     candidate = config.apply_overrides(config._merge_layer(base, {"schema_version": 2, **patch}))
+    new_bindings = {}
     for mid, mc in candidate["models"].items():
-        if mid not in changes.get("models", {}) or not mc.get("api_key_env"):
-            continue
-        bound = {magpie.base_url(old) for old in cfg["models"].values()
-                 if (old.get("api_key_env") or "").casefold() == mc["api_key_env"].casefold()}
-        if bound and magpie.base_url(mc) not in bound:
-            raise ValueError("不能将已绑定的密钥转至另一地址")
+        if mid in changes.get("models", {}):
+            _check_binding(cfg, mc)
+            if mc.get("api_key_env") and mid not in cfg["models"]:
+                key = mc["api_key_env"].casefold()
+                url = magpie.base_url(mc)
+                if new_bindings.setdefault(key, url) != url:
+                    raise RequestError(400, "不同接口地址请分别使用独立的密钥变量")
     risks = _review(candidate, changes)
     output = config.deep_merge(local, patch)
     # 实际要写回的整层也必须能加载。防止旧层格式转换重新引入脚本、密钥或错误的接口。
@@ -336,11 +413,11 @@ def preview_backup(cfg, local_path, *, base_revision, backup_id):
     return preview_settings(cfg, local_path, base_revision=base_revision, changes=changes)
 
 
-def _replace(path, raw, content):
+def _replace(path, raw, content, *, backup=True):
     path.parent.mkdir(parents=True, exist_ok=True)
-    if raw is not None:
-        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".bak.", delete=False) as backup:
-            backup.write(raw)
+    if backup and raw is not None:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".bak.", delete=False) as previous:
+            previous.write(raw)
     tmp = tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".", suffix=".tmp", delete=False)
     try:
         with tmp:

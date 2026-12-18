@@ -29,6 +29,8 @@ GENERIC_FORBIDDEN: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 BINARY_EXTS = {".ico", ".png", ".jpg", ".jpeg", ".gif", ".exe", ".dll", ".whl", ".zip", ".pyc"}
+REQUIRED_RELEASE = {"LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md"}
+PRIVATE_FILES = {"config.local.json", ".env", "state.json", "run.log", "audit.jsonl", "brains-proposal.md"}
 
 
 def _normalize_drive_match(raw: str) -> str:
@@ -115,6 +117,9 @@ def check_hygiene(root: Path = ROOT, extra_patterns_file: Path | None = None) ->
     files, local_exposed = list_candidate_files(root)
     if local_exposed:
         errors.append("config.local.json 被纳入了 Git 跟踪或未被 .gitignore 忽略。")
+    for required in sorted(REQUIRED_RELEASE):
+        if not (root / required).is_file():
+            errors.append(f"缺少发布文件：{required}")
 
     rules = list(GENERIC_FORBIDDEN)
     if extra_patterns_file is not None:
@@ -125,17 +130,27 @@ def check_hygiene(root: Path = ROOT, extra_patterns_file: Path | None = None) ->
 
     for rel in files:
         p = root / rel
+        if p.name.casefold() == "config.local.json.teams.json":
+            errors.append(f"{rel}: 本机阵容模板不可发布。")
+            continue
+        name = p.name.casefold()
+        if (name in PRIVATE_FILES or name.startswith("config.local.json.")
+                or name.startswith(".env.") and name != ".env.example"
+                or p.suffix.lower() in {".key", ".pem", ".p12", ".pfx"}
+                or any(part.casefold() in {".runtime", ".gosanke-updates"} for part in Path(rel).parts)):
+            errors.append(f"{rel}: 本机文件、记录或草稿不可发布。")
+            continue
         if p.suffix.lower() in BINARY_EXTS:
             continue
         lines = p.read_text(encoding="utf-8-sig", errors="replace").splitlines()
         for lineno, line in enumerate(lines, 1):
             for m in _DRIVE_PATH_RX.finditer(line):
                 if _normalize_drive_match(m.group(0)) not in _ALLOWED_DRIVE_PATHS:
-                    errors.append(f"{rel}:{lineno}: 命中禁用模式[Windows 绝对盘符路径] -> {m.group(0)!r}")
+                    errors.append(f"{rel}:{lineno}: 命中禁用模式[Windows 绝对盘符路径]")
             for label, rx in rules:
                 m = rx.search(line)
                 if m:
-                    errors.append(f"{rel}:{lineno}: 命中禁用模式[{label}] -> {m.group(0)!r}")
+                    errors.append(f"{rel}:{lineno}: 命中禁用模式[{label}]")
 
     root_cfg_path = root / "config.json"
     pkg_cfg_path = root / "gosanke" / "config.default.json"

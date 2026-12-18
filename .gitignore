@@ -1,5 +1,6 @@
 # 运行时文件（反重力调用间隔等），不入库
 .runtime/
+.gosanke-updates/
 # Python 缓存与构建产物
 __pycache__/
 *.py[co]
@@ -10,5 +11,15 @@ dist/
 config.local.json
 config.local.json.bak.*
 config.local.json.*.tmp
+config.local.json.teams.json
 # 本机开关：关掉 Codex 自动复审
 .codex-review-off
+# 本地讨论草稿和凭据文件不进入发布候选
+/docs/brains-proposal.md
+.env
+.env.*
+!.env.example
+*.key
+*.pfx
+*.p12
+*.pem

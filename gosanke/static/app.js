@@ -442,6 +442,22 @@
         404:"Item not found.",409:"This version expired or the topic is busy. Refresh and review again.",
         413:"The request exceeds 256 KiB.",422:"Local rules block this model.",502:"Model directory unavailable. Keep the current model or enter one manually."};
       const explanation={
+        "模型 ID 格式不正确或使用了保留名":"Use a valid model ID that is not a reserved name.",
+        "模型 ID 已存在":"This model ID already exists.",
+        "不同接口地址请分别使用独立的密钥变量":"Use a separate key variable for each endpoint.",
+        "不能将已绑定的密钥转至另一地址":"This key variable is bound to another endpoint. Choose a separate variable.",
+        "请填写接口的基础地址":"Enter the service base URL.",
+        "请检查接口地址，只有本机回环地址可用 HTTP":"Check the base URL. Only loopback addresses allow HTTP.",
+        "只填基础地址，请去掉请求路径":"Enter only the base URL, without the request path.",
+        "请填写密钥环境变量名":"Enter the key environment variable name.",
+        "请填写默认型号或补齐各阶段的型号":"Enter a default model or fill in every stage.",
+        "请在 pick: 后填写选模关键词":"Add keywords after pick:.",
+        "请检查型号，只有 magpie 支持 pick: 规则":"Check the model ID. Only magpie supports pick: rules.",
+        "已有同名模板，请更换名称或选择更新":"That name is in use. Pick a different name or update the existing team.",
+        "模板已变化，请刷新模板列表后重试":"Teams changed in another window. Refresh the team list and try again.",
+        "请先保存并启用模板中的模型，检查调用额度":"Save and enable the models first and check their call limits.",
+        "模板与当前模式或权限不符，请检查执行者和审查人":"Check executors and reviewers for this mode and their permissions.",
+        "模板名称须为 1～48 个可见字符，不能含凭据":"Use 1–48 printable characters without credentials.",
         "agy 强度无效或与标签冲突。请使用基名或匹配的强度。":"Invalid agy effort or label conflict. Use the base name or a matching effort.",
         "自动匹配的型号已变化，请重新预览并确认风险":"The selected model changed. Preview again to review the risks.",
         "自动选模暂不可用，请刷新目录或仅创建":"No model match. Refresh the directory or create without starting."
@@ -516,6 +532,8 @@
     $("#tools").innerHTML=`<a class="primary" href="#new" title="${newLabel()}">${icon("add")}<span>${newLabel()}</span></a>
       <label class="search">${icon("search")}<input id="q" type="search" placeholder="${T("search")}" aria-label="${T("search")}" value="${esc(S.filter)}"></label>`;
     $("#foot").innerHTML=`<a href="#settings/models" title="${settingsLabel()}">${icon("settings")}<span>${settingsLabel()}</span></a>
+      <a href="#welcome">${icon("brief")}<span>${L("上手指南","Getting started")}</span></a>
+      <a href="#settings/updates" id="updateBadge" hidden></a>
       <div class="row"><small id="conn"></small>${gap}${ib("theme",theme()==="dark"?"light":"dark",L("切换主题","Switch theme"))}
       ${button("lang",L("EN","中"),"icon")}</div>`;
     connection(S.online);
@@ -874,7 +892,8 @@
   const sections = () => ({
     models:L("模型与强度","Models & effort"),roles:L("成员与分工","Roles & chair"),
     defaults:L("议题默认值","Topic defaults"),connections:L("接口与连接","Connections"),
-    risk:L("风险与安全","Risk & security"),backups:L("配置备份","Backups"),appearance:L("外观与语言","Appearance")
+    risk:L("风险与安全","Risk & security"),backups:L("配置备份","Backups"),appearance:L("外观与语言","Appearance"),
+    updates:L("软件更新","Updates")
   });
   const scope = () => L("全局默认用于新议题。本次覆盖仅用于正在创建的议题。已有议题沿用冻结快照，重新加载时会应用更严格的安全限制。","Defaults apply to new topics. Overrides affect only the topic being created. Existing snapshots retain their settings, subject to stricter safety rules on reload.");
   const modelLabel = () => L("模型","Model");
@@ -891,6 +910,12 @@
   const enabled = m => m?.enabled!==false;
   const effort = level => ({none:L("无","None"),low:L("低","Low"),medium:L("中","Medium"),high:L("高","High"),xhigh:L("极高","Extra high"),max:L("最高","Maximum")})[level]||L("默认","Default");
   const nameOf = id => draft.models[id]?.display||id;
+  function rosterName(id) {
+    const m=draft.models[id], label=nameOf(id);
+    if (m?.interface!=="magpie") return label;
+    const names=dict(m.model)?[...new Set(Object.values(m.model).filter(Boolean))].join(" / "):m.model;
+    return names&&names!==label?label+" · "+names:label;
+  }
   const pretty = obj => `<pre>${esc(JSON.stringify(obj,null,2))}</pre>`;
   const dict = v => v!==null && typeof v==="object" && !Array.isArray(v);
   const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
@@ -921,6 +946,7 @@
       (confirm&&warns.length?check("acceptRisk",L("我已了解以上风险","I understand these risks"),false):"");
   }
   function modelsTable() {
+    const added=newDiscussionBrains();
     const fields=[L("名称","Name"),ifaceLabel(),modelLabel(),effortLabel(),quotaLabel(),L("角色","Roles"),""];
     const rows=Object.entries(draft.models).map(([id,m])=>{
       const who=`<div class="row">${avatar(id,nameOf(id))}<div>${link("edit",nameOf(id),id)}${id!==nameOf(id)?muted(id):""}</div></div>`;
@@ -928,26 +954,184 @@
       return [who,esc(m.interface),esc(dict(m.model)?stagedLabel():m.model||"—"),
         link("edit",dict(m.effort)?stagedLabel():effort(m.effort),id),esc(m.max_calls??"∞"),
         enabled(m)?roles||muted("—"):muted(L("已停用","Disabled")),
-        row(ib("edit","edit",L("编辑","Edit"),attr(id))+(creating()?"":ib("clone","copy",L("复制模型","Duplicate model"),attr(id))))];
+        row(ib("edit","edit",L("编辑","Edit"),attr(id))+(creating()||saved.read_only?"":ib("clone","copy",L("复制模型","Duplicate model"),attr(id))))];
     });
     return `<div class="row"><h2>${L("模型清单","Model registry")}</h2>${muted(rows.length)}${gap}
-      ${creating()?"":button("add",L("添加模型","Add model"),"btn","","add")}</div>${table(fields,rows)}
+      ${creating()?"":button("add",L("添加模型","Add model"),"primary",saved.read_only?"disabled":"","add")}</div>${table(fields,rows)}
+      ${creating()?"":`<div class="row rosterHint"><span>${L("当前大脑","Current brains")} · ${esc(activeIds("brains").map(nameOf).join(", ")||"—")}</span>${gap}<a href="#settings/roles">${L("调整成员与分工","Adjust roles")} ${icon("next")}</a></div>`}
+      ${!creating()&&added.length>=2&&(!same(added,draft.brains)||draft.mode!=="discuss"||draft.workers.length)?
+        row(button("onlyNewBrains",L("只用新增大脑讨论","Discuss with new brains only"),"btn")+
+        muted(L("先核对名单，再应用到草稿。","Check the roster before applying it."))):""}
       <small>${L("点击名称或强度编辑。兼任两种角色的模型共用一份额度。","Select a name or effort to edit. Dual roles share one call limit.")}</small>`;
   }
+  const newDiscussionBrains = () => activeIds("brains").filter(id=>!Object.hasOwn(saved.settings.models,id));
+  function onlyNewBrains(confirm) {
+    const ids=newDiscussionBrains();
+    if (creating()||ids.length<2) return;
+    if (!confirm) {
+      showDialog(L("只用新增大脑讨论","Discuss with new brains only"),
+        `<p>${esc(ids.map(nameOf).join(", "))}</p><p>${T("chair")} · ${esc(nameOf(ids[0]))}</p>
+        <p>${L("草稿将切换为只讨论，清空力工名单，由主席收尾。原有模型仍保留在清单中。自选执行者和审查人只保留仍在场的成员。","Switch the draft to discussion only, clear workers and let the chair wrap up. Existing models stay registered. Custom executor and reviewer lists keep only remaining participants.")}</p>`,
+        button("cancel",no(),"btn")+gap+button("confirmBrains",L("应用到草稿","Apply to draft"),"primary"));
+      return;
+    }
+    draft.brains=ids; draft.workers=[]; draft.mode="discuss";
+    draft.chair=ids[0]; draft.chair_fallback=ids.slice(1); draft.finalizer="";
+    normalizeRoles(); modal.close(); refreshConfig();
+  }
   const participants = () => [...new Set([...draft.brains,...draft.workers])].filter(id=>enabled(draft.models[id]));
+  const eligibleReviewers = () => participants().filter(id=>draft.brains.includes(id)||
+    caps.models[id]?.capabilities.includes("write"));
+  // 模板是独立的本机名册。只在草稿间复制角色，不复制连接、型号、权限或议题内容。
+  let teams, undoTeam, teamRequest=0;
+  const teamLabel = () => L("阵容模板","Saved teams");
+  const teamFields = ["brains","workers","executors","chair","chair_fallback","finalizer","reviewers"];
+  function currentTeam() {
+    const {brains,workers,chair,chair_fallback=[],finalizer="",executors=null,reviewers="brains"}=draft;
+    return structuredClone({brains,workers,executors,chair,chair_fallback,finalizer,reviewers});
+  }
+  function matchesTeam(roles) {
+    const current=currentTeam();
+    return teamFields.every(k=>same(roles[k],current[k]));
+  }
+  function unavailable(team) {
+    return Object.entries(team.interfaces).filter(([id,iface])=>{
+      const m=draft.models[id];
+      return !Object.hasOwn(draft.models,id)||!enabled(m)||m.interface!==iface||m.max_calls===0;
+    }).map(([id])=>id);
+  }
+  function teamDescription(roles) {
+    const names=ids=>ids.map(id=>nameOf(id)===id?id:`${nameOf(id)} (${id})`).join(", ")||"—";
+    return [[roleLabel("brains"),names(roles.brains)],[roleLabel("workers"),names(roles.workers)],
+      [T("chair"),nameOf(roles.chair)],[L("候补主席","Fallback chairs"),names(roles.chair_fallback)],
+      [L("收尾核验人","Final verifier"),roles.finalizer?nameOf(roles.finalizer):T("chair")],
+      [roleLabel("executors"),roles.executors===null?L("默认全体","All by default"):names(roles.executors)],
+      [L("审查人","Reviewers"),roles.reviewers==="brains"?L("全体大脑","All brains"):names(roles.reviewers)]]
+      .map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  }
+  function teamBar() {
+    if (saved.read_only) return "";
+    if (undoTeam&&(!matchesTeam(undoTeam.applied)||[...undoTeam.before.brains,...undoTeam.before.workers]
+      .some(id=>!Object.hasOwn(draft.models,id)||!enabled(draft.models[id])))) undoTeam=null;
+    const header=`<div class="row"><h2>${teamLabel()}</h2>${gap}
+      ${undoTeam?button("undoTeam",L("撤销切换","Undo switch"),"link"):""}
+      ${button("reloadTeams",L("刷新列表","Refresh list"),"link")}
+      ${teams&&!teams.error?button("newTeam",L("保存为模板","Save as team"),"btn","","add"):""}</div>`;
+    if (!teams||teams.error) return `<div class="teamBar">${header}<small class="warn">${esc(teams?.error||T("loading"))}</small></div>`;
+    const cards=teams.teams.map((team,i)=>{
+      const r=team.roles, missing=unavailable(team), current=!missing.length&&matchesTeam(r);
+      const info=L(`${r.brains.length} 位大脑 · ${r.workers.length} 位力工`,`${r.brains.length} brains · ${r.workers.length} workers`);
+      const title=missing.length?L("不可用，请检查成员","Unavailable members")+": "+missing.join(", "):
+        L("套用到草稿","Apply to draft")+" · "+r.brains.map(nameOf).join(", ");
+      return `<div class="teamCard${current?" current":""}">
+        <button type="button" class="pickTeam" data-act="useTeam" ${attr(i)} title="${esc(title)}" aria-pressed="${current}" ${missing.length?"disabled":""}>
+          <strong>${current?icon("check"):""}${esc(team.name)}</strong>
+          <small>${esc(info)} · ${esc(T("chair"))} ${esc(nameOf(r.chair))}</small>
+          ${missing.length?`<small class="warn">${esc(title)}</small>`:""}</button>
+        ${ib("manageTeam","edit",L("管理模板","Manage team")+" · "+team.name,attr(i))}</div>`;
+    }).join("");
+    const hint=creating()?L("点击模板只切换本次议题的分工。","Select a team for this topic only."):
+      L("点击模板套用到草稿。预览并保存后才会更改默认分工。","Select a team to change the draft. Review and save to change defaults.");
+    return `<div class="teamBar">${header}${cards?`<div class="teamCards">${cards}</div>`:""}
+      <small>${cards?hint:L("选好成员和分工后，保存为模板，下次一键切换。","Choose roles and save a team to switch to it later.")}</small></div>`;
+  }
+  async function reloadTeams() {
+    const page=saved, request=++teamRequest;
+    teams=null;
+    if ($(".teamBar")) $(".teamBar").outerHTML=teamBar();
+    try {
+      const data=await post("settings/teams",{});
+      if (page===saved&&request===teamRequest) teams=data;
+    } catch(e) {
+      if (page===saved&&request===teamRequest) teams={error:e.message};
+    }
+    if (page===saved&&request===teamRequest&&$(".teamBar")) $(".teamBar").outerHTML=teamBar();
+  }
+  async function useTeam(team) {
+    if (team&&unavailable(team).length) throw Error(L("请检查模板中的成员。","Check unavailable team members."));
+    const seq=S.route, before=currentTeam(), mode=draft.mode, request=++teamRequest;
+    let roles=undoTeam?.before;
+    if (team) {
+      try {
+        ({roles}=await post("settings/teams/resolve",{base_revision:saved.base_revision,
+          teams_revision:teams.teams_revision,name:team.name,mode}));
+      } catch(e) {
+        if (seq!==S.route||request!==teamRequest) return;
+        if (e.http===409) await reloadTeams();
+        throw e;
+      }
+      if (seq!==S.route||request!==teamRequest||modal.open) return;
+      if (!matchesTeam(before)||mode!==draft.mode||unavailable(team).length)
+        throw Error(L("草稿已变化，请重新选择模板。","The draft changed. Select the team again."));
+    }
+    if (!roles||matchesTeam(roles)) return;
+    undoTeam=team?{before,applied:roles}:null;
+    for (const k of teamFields) draft[k]=structuredClone(roles[k]);
+    refreshConfig();
+    toast(team?L("已套用到草稿","Applied to draft")+" · "+team.name:L("已撤销切换","Switch undone"));
+  }
+  function editTeam(index) {
+    const old=teams.teams[index], roles=currentTeam();
+    const title=old?L("管理模板","Manage team"):L("保存为模板","Save as team");
+    const body=`${input("teamName",L("模板名称","Team name"),old?.name||"",'required maxlength="48" autocomplete="off"')}
+      ${old?`<h3>${L("原阵容","Saved team")}</h3><dl>${teamDescription(old.roles)}</dl>`:""}
+      ${old&&matchesTeam(old.roles)?"":`<h3>${L("当前草稿","Current draft")}</h3><dl>${teamDescription(roles)}</dl>`}
+      <small>${L("仅保存成员 ID 和分工。型号、强度和连接沿用模型清单，预算与审批策略保持不变。","Saves member IDs and roles only. Models, effort and connections follow the registry. Budgets and approval settings stay unchanged.")}</small>`;
+    const actions=(old?button("deleteTeam",L("删除模板","Delete team"),"link bad",attr(index)):"")+gap+
+      button("cancel",no(),"btn")+
+      (old&&!matchesTeam(old.roles)&&!unavailable(old).length?button("renameTeam",L("仅改名","Rename only"),"btn",attr(index)):"")+
+      button("saveTeam",old?(matchesTeam(old.roles)&&!unavailable(old).length?L("保存名称","Save name"):L("用当前阵容更新","Update from draft")):L("保存模板","Save team"),"primary",attr(index));
+    showDialog(title,body,actions);
+    $("#teamName").focus();
+  }
+  function confirmTeamDelete(index) {
+    const team=teams.teams[index];
+    showDialog(L("删除模板","Delete team"),`<b>${esc(team.name)}</b><p>${L("只删除这份模板。当前草稿、默认分工和历史议题都会保留。","Deletes this template only. The draft, default roles and existing topics stay unchanged.")}</p>`,
+      button("cancel",no(),"btn")+gap+button("confirmTeamDelete",L("确认删除","Confirm deletion"),"primary",attr(index)));
+  }
+  async function writeTeam(index,action) {
+    const remove=action==="confirmTeamDelete", rename=action==="renameTeam";
+    const old=teams.teams[index],page=saved;
+    const data={teams_revision:teams.teams_revision,base_revision:saved.base_revision,name:remove?old.name:val("teamName")};
+    if (!remove) {
+      if (!validate(modal)) return;
+      if (!rename) checkRoles();
+      if (!data.name) throw Error(L("请输入模板名称。","Enter a team name."));
+      if (teams.teams.some(t=>t!==old&&t.name.toLowerCase()===data.name.toLowerCase()))
+        throw Error(L("已有同名模板，请换个名称。","This name is already taken."));
+      if (old) data.previous=old.name;
+      data.roles=rename?old.roles:currentTeam();
+      const missing=[...new Set([...data.roles.brains,...data.roles.workers])].filter(id=>
+        !Object.hasOwn(saved.settings.models,id)||!enabled(saved.settings.models[id])||!enabled(draft.models[id])||draft.models[id].max_calls===0);
+      if (missing.length) throw Error(L("请先保存并启用这些模型，检查额度","Save and enable these models and check their call limits")+": "+missing.join(", "));
+    }
+    const result=await commit("settings/teams/"+(remove?"delete":"save"),data);
+    if (page!==saved) return;
+    teams=result;
+    modal.close();
+    if ($(".teamBar")) refreshConfig();
+    toast(remove?L("模板已删除","Team deleted"):L("模板已保存，默认分工未变","Team saved. Defaults unchanged."));
+  }
   function rolesForm() {
     const d=draft, brains=activeIds("brains");
     const options=Object.fromEntries(brains.map(id=>[id,nameOf(id)]));
     const all=participants();
     const choices=["brains","workers","executors"].map(k=>`<div><h3>${roleLabel(k)}</h3>${Object.entries(d.models).map(([id,m],i)=>{
       const eligible=k==="executors"?all.includes(id):enabled(m);
-      return check(k+i,nameOf(id),(d[k]??all).includes(id),`data-role="${k}" ${attr(id)} ${eligible?"":"disabled"}`);
+      return check(k+i,rosterName(id),(d[k]??all).includes(id),`data-role="${k}" ${attr(id)} ${eligible?"":"disabled"}`);
     }).join("")}</div>`).join("");
     const order=d.chair_fallback||[];
     const remaining=brains.filter(id=>id!==d.chair&&!order.includes(id));
-    return `<div class="grid roleChoices">${choices}</div>
+    return `<small>${L("建议从 2～3 位大脑开始，力工按需添加。可以混用不同接口，也可以选同一服务的不同型号。","Start with 2–3 brains and add workers as needed. Mix interfaces or choose different models from one service.")}</small>
+      <div class="grid roleChoices">${choices}</div>
+      ${check("laborEnabled",L("允许大脑在讨论时向力工求助","Allow brains to ask workers for help during discussion"),d.labor.enabled)}
+      <small>${L("求助会额外调用模型。关闭后，力工仍可按权限接手执行任务。","Assistance uses extra calls. Workers can still take eligible tasks when this is off.")}</small>
       ${check("allExecutors",L("默认允许全体大脑和力工领执行任务","Allow all brains and workers by default"),d.executors==null)}
       <small>${L("至少两名可用大脑。兼任共用额度。自选执行者时，工作模式至少需要一位可写成员。审查人另按审查名单确定。","At least two available brains. Dual roles share a budget. A custom list needs a writer in work mode. Reviewers are selected separately.")}</small>
+      ${check("allReviewers",L("默认由全体大脑审查任务","Use all brains as task reviewers by default"),d.reviewers==="brains")}
+      ${Array.isArray(d.reviewers)?`<div class="row">${eligibleReviewers().map((id,i)=>
+        check("reviewers"+i,nameOf(id),d.reviewers.includes(id),`data-role="reviewers" ${attr(id)}`)).join("")}</div>
+        <small>${L("可选大脑和有写权限的力工。任务执行者不能自审。","Choose brains or write-capable workers. Executors cannot review their own tasks.")}</small>`:""}
       <div class="grid">${select("chair",T("chair"),d.chair,options)}${select("finalizer",L("收尾核验人","Final verifier"),d.finalizer,{"":T("chair"),...options})}</div>
       <h3>${L("主席顺延","Chair succession")}</h3>
       ${order.map((id,i)=>row(`${i+1}. ${esc(nameOf(id))}${gap}${ib("up","up",L("上移","Move up"),attr(i)+(i?"":" disabled"))}
@@ -964,13 +1148,15 @@
     return `<div class="grid">${select("mode",L("运行模式","Mode"),d.mode,I18N[lang].mode)}
       ${select("policy",L("审批策略","Approval"),d.policy,I18N[lang].policy,discuss?"disabled":"")}</div><small>${help}</small>
       <div class="grid">${number("max_calls",T("budget"),d.max_calls)}${number("max_parallel",L("最大并发","Max parallel calls"),d.max_parallel)}
-      ${check("critique",T("step_critique"),d.critique)}${number("critique_peers",L("评审人数（留空为全部）","Peers (blank for all)"),d.critique_peers==="all"?"":d.critique_peers)}</div>
+      ${check("critique",T("step_critique"),d.critique)}${input("critique_peers",L("每人评审的方案数","Proposals per reviewer"),d.critique_peers,
+        `pattern="all|[1-9][0-9]*" placeholder="${L("自动","Auto")}" ${d.critique?"":"disabled"}`)}</div>
+      ${d.critique?`<small>${L("留空为自动。最多 4 份方案时互评全部，5 份起每人默认评 2 份。也可填正整数或 all（全部）。","Leave blank for automatic review. Each brain reviews all other proposals for up to 4 submissions, then 2 each. Enter a positive number or all to override.")}</small>`:""}
       ${creating()?"":input("team_name",L("团队名称","Team name"),d.team_name)}`;
   }
   function settingsContent() {
     switch(S.tab) {
       case "backups": return saved.read_only?muted(L("当前只读，无法浏览本机备份。","Backups are unavailable in read-only mode.")):'<div id="backupList" aria-live="polite">'+T("loading")+'</div>';
-      case "roles": return rolesForm();
+      case "roles": return teamBar()+rolesForm();
       case "defaults": return defaultsForm();
       case "connections": return table([modelLabel(),ifaceLabel(),L("密钥环境变量","Key variable"),""],Object.entries(saved.settings.models).map(([id,m])=>[
         esc(m.display||id),esc(m.interface),esc(m.api_key_env||"—"),button("check",L("检查连接","Check connection"),"btn",attr(id))]))+
@@ -982,8 +1168,68 @@
       default: return modelsTable();
     }
   }
+  let updateState, updateSeq=0, updateTimer;
+  function updatePanel(u) {
+    if (!u) return muted(T("loading"));
+    const messages={
+      idle:L("尚未检查","Not checked yet"),
+      checking:L("正在检查正式版…","Checking stable releases…"),
+      downloading:L("正在下载并校验…","Downloading and verifying…"),
+      current:L("当前已是最新可用版本。","You have the latest available version."),
+      available:L("有新版可用。","An update is available."),
+      ready:L("已校验。关闭工作台后，再双击原目录的 Start.cmd 切换版本。","Verified. Close the workbench and reopen the original Start.cmd to switch versions."),
+      installed:L("已切换版本。","Version switched."),
+      rollback:L("下次启动将回到上一版，自动更新已关闭。","The previous version will open next time. Automatic updates are off."),
+      cancelled:L("已取消切换，自动更新已关闭。","Switch cancelled. Automatic updates are off."),
+      failed_start:L("新版未能启动，已保留可用版本并关闭自动更新。","Startup failed. Kept a working version and disabled automatic updates."),
+      unpublished:L("暂时没有可公开访问的正式版。","No publicly accessible stable release yet."),
+      no_package:L("正式版缺少 Windows x64 便携包。","This release has no Windows x64 portable package."),
+      invalid:L("更新信息或压缩包无效，未切换版本。","Invalid release details or archive. Version unchanged."),
+      integrity:L("文件大小或 SHA-256 校验失败，已拒绝更新。","Size or SHA-256 mismatch. Update rejected."),
+      offline:L("无法连接 GitHub，稍后可重试。","Cannot reach GitHub. Try again later."),
+      busy:L("另一份工作台正在更新，请稍后重试。","Another workbench is updating. Try again later."),
+      storage:L("请检查更新目录权限、可用空间和文件。","Check the update folder, permissions and free space."),
+      changed:L("版本信息已变化，请重新检查。","Release changed. Check again.")
+    };
+    const heading=`<div class="row"><h2>gosanke ${esc(u.current)}</h2>${gap}${tag(L("更新通道 · 正式版","Stable channel"))}</div>`;
+    if (!u.supported) return heading+`<p>${u.status==="storage"?messages.storage:L("自动更新仅用于 Windows x64 便携版。源码、开发仓库、安装版和隔离模式不会自动更新。","Automatic updates are available in the Windows x64 portable edition only. Source, installed and isolated copies remain unchanged.")}</p>`;
+    if (u.stale) return heading+`<p>${L("已在另一个窗口切换版本。请关闭此窗口，从原目录重新启动。","Another window switched versions. Close this window and restart from the original folder.")}</p>`;
+    const act=(key,label,cls="btn")=>button("updateAction",label,cls,attr(key)+(u.busy?" disabled":""));
+    const when=u.checked?new Date(u.checked*1000).toLocaleString(lang):"—";
+    return heading+`<p>${esc(messages[u.status]||messages.idle)}</p>
+      <small>${L("上次检查","Last check")} · ${esc(when)}${u.latest?" · "+L("最新正式版","Latest release")+" "+esc(u.latest):""}</small>
+      <div class="row updateActions">${u.pending?tag(L("待切换","Pending")+" "+u.pending)+act("cancel",L("取消切换","Cancel switch")):
+        act("check",L("检查更新","Check for updates"))+
+        (u.status==="available"?act("download",L("下载并在下次启动时更新","Download for next start"),"primary"):"")+
+        (u.previous?act("rollback",L("下次启动切换至 ","Switch on next start to ")+u.previous):"")}</div>
+      <hr><div class="row"><h3>${L("自动更新","Automatic updates")}</h3>${tag(u.auto?L("已开启","On"):L("已关闭","Off"))}${gap}
+      ${u.auto?act("disable",L("关闭自动更新","Turn off")):!u.pending?act("enable",L("开启自动更新","Turn on")):""}</div>
+      <p>${L("开启后，用 Start.cmd 启动工作台时每 24 小时最多检查一次。有新版就后台下载并核对 SHA-256，下次启动时切换。保留旧版和个人设置，不中断后台任务。","When enabled, Start.cmd checks at launch at most once every 24 hours. New releases download in the background and pass a SHA-256 check before switching on the next launch. Earlier versions, settings and running tasks are kept.")}</p>
+      <small>${L("更新来源为 GitHub 上的 xtsccw-coder/gosanke。检查和下载不会上传议题、配置或模型密钥。","Updates come from xtsccw-coder/gosanke on GitHub. No topics, settings or model credentials are uploaded.")}</small>`;
+  }
+  async function refreshUpdates(action="") {
+    clearTimeout(updateTimer);
+    const seq=++updateSeq;
+    const body=action==="download"?{action,version:updateState.latest}:{action};
+    const data=action?await post("updates",body):await api("/api/v1/updates");
+    if (seq!==updateSeq) return;
+    updateState=data;
+    const panel=$("#updatePanel"), badge=$("#updateBadge");
+    if (panel) panel.innerHTML=updatePanel(data);
+    if (badge) {
+      badge.hidden=!data.pending&&data.status!=="available"&&data.status!=="failed_start";
+      badge.textContent=data.pending?L("待重启","Restart"):data.status==="failed_start"?L("已回退","Restored"):L("有新版","Update");
+    }
+    if (data.busy) updateTimer=setTimeout(()=>refreshUpdates().catch(report),1200);
+  }
   function settingsPage() {
     const tabs=Object.entries(sections()).map(([k,label])=>`<a class="${S.tab===k?"active":""}" href="#settings/${k}">${label}</a>`).join("");
+    if (S.tab==="updates") {
+      $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${settingsLabel()}</h1></div><nav class="tabs">${tabs}</nav>`;
+      $("#view").innerHTML=`<div class="workspace"><h1>${sections().updates}</h1><section id="updatePanel" aria-live="polite" class="box">${updatePanel(updateState)}</section></div>`;
+      refreshUpdates().catch(report);
+      return;
+    }
     $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${settingsLabel()}</h1>${gap}
       ${button("discard",L("放弃修改","Discard"),"btn")}${button("previewSave",L("预览并保存","Review & save"),"primary",saved.read_only?"disabled":"")}</div><nav class="tabs">${tabs}</nav>`;
     $("#view").innerHTML=`<div class="workspace"><h1>${sections()[S.tab]}</h1><p class="muted">${scope()}</p>
@@ -1006,6 +1252,10 @@
     if (draft.executors!=null) {
       const all=participants();
       draft.executors=draft.executors.filter(id=>all.includes(id));
+    }
+    if (Array.isArray(draft.reviewers)) {
+      const eligible=eligibleReviewers();
+      draft.reviewers=draft.reviewers.filter(id=>eligible.includes(id));
     }
     if (!available.includes(draft.chair)) draft.chair=[...draft.chair_fallback,...available].find(id=>available.includes(id))||"";
     draft.chair_fallback=draft.chair_fallback.filter(id=>available.includes(id)&&id!==draft.chair);
@@ -1032,8 +1282,9 @@
       const value=staged?obj[k]:obj;
       const label=staged?names[k]:"";
       const id=key+"-"+k;
-      return key==="model"?input(id,label,value,'list="catalog" autocomplete="off"'):
-        select(id,label,value??"",Object.fromEntries(caps.efforts.map(x=>[x,effort(x)])));
+      const aria=`aria-label="${esc((key==="model"?modelLabel():effortLabel())+(label?" · "+label:""))}"`;
+      return key==="model"?input(id,label,value,'list="catalog" autocomplete="off" '+aria):
+        select(id,label,value??"",Object.fromEntries(caps.efforts.map(x=>[x,effort(x)])),aria);
     });
     return `<div class="row"><h3>${key==="model"?modelLabel():effortLabel()}</h3>${gap}
       ${button("stages",staged?L("改为统一","Use one value"):stagedLabel(),"link",attr(key))}</div>
@@ -1044,68 +1295,294 @@
     const obj={...edit[key]};
     for (const k of caps.kinds) {
       const value=val(key+"-"+k);
-      if (value||Object.hasOwn(obj,k)) obj[k]=value;
+      if (edit.wizard&&!value) delete obj[k];
+      else if (value||Object.hasOwn(obj,k)) obj[k]=value;
     }
     return obj;
   }
   const remote = iface => ["magpie","openai-api","anthropic-api"].includes(iface);
-  function editModel(id,copy=false) {
-    const source=draft.models[id]||{interface:Object.keys(caps.interfaces)[0],enabled:true};
+  const providers = () => ({
+    "openai-api":["OpenAI API",L("Chat Completions 或兼容服务","Chat Completions or compatible services"),"https://api.openai.com/v1","OPENAI_API_KEY"],
+    "anthropic-api":["Anthropic API",L("Messages 或兼容服务","Messages or compatible services"),"https://api.anthropic.com","ANTHROPIC_API_KEY"],
+    "magpie":["magpie",L("手动填写完整型号或自定义地址","Enter an exact model ID or custom endpoint"),"http://127.0.0.1:3425",""],
+    "claude-cli":["Claude Code",L("已登录的 claude 命令行","Signed-in claude CLI")],
+    "codex-cli":["Codex",L("通过 codex exec 直接运行","Run directly with codex exec")],
+    "agy":["Google Antigravity",L("仅使用经过签名验证的 agy","Google-signed agy only")]
+  });
+  const wizardSteps = step => `<ol class="wizardSteps">${[L("选接口","Interface"),L("配模型","Model & roles"),L("核对","Review")].map((label,i)=>
+    `<li ${step===i+1?'aria-current="step"':""} class="${step>i?"reached":""}"><span>${i+1}</span>${label}</li>`).join("")}</ol>`;
+  function chooseProvider(copyId="",resume=null) {
+    if (creating()||saved.read_only) return;
+    const list=providers();
+    const choices=keys=>`<div class="providerList">${keys.map(k=>`<button type="button" data-act="provider" ${attr(k)}>
+      <strong>${list[k][0]}</strong><small>${list[k][1]}</small><code>${k}</code>${icon("next")}</button>`).join("")}</div>`;
+    edit={copyId,resume};
+    showDialog(copyId?L("复制模型","Duplicate model"):L("添加模型","Add model"),wizardSteps(1)+
+      (copyId?`<p>${L("复制自","Based on")} ${esc(nameOf(copyId))} · ${L("不会复制地址、密钥或工具权限。","Endpoints, credentials and tool permissions are not copied.")}</p>`:"")+
+      `<h3>${L("文字接口","Text interfaces")}</h3><small>${L("可以讨论和写文本，不能直接修改项目。","Discuss and write text without changing project files.")}</small>
+      ${choices(["openai-api","anthropic-api","magpie"])}
+      ${copyId?"":button("mpOpen",L("从本机 magpie 目录选择一个或多个型号","Choose one or more local magpie models"),"btn mpOpen","","search")}
+      <h3>${L("本机命令行","Local CLIs")}</h3><small>${L("需要安装并登录相应工具。可读写文件、运行命令，请使用可信项目。","Install and sign in to the tool. It may read and edit files and run commands. Use trusted projects only.")}</small>
+      ${choices(["claude-cli","codex-cli","agy"])}`,gap+button("cancel",no(),"btn"),true);
+  }
+  // The directory only lists routes. Each checked row becomes one independent, exact-model member.
+  async function openMagpie() {
+    const previous=$("#mpList")&&modal.open?new Map(mpSelection().map(e=>[e.m.model,e.roles])):new Map();
+    const view=edit={};
+    showDialog(L("从本机 magpie 选择型号","Choose local magpie models"),
+      `<div id="mpForm"><p>${L("每行是一个独立成员。勾选大脑、力工或两者，可一次添加多个型号。","Each row is one member. Select Brain, Worker or both for one or more models.")}</p>
+      <div class="row"><code>${esc(providers().magpie[2])}</code>${gap}${link("mpOpen",L("重新读取","Reload"),"")}</div>
+      <small>${L("只读本机目录，不发送议题或密钥。自定义地址请用手动填写。","Reads the local catalog without topic data or personal keys. Enter custom endpoints manually.")}</small>
+      <div id="mpBody" aria-live="polite">${T("loading")}</div></div><div id="mpReview" hidden></div>`,
+      button("mpManual",L("手动填写","Enter manually"),"link")+gap+button("cancel",no(),"btn")+
+      button("mpReview",L("下一步 · 核对","Next · Review"),"primary","disabled"));
+    let data;
+    try { data=await post("models/magpie",{}); }
+    catch(e) {
+      if (view!==edit||!modal.open||!$("#mpBody")) return;
+      $("#mpBody").replaceChildren();
+      throw e;
+    }
+    if (view!==edit||!modal.open||!$("#mpBody")) return;
+    view.url=data.base_url;
+    view.rows=data.entries;
+    const existing=new Set(Object.values(draft.models).filter(m=>m.interface==="magpie"&&
+      (m.base_url||view.url).replace(/\/+$/,"")===view.url).map(m=>m.model));
+    $("#mpBody").innerHTML=`<div class="mpSearch">${icon("search")}<input type="search" id="mpSearch"
+      aria-label="${L("搜索型号或线路","Search models or routes")}" placeholder="${L("搜索型号或线路","Search models or routes")}"></div>
+      <div class="mpLine mpHeader"><b id="mpCount"></b><b>${L("大脑","Brain")}</b><b>${L("力工","Worker")}</b></div>
+      <div id="mpList">${view.rows.map(({model,blocked,risks},i)=>{
+        const known=existing.has(model);
+        const mark=blocked?L("本机禁止","Blocked"):known?L("已登记","Registered"):risks.length?L("风险提示","Warning"):"";
+        const boxes=["brains","workers"].map(k=>`<label><input type="checkbox" data-role="${k}"
+          aria-label="${esc(model+" · "+roleLabel(k))}" ${blocked||known?"disabled":previous.get(model)?.includes(k)?"checked":""}></label>`).join("");
+        return `<div class="mpLine" data-index="${i}"><div><code>${esc(model)}</code> ${mark?`<span class="tag ${blocked?"bad":known?"":"warn"}">${mark}</span>`:""}</div>${boxes}</div>`;
+      }).join("")}</div><p id="mpEmpty">${L("没有匹配的型号。可更换关键词或手动填写。","No matches. Change the search or enter a model manually.")}</p>
+      <small>${L("按完整型号固定线路。网页新增成员只处理文字。建议先用 2～3 位大脑，力工按需添加。","Uses exact route IDs. New members are text-only. Start with 2–3 brains and add workers as needed.")}</small>`;
+    view.footer=$("footer",modal).innerHTML;
+    filterMagpie();
+    $("#mpSearch").focus();
+  }
+  function filterMagpie() {
+    const query=val("mpSearch").toLowerCase();
+    let visible=0, selected=0;
+    for (const row of $$("#mpList .mpLine")) {
+      row.hidden=!edit.rows[row.dataset.index].model.toLowerCase().includes(query);
+      if (!row.hidden) visible++;
+      if ($("input:checked",row)) selected++;
+    }
+    $("#mpEmpty").hidden=!!visible;
+    $("#mpCount").textContent=L(`显示 ${visible} 个型号 · 已选 ${selected}`,`${visible} shown · ${selected} selected`);
+    $('[data-act="mpReview"]').disabled=!selected;
+  }
+  function mpSelection() {
+    const used=new Set([...Object.keys(draft.models),...Object.keys(saved.settings.models)].map(k=>k.toLowerCase()));
+    let n=1;
+    return $$("#mpList .mpLine").flatMap(row=>{
+      const roles=$$("input:checked:enabled",row).map(el=>el.dataset.role);
+      if (!roles.length) return [];
+      while (used.has("magpie"+n)) n++;
+      const model=edit.rows[row.dataset.index].model;
+      return [{id:"magpie"+n++,roles,m:{interface:"magpie",model,display:model,enabled:true,base_url:edit.url}}];
+    });
+  }
+  async function reviewMagpie() {
+    const view=edit, entries=mpSelection();
+    if (!entries.length) return;
+    const checks=[];
+    for (const {id,m} of entries) {
+      checks.push(await post("models/validate",{mid:id,model:m,base_revision:saved.base_revision}));
+      if (view!==edit||!modal.open||!$("#mpList")) return;
+    }
+    if (!same(entries,mpSelection())) throw Error(L("选择已变化，请重新核对。","Selection changed. Review again."));
+    view.entries=entries;
+    view.checks=checks;
+    const blocked=checks.some(c=>c.risk_blocks.length);
+    const brains=activeIds("brains").length+entries.filter(e=>e.roles.includes("brains")).length;
+    $("#mpForm").hidden=true;
+    $("#mpReview").hidden=false;
+    $("#mpReview").innerHTML=`<h3>${L("核对型号与分工","Review models and roles")}</h3><code>${esc(view.url)}</code>
+      ${table([L("成员 ID","Member ID"),modelLabel(),L("角色","Roles")],entries.map(({id,m,roles})=>
+        [id,esc(m.model),roles.map(roleLabel).join(" · ")]))}
+      ${checks.map(c=>riskSummary(c)).join("")}
+      <p>${L("每个型号单独记账。型号下线时不会自动改用其他线路。加入草稿后可分别修改名称和额度。","Each model has separate accounting. Unavailable routes never switch automatically. Edit names and limits in the draft.")}</p>
+      ${brains>3?`<p class="warn">${L(`含已有成员共 ${brains} 位大脑，建议先选 2～3 位。`,`${brains} brains including current members. Consider starting with 2–3.`)}</p>`:""}
+      ${entries.some(e=>e.roles.includes("workers"))&&!draft.labor.enabled?muted(L("讨论时求助当前关闭。可在“成员与分工”中开启。","Worker assistance is off. Enable it under Roles & chair.")):""}`;
+    $("footer",modal).innerHTML=button("mpBack",L("上一步","Back"),"btn")+gap+button("cancel",no(),"btn")+
+      button("mpApply",L("加入草稿","Add to draft"),"primary",blocked?"disabled":"");
+    $(".dialogBody",modal).scrollTop=0;
+  }
+  function applyMagpie() {
+    if (!edit.entries||edit.checks.some(c=>c.risk_blocks.length)||!same(edit.entries,mpSelection())) return;
+    edit.entries.forEach(({id,m,roles},i)=>{
+      draft.models[id]=m;
+      caps.models[id]={capabilities:edit.checks[i].capabilities};
+      roles.forEach(k=>role(k,id,true));
+    });
+    normalizeRoles(); modal.close(); refreshConfig();
+    toast(L("已按型号加入草稿，请预览并保存。","Models added to draft. Review and save to finish."));
+  }
+  function nextModelId(iface) {
+    const used=new Set([...Object.keys(draft.models),...Object.keys(saved.settings.models)].map(k=>k.toLowerCase()));
+    const stem=iface.replaceAll("-","_");
+    let i=1;
+    while (used.has(stem+i)) i++;
+    return stem+i;
+  }
+  function editModel(id,copy=false,iface="") {
+    const wizard=!!iface;
+    const previous=wizard&&edit?.resume?.state.iface===iface?edit.resume:null;
+    if (previous) {
+      edit=previous.state;
+      $(".dialogBody",modal).replaceChildren(...previous.nodes);
+      $("footer",modal).innerHTML=setupFooter(false);
+      $(".dialogBody",modal).scrollTop=0;
+      $("#display").focus();
+      return;
+    }
+    const originalModel=draft.models[id];
+    const source=wizard?{interface:iface,enabled:true,...(copy&&originalModel.interface===iface?
+      {model:originalModel.model,effort:originalModel.effort,max_calls:originalModel.max_calls}:{})}:originalModel;
     const original=!!id&&!copy;
     const persisted=original&&Object.hasOwn(saved.settings.models,id);
-    edit={id:original?id:"",savedId:persisted?id:"",model:source.model??"",effort:source.effort??""};
+    const provider=providers()[iface];
+    edit={id:original?id:"",savedId:persisted?id:"",model:source.model??"",effort:source.effort??"",
+      wizard,copyId:copy?id:"",iface};
+    if (iface==="magpie") edit.effort="";
     const title=original?L("编辑模型","Edit model")+" · "+nameOf(id):copy?L("复制模型","Duplicate model"):L("添加模型","Add model");
     const fixed=original?"disabled":"";
     const legacy=id.includes(":")&&!copy;
     const locked=creating()||original&&!!source.api_key_env;
-    const body=`<div class="grid">${input("display",L("显示名称","Display name"),source.display)}
-      ${input("mid",L("模型 ID","Model ID"),edit.id,`required maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,31}" ${fixed}`)}</div>
-      <div class="row"><h3>${ifaceLabel()}</h3>${gap}
-        <button type="button" class="link" disabled>${stagedLabel()}</button></div>
-      ${select("interface","",source.interface,Object.fromEntries(Object.keys(caps.interfaces).map(i=>[i,i])),fixed+' aria-label="'+ifaceLabel()+'"')}
-      <small>${original?L("每个模型只支持一个固定接口。要更换接口，请在全局设置复制模型。","Each model has one fixed interface. Duplicate it in Settings to change interfaces."):L("每个模型仅支持一个接口，所有阶段共用。","Only one interface per model is supported across stages.")}</small>
+    const body=`${wizard?wizardSteps(2)+`<div class="row"><h3>${provider[0]}</h3>${tag(iface)}</div>`:""}
+      <div class="grid">${input("display",L("显示名称","Display name"),source.display,'placeholder="'+L("可选","Optional")+'"')}
+      ${input("mid",L("模型 ID","Model ID"),wizard?nextModelId(iface):edit.id,`required maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,31}" ${fixed}`)}</div>
+      ${wizard?`<input type="hidden" id="interface" value="${iface}"><small>${L("ID 用于区分成员，可保留自动生成的值。下方的型号才是服务商提供的名称。","Keep the generated ID or choose a unique one. The model below is the provider’s model name.")}</small>`:
+        select("interface",ifaceLabel(),source.interface,Object.fromEntries(Object.keys(caps.interfaces).map(i=>[i,i])),fixed)+
+        muted(L("要更换接口，请在全局设置复制模型。","Duplicate the model in Settings to change interfaces."))}
       <div id="remote" ${remote(source.interface)?"":"hidden"}>
-      ${input("url",L("接口地址","Base URL"),copy?"":source.base_url,locked&&!copy?"disabled":"")}
-      ${input("env",L("密钥环境变量名","Key environment variable"),copy?"":source.api_key_env,`pattern="[A-Za-z_][A-Za-z0-9_]*" autocomplete="off" ${creating()?"disabled":""}`)}
+      ${input("url",L("接口地址","Base URL"),wizard?(copy?"":provider[2]):source.base_url,locked&&!copy?"disabled":"")}
+      ${wizard&&remote(iface)?`<small>${iface==="openai-api"?L("通常以 /v1 结尾，程序会追加 /chat/completions。","Usually ends in /v1. The client appends /chat/completions."):L("只填基础地址，程序会追加 /v1/messages。","Enter the base URL. The client appends /v1/messages.")}</small>`:""}
+      ${input("env",L("密钥环境变量名","Key environment variable"),wizard?(copy?"":provider[3]):source.api_key_env,`pattern="[A-Za-z_][A-Za-z0-9_]*" autocomplete="off" ${creating()?"disabled":""}`)}
+      ${iface==="magpie"?muted(L("本机 magpie 默认可留空。网页新增的 magpie 仅处理文字。","Leave blank for default local magpie. New magpie entries are text-only.")):""}
       <small>${L("只填变量名，请勿输入密钥。已有密钥不能改绑地址。","Enter a variable name only. Existing keys cannot be redirected.")}</small></div>
       <datalist id="catalog"></datalist><div id="modelFields">${stageFields("model")}</div>
       ${persisted?row(link("refresh",L("刷新已保存的型号","Refresh saved models"),id)+link("check",L("检查已保存的连接","Check saved connection"),id)):""}
       <small id="catalogStatus" aria-live="polite"></small><small id="modelHint"></small>
-      <div id="effortFields">${stageFields("effort")}</div>
+      <div id="effortFields" ${iface==="magpie"?"hidden":""}>${stageFields("effort")}</div>
+      ${wizard?muted(iface==="magpie"?L("文字接口不发送思考强度。","Text-mode magpie omits effort."):
+        L("强度不确定时选默认。切换到按阶段设置后，留空的阶段沿用默认值。","Leave effort at Default if unsure. Blank stages inherit the default.")):""}
       <button type="button" class="link" data-act="match" id="matchModel"></button><div id="probe" aria-live="polite"></div>
       ${number("limit",L("单个议题最多调用（留空不限）","Calls per topic (blank for unlimited)"),source.max_calls,0)}
+      ${wizard?`<h3>${L("参与方式","Participation")}</h3>`:""}
       ${row(check("enabled",L("启用","Enabled"),enabled(source))+["brains","workers"].map(k=>check("edit"+k,roleLabel(k),original&&draft[k].includes(id))).join(""))}
+      ${wizard?muted(L("大脑负责讨论，力工按需协助。可兼任，不选角色则只登记。","Brains deliberate. Workers help on request. Choose both or leave both unchecked to register only.")):""}
       ${input("note",L("备注","Note"),source.note)}
       ${persisted?`<small>${L("已保存的能力","Saved capabilities")} · ${esc(caps.models[id]?.capabilities.map(k=>L(({text:"文本",read:"读取",write:"写入",commands:"运行命令"})[k]||k,k)).join(" · ")||"—")}</small>`:""}
       ${legacy?muted(L("旧版内部 ID 不能直接编辑，请复制为新模型。","Legacy IDs are read-only. Duplicate to create a new model.")):""}
       ${persisted&&!creating()?muted(L("继承或受保护的模型只能停用，删除资格由保存预览校验。","Inherited and protected models can only be disabled. Preview checks deletion eligibility.")):""}`;
-    showDialog(title,body,(original&&!creating()?button("delete",L("删除模型","Delete model"),"link bad",legacy?"disabled":""):"")+
+    showDialog(title,wizard?`<div id="setupForm">${body}</div><div id="setupReview" hidden></div>`:body,
+      wizard?setupFooter(false):(original&&!creating()?button("delete",L("删除模型","Delete model"),"link bad",legacy?"disabled":""):"")+
       gap+button("cancel",no(),"btn")+button("apply",L("应用到草稿","Apply to draft"),"primary",legacy?"disabled":""),true);
     showCatalog(edit.savedId,catalogs.has(cacheKey(edit.savedId))?L("缓存","Cached"):"");
   }
-  function applyModel() {
-    if (!validate(modal)) return;
+  function setupFooter(review,blocked=false) {
+    return button(review?"setupBack":"setupChoose",L("上一步","Back"),"btn")+gap+
+      button("cancel",no(),"btn")+(review?button("setupApply",L("加入草稿","Add to draft"),"primary",blocked?"disabled":""):
+      button("setupReview",L("下一步 · 核对","Next · Review"),"primary"));
+  }
+  function showSetupReview(data) {
+    const review=!!data;
+    $("#setupForm").hidden=review;
+    $("#setupReview").hidden=!review;
+    $("#error").textContent="";
+    $("footer",modal).innerHTML=setupFooter(review,!!data?.risk_blocks.length);
+    $(".dialogBody",modal).scrollTop=0;
+    if (!review) return;
+    const {id,m,roles}=edit.pending;
+    const labels={text:L("文字","Text"),read:L("读取文件","Read files"),write:L("写入文件","Write files"),commands:L("运行命令","Run commands")};
+    const stages={deliberate:L("协商","Deliberation"),execute:L("执行","Execution"),review:L("审查与收尾","Review & wrap-up"),assist:L("协助","Assistance")};
+    const facts=[[L("成员","Member"),m.display?`${m.display} (${id})`:id],[ifaceLabel(),m.interface],
+      ...(m.base_url?[[L("接口地址","Base URL"),m.base_url]]:[]),
+      ...(m.api_key_env?[[L("密钥变量","Key variable"),m.api_key_env]]:[]),
+      [L("角色","Roles"),!m.enabled?L("停用","Disabled"):roles.map(roleLabel).join(" · ")||L("仅登记","Register only")],
+      [quotaLabel(),m.max_calls??L("不设个人上限","No personal limit")]];
+    const heads=new Set(activeIds("brains"));
+    if (roles.includes("brains")&&m.enabled&&m.max_calls!==0) heads.add(id);
+    const count=heads.size;
+    $("#setupReview").innerHTML=wizardSteps(3)+riskSummary(data)+`<h3>${L("核对接入信息","Review setup")}</h3>
+      <dl>${facts.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+      <div class="row">${data.capabilities.map(k=>tag(labels[k]||k)).join("")}</div>
+      <small>${L("能力由接口配置决定。尚未连接服务，未验证登录、密钥或型号可用性。","Capabilities follow configuration. Sign-in, keys and model availability have not been checked.")}</small>
+      ${table([L("阶段","Stage"),modelLabel(),effortLabel()],data.stages.map(s=>[stages[s.stage],esc(s.model||L("工具默认","CLI default")),esc(effort(s.effort))]))}
+      ${m.interface==="anthropic-api"&&m.effort&&data.stages.every(s=>!s.effort)?muted(L("此兼容地址默认不发送思考强度。","This compatible endpoint omits effort by default.")):""}
+      ${data.stages.some(s=>s.model.startsWith("pick:"))?muted(L("关键词会在实际选型时重新匹配并核对风险。","Keyword selection and risk checks run again at call time.")):""}
+      <h3>${L("加入后的开会名单","Brains after adding")}</h3><p>${esc([...heads].map(k=>k===id?m.display||id:nameOf(k)).join(", ")||"—")}</p>
+      <small>${L("会保留已有成员。可在“成员与分工”中取消不使用的默认成员。","Existing members stay selected. Deselect unused defaults under Roles & chair.")}</small>
+      ${count>3?`<p class="warn">${L("建议先用 2～3 位大脑，人数越多，调用通常越多。","Start with 2–3 brains to keep call counts low.")}</p>`:""}
+      ${m.max_calls===0?`<p class="warn">${L("个人调用上限为 0，这位成员不会参与。","The call limit is zero. This member cannot participate.")}</p>`:""}
+      <p>${data.risk_blocks.length?L("请返回修改型号或接口，当前选择不能加入草稿。","Go back and change the model or interface to continue."):L("加入草稿不会启动模型。最后请点“预览并保存”。","Adding to the draft starts no model. Finish with Review & save.")}</p>`;
+  }
+  function readModel() {
     const id=val("mid"), iface=val("interface");
     if (!edit.id&&[...Object.keys(draft.models),...Object.keys(saved.settings.models)].some(k=>k.toLowerCase()===id.toLowerCase()))
       throw Error(L("模型 ID 已存在。","Model ID already exists."));
     const m={...(Object.hasOwn(draft.models,id)?draft.models[id]:{}),interface:iface,enabled:$("#enabled").checked};
     const set=(k,v)=>{if (v!==""||Object.hasOwn(m,k)) m[k]=v;};
     set("display",val("display")); set("note",val("note"));
-    set("model",readStage("model")); set("effort",readStage("effort"));
+    for (const key of ["model","effort"]) {
+      const value=readStage(key);
+      if (!edit.wizard||!dict(value)||Object.keys(value).length) set(key,value);
+    }
     if (val("limit")||m.max_calls!=null) m.max_calls=val("limit")?Number(val("limit")):null;
     if (remote(iface)&&!creating()) {
       if (val("url")&&val("url")!==m.base_url) {
-        const url=URL.parse(val("url"));
+        let url;
+        try {url=new URL(val("url"));} catch {}
         if (!url||url.username||url.password||url.search||url.hash) throw Error(L("请填写不含凭据、查询参数或片段的地址。","Enter an endpoint without credentials, query or fragment."));
         m.base_url=val("url");
       }
       if (val("env")) m.api_key_env=val("env");
       else if (m.api_key_env) throw Error(L("不能清空已绑定的密钥变量。","A bound key variable cannot be cleared."));
     }
+    return {id,m,roles:["brains","workers"].filter(k=>$("#edit"+k).checked)};
+  }
+  async function reviewModel() {
+    const view=edit;
+    if (!view.wizard||!modal.open) return;
+    if (remote(view.iface)) {
+      if (!val("url")) throw Error(L("请填写接口的基础地址。","Enter a service base URL."));
+      if ((view.iface!=="magpie"||val("env"))&&!/^[A-Za-z_][A-Za-z0-9_]*$/.test(val("env")))
+        throw Error(L("只填密钥的环境变量名，例如 MY_API_KEY。请勿粘贴密钥。","Enter a variable name like MY_API_KEY. Never paste a key."));
+      const name=readStage("model");
+      if (!name||dict(name)&&!Object.keys(name).length) throw Error(L("请填写服务商提供的型号 ID。","Enter the model ID supplied by your provider."));
+    }
+    if (!validate($("#setupForm"))) return;
+    const entry=readModel();
+    if (entry.m.api_key_env) {
+      const conflicts=Object.entries(draft.models).some(([id,m])=>!Object.hasOwn(saved.settings.models,id)&&
+        m.api_key_env?.toLowerCase()===entry.m.api_key_env.toLowerCase()&&
+        m.base_url?.replace(/\/+$/,"")!==entry.m.base_url?.replace(/\/+$/,""));
+      if (conflicts) throw Error(L("不同接口地址请分别使用独立的密钥变量。","Use a separate key variable for each endpoint."));
+    }
+    const data=await post("models/validate",{base_revision:saved.base_revision,mid:entry.id,model:entry.m});
+    if (edit!==view||!modal.open||!$("#setupForm")) return;
+    if (!same(entry,readModel())) throw Error(L("内容已变化，请重新核对。","Values changed. Review again."));
+    view.pending=entry;
+    view.capabilities=data.capabilities;
+    view.blocked=!!data.risk_blocks.length;
+    showSetupReview(data);
+  }
+  function applyModel() {
+    if (edit.wizard) {
+      if (!edit.pending||edit.blocked||$("#setupReview").hidden) return;
+    } else if (!validate(modal)) return;
+    const {id,m,roles}=edit.wizard?edit.pending:readModel();
     draft.models[id]=m;
-    for (const k of ["brains","workers"]) role(k,id,$("#edit"+k).checked);
+    for (const k of ["brains","workers"]) role(k,id,roles.includes(k));
+    if (edit.wizard) caps.models[id]={capabilities:edit.capabilities};
     normalizeRoles();
     modal.close(); refreshConfig();
+    if (edit.wizard) toast(L("已加入草稿。可继续添加，或预览并保存。","Added to draft. Add another or review and save."));
   }
   function validate(node) {
     for (const el of $$("input,select,textarea",node)) if (!el.reportValidity()) return false;
@@ -1126,7 +1603,9 @@
     $("#catalogStatus").textContent=[status,stale?L("缓存已超过 5 分钟，建议刷新","Cache over 5 minutes old. Refresh recommended."):"",cache?source+" · "+stamp:L("可手动填写，未联网验证。","Manual entry available. Not checked online.")].filter(Boolean).join(" · ");
     const agy=iface==="agy", proxy=iface==="magpie";
     $("#modelHint").textContent=agy?L("保留已有完整标签，或填基名并选择强度。下方预览显示实际参数，不验证远端可用性。","Keep the full label or set a base model and effort. Preview shows local arguments, not remote availability."):
-      proxy?L("输入 pick:deepseek,kimi 按关键词顺序选模。实际调用时会重新查询。","Use pick:deepseek,kimi to try keywords in order. Calls recheck the directory."):"";
+      proxy?L("建议填完整型号（含线路）。pick:deepseek,kimi 只会动态匹配一个型号。多人请从本机目录多选。","Prefer a full route ID. pick:deepseek,kimi dynamically chooses one model. Use the local catalog to add multiple members."):
+      remote(iface)?L("填服务商提供的型号 ID。保存后，可重新编辑并刷新型号目录。","Enter a provider model ID. After saving, reopen the editor to refresh the catalog."):
+      L("型号可留空，由已登录的命令行工具选择。","Leave blank to use the CLI default.");
     const preview=$("#matchModel");
     preview.hidden=!agy&&!proxy;
     preview.disabled=proxy&&!id;
@@ -1242,7 +1721,7 @@
     await route(true);
   }
   function newConfig() {
-    return defaultsForm()+details(sections().roles,rolesForm(),"roles")+details(sections().models,modelsTable(),"models");
+    return teamBar()+defaultsForm()+details(sections().roles,rolesForm(),"roles")+details(sections().models,modelsTable(),"models");
   }
   function newPage() {
     $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${newLabel()}</h1>${gap}${muted(L("填写议题  /  预览  /  确认","Compose  /  Preview  /  Confirm"))}</div>`;
@@ -1269,11 +1748,15 @@
     if (!same(request,{...form,overrides:patch(),settings_revision:saved.base_revision})) throw Error(L("草稿已变化，请重新预览。","Draft changed. Preview again."));
     preview=p;
     const summary=[[T("project"),p.project_dir],[L("运行模式","Mode"),TM("mode",p.mode)+" · "+(p.mode==="work"?TM("policy",p.policy):"—")],
-      [T("budget"),p.max_calls],[T("step_critique"),p.critique?L("开启","On"):L("关闭","Off")],
-      ...["brains","workers","executors"].map(k=>[roleLabel(k),p[k].map(nameOf).join(", ")||"—"]),
+      [T("budget"),p.max_calls],[L("一轮协商含收尾","Discussion and wrap-up"),L(`预计 ${p.discussion_calls} 次调用`,`About ${p.discussion_calls} calls`)],
+      [T("step_critique"),p.critique?L("开启","On"):L("关闭","Off")],
+      ...["brains","workers","executors"].map(k=>[roleLabel(k),p[k].map(rosterName).join(", ")||"—"]),
+      [L("任务审查人","Task reviewers"),p.reviewers.map(nameOf).join(", ")||"—"],
       [T("chair"),nameOf(p.chair)],[L("收尾核验人","Final verifier"),nameOf(p.finalizer)]];
     showDialog(L("预览议题","Preview topic"),`<h2>${esc(p.title)}</h2>
       <dl>${summary.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+      <small>${L("按可用大脑全员参与估算。修订、重试、力工求助和任务执行另计。","Assumes all available brains participate. Revisions, retries, worker assistance and execution add calls.")}</small>
+      ${p.discussion_calls>p.max_calls?`<p class="warn">${L("预计调用量超过本次上限，议题可能中途暂停。","The estimate exceeds your call limit. The topic may pause partway through.")}</p>`:""}
       ${details(L("本次覆盖","Topic overrides"),pretty(request.overrides))}${details(L("议题书","Brief"),md(request.brief_text))}
       <h3>${L("等价命令 · PowerShell","Equivalent PowerShell command")}</h3>
       ${cmdRow(["",p.cli_command])}<small>${L("命令中使用的 议题.md 需包含同样的议题书。","Save the same brief in 议题.md before using this command.")}</small>
@@ -1373,14 +1856,59 @@
     } catch { connection(false); }
     finally {S.polling=false;}
   }
+  function welcomePage(w) {
+    const found=L("已找到","Found"),missing=L("未找到","Not found");
+    const toolList=Object.entries(w.tools).map(([id,ok])=>`<span class="tag ${ok?"ok":"warn"}">${esc(id)} · ${ok?found:missing}</span>`).join("");
+    const checks=[
+      ["Python",w.python,true],
+      [L("记录目录","Records folder"),w.records_writable?L("可写","Writable"):L("请检查权限","Check permissions"),w.records_writable],
+      ["PowerShell",w.powershell?found:missing,w.powershell],
+      [L("Git（可选）","Git (optional)"),w.git?found:missing,w.git]
+    ];
+    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${L("上手指南","Getting started")}</h1>${gap}${muted("gosanke "+w.version)}</div>`;
+    $("#view").innerHTML=`<div class="welcome">
+      <section class="intro box"><div class="row"><img src="/static/icon.svg" alt="" width="40" height="40">
+        <h2>${L("欢迎使用 gosanke","Welcome to gosanke")}</h2></div>
+        <p>${L("让两位或更多模型各自提案、互相评审，再投票得出结论。先看一次模拟讨论，了解每一步会发生什么。","Two or more models propose ideas, review each other and vote on a conclusion. See each step in a simulated discussion.")}</p>
+        <div class="row">${button("welcomeDemo",L("体验离线演示","Try offline demo"),"primary","","talk")}
+          ${muted(L("无需密钥，不占模型额度，不保存议题。","No keys, model usage or saved topics."))}</div></section>
+      <h2>${L("选择你的模型","Choose your models")}</h2>
+      <div class="welcomeOptions">
+        <section class="box"><h3>${L("我有 API 密钥","I have API keys")}</h3>
+          <p>${L("可以混用两种接口，也可以选同一服务的不同型号。网页只填密钥的环境变量名。","Mix APIs or use two models from one service. Enter only the name of a key environment variable.")}</p>
+          ${w.read_only?muted(L("只读模式，无法添加模型。","Adding models is disabled in read-only mode.")):`<a href="#settings/models/add" class="btn">${L("打开接入向导","Open setup wizard")} ${icon("next")}</a>`}</section>
+        <section class="box"><h3>${L("我已安装命令行工具","I use local CLIs")}</h3>
+          <p>${L("可选 Claude Code、Codex、Antigravity。只勾选自己已安装并登录的工具，也可以搭配 API。","Select the CLIs you installed and signed in to. Combine Claude Code, Codex or Antigravity with APIs.")}</p>
+          <a href="#settings/roles" class="btn">${L("选择成员与分工","Choose roles")} ${icon("next")}</a></section>
+      </div>
+      <section class="box ready"><div class="row"><h2>${L("本机检查","Local checks")}</h2>${gap}${button("welcomeRefresh",L("重新检查","Check again"),"link")}</div>
+        <div class="welcomeChecks">${checks.map(([label,value,ok])=>`<div><small>${label}</small><b class="${ok?"ok":"warn"}">${esc(value)}</b></div>`).join("")}</div>
+        <div class="row">${toolList}</div>
+        <small>${L("仅检查常用路径，未检查登录、余额或远端型号。找不到某个工具时，仍可用其他模型或离线演示。","Checks common paths only. Login, balances and remote models are not verified. Missing tools do not prevent the demo or use of other models.")}</small>
+        <div class="row startRow"><div><b>${w.configured?L("已加载本机设置","Local settings loaded"):L("当前使用默认设置","Using defaults")}</b>
+          <small>${L("开会名单","Brains")} · ${esc(w.brains.join(", ")||"—")}</small>
+          <small>${L("新建后可先预览，启动才会调用模型并可能计费。","Preview first. Starting a topic can incur charges.")}</small></div>
+          ${gap}<a class="btn" href="#new">${icon("add")}${newLabel()}</a></div></section>
+    </div>`;
+  }
+  async function welcomeDemo() {
+    const seq=S.route;
+    showDialog(L("离线演示","Offline demo"),`<p role="status">${L("正在用模拟成员运行讨论…","Running a simulated discussion…")}</p>`);
+    const dialog=$(".dialogBody",modal);
+    const result=await post("demo",{});
+    if (seq!==S.route||!modal.open||!dialog.isConnected) return;
+    showDialog(L("离线演示完成","Offline demo complete"),`<pre class="welcomeReport">${esc(result.report)}</pre>`,
+      button("cancel",T("close"),"btn")+gap+`<a class="primary" href="#settings/models">${L("设置我的模型","Set up my models")}</a>`);
+  }
   S.fetchNo=0;
   async function route(force=false) {
     const seq=++S.route, hash=location.hash.slice(1);
     const args=new URLSearchParams(hash);
     const previous=S.page;
-    const next=hash.startsWith("settings/")||hash==="settings"?"settings":hash==="new"?"new":"topic";
     const tab=hash.split("/")[1];
     const name=args.get("topic")||S.topics[0]?.name||"";
+    const next=hash.startsWith("settings/")||hash==="settings"?"settings":hash==="new"?"new":
+      hash==="welcome"||!name?"welcome":"topic";
     dismiss(); closeDetail(); modal.close(); S.render++; S.fetchNo++;
     const sameTopic=next==="topic"&&name===S.current&&S.view;
     S.page=next;
@@ -1389,27 +1917,35 @@
     S.planPath=""; S.unread=0;
     app.classList.toggle("workspaceMode",next!=="topic");
     $("#foot a").classList.toggle("selected",next==="settings");
+    $('#foot a[href="#welcome"]').classList.toggle("selected",next==="welcome");
     $("#banner").innerHTML=""; $("#head").innerHTML=""; $("#latest").hidden=true;
     $("#view").innerHTML=empty(T("loading")); scroll.scrollTop=0;
     topics(); document.title=T("app_name");
+    if (next==="welcome") {
+      S.view=null;
+      const info=await post("welcome",{});
+      if (seq===S.route) welcomePage(info);
+      return;
+    }
     if (next!=="topic") {
       S.view=null;
       if (previous!==next||!saved||saved.page!==next||force) {
         const data=await Promise.all([api("/api/v1/settings"),api("/api/v1/capabilities"),creating()?api("/api/v1/projects"):null]);
         if (seq!==S.route) return;
         [saved,caps]=data; saved.page=next; draft=structuredClone(saved.settings);
+        teams=null; undoTeam=null;
+        if (!saved.read_only) reloadTeams();
         draft.chair_fallback??=[]; projects=data[2]?.projects||[];
         if (creating()) form={title:"",project_dir:"",brief_text:"",start:false};
       }
       if (creating()) newPage(); else settingsPage();
+      if (hash==="settings/models/add") {
+        history.replaceState(null,"","#settings/models");
+        chooseProvider();
+      }
       return;
     }
     if (!sameTopic) { filters={}; foldedStages.clear(); S.view=null; $("#rail").innerHTML=""; }
-    if (!name) {
-      $("#head").innerHTML=row(sidebarButton()+newLabel());
-      $("#view").innerHTML=empty(L("还没有议题","No topics yet"))+row(`<a class="primary" href="#new">${newLabel()}</a>`);
-      return;
-    }
     if (sameTopic) await renderTopic(S.view);
     else await loadTopic(name,false);
     if (seq===S.route&&args.get("open")) await inspect({type:"result",key:args.get("open")});
@@ -1436,21 +1972,37 @@
   }
   function changeConfig(el) {
     const k=el.id;
-    if (k==="allExecutors") {
+    if (k==="laborEnabled") {
+      draft.labor.enabled=el.checked;
+    } else if (k==="allReviewers") {
+      draft.reviewers=el.checked?"brains":[...activeIds("brains")];
+      refreshConfig();
+    } else if (k==="allExecutors") {
       draft.executors=el.checked?null:participants();
       refreshConfig();
     } else if (el.dataset.role) {
       if (el.dataset.role==="executors") draft.executors??=participants();
       role(el.dataset.role,el.dataset.value,el.checked);
       normalizeRoles(); refreshConfig();
-    } else if (["mode","policy","chair","finalizer","team_name","critique","max_calls","max_parallel","critique_peers"].includes(k)) {
+    } else if (k==="critique_peers") {
+      draft[k]=el.value===""?null:el.value==="all"?"all":Number(el.value);
+    } else if (["mode","policy","chair","finalizer","team_name","critique","max_calls","max_parallel"].includes(k)) {
       draft[k]=el.type==="checkbox"?el.checked:el.type==="number"?(el.value===""?null:Number(el.value)):el.value;
-      if (["mode","policy","chair"].includes(k)) {normalizeRoles(); refreshConfig();}
+      if (["mode","policy","chair"].includes(k)) normalizeRoles();
+      if (["mode","policy","chair","finalizer","critique"].includes(k)) refreshConfig();
     }
     dirty();
   }
   document.addEventListener("input",e=>{
     const el=e.target;
+    if (el.closest("#mpBody")) return filterMagpie();
+    if (el.id==="url"&&edit?.wizard&&remote(edit.iface)) {
+      const [, ,defaultURL,defaultEnv]=providers()[edit.iface];
+      if (val("url").replace(/\/+$/,"")!==defaultURL&&defaultEnv&&val("env")===defaultEnv) {
+        $("#env").value="";
+        $("#env").placeholder=L("请为自定义地址指定变量名","Choose a variable for this endpoint");
+      }
+    }
     if (modal.open&&$("#decisionCommand")&&modal.contains(el)) refreshCommand();
     if (el.dataset.filter) {
       const value=el.type==="checkbox"?el.checked:el.value;
@@ -1491,6 +2043,9 @@
   async function action(el) {
     const act=el.dataset.act, value=el.dataset.value, v=S.view;
     switch (act) {
+      case "welcomeDemo": return welcomeDemo();
+      case "updateAction": return refreshUpdates(value);
+      case "welcomeRefresh": return route(true);
       case "sidebar": return narrow()?showSide("left"):app.classList.toggle("collapsed");
       case "overview":
         if (innerWidth<1280) {closeDetail();return showSide("right");}
@@ -1499,6 +2054,7 @@
       case "dismiss": return dismiss();
       case "theme": localStorage.setItem("gs.theme",theme()==="dark"?"light":"dark"); setTheme(); chrome(); $("#foot [data-act=theme]").focus(); return;
       case "lang": lang=L("en","zh"); localStorage.setItem("gs.lang",lang); chrome();
+        refreshUpdates().catch(()=>{});
         if (creating()) return newPage();
         return route();
       case "flow": S.flow=!S.flow; heading(v); return $('[data-act="flow"]').focus();
@@ -1548,8 +2104,32 @@
       case "send": return sendDecision();
       case "cancel": return modal.close();
       case "discard": return route(true);
-      case "add": return editModel("");
-      case "clone": case "edit": return editModel(value,act==="clone");
+      case "newTeam": return editTeam("");
+      case "reloadTeams": return reloadTeams();
+      case "useTeam": return useTeam(teams.teams[value]);
+      case "undoTeam": return useTeam(null);
+      case "manageTeam": return editTeam(value);
+      case "deleteTeam": return confirmTeamDelete(value);
+      case "renameTeam": case "saveTeam": case "confirmTeamDelete": return writeTeam(value,act);
+      case "add": return chooseProvider();
+      case "mpOpen": return openMagpie();
+      case "mpManual": return editModel("",false,"magpie");
+      case "mpReview": return reviewMagpie();
+      case "mpBack":
+        $("#mpForm").hidden=false; $("#mpReview").hidden=true;
+        $("footer",modal).innerHTML=edit.footer; filterMagpie(); return;
+      case "mpApply": return applyMagpie();
+      case "clone": return chooseProvider(value);
+      case "provider": return editModel(edit.copyId,!!edit.copyId,value);
+      case "setupChoose":
+        $("#error").textContent="";
+        return chooseProvider(edit.copyId,{state:edit,nodes:[...$(".dialogBody",modal).children]});
+      case "setupReview": return reviewModel();
+      case "setupBack": return showSetupReview(null);
+      case "setupApply": return applyModel();
+      case "onlyNewBrains": return onlyNewBrains(false);
+      case "confirmBrains": return onlyNewBrains(true);
+      case "edit": return editModel(value);
       case "apply": return applyModel();
       case "delete":
         delete draft.models[edit.id];
@@ -1560,7 +2140,7 @@
       case "check": case "refresh": return probe(value,act);
       case "stages": {
         const old=readStage(value);
-        edit[value]=dict(old)?old.default??old.deliberate??"":Object.fromEntries(caps.kinds.map(k=>[k,old]));
+        edit[value]=dict(old)?old.default??old.deliberate??"":edit.wizard?{default:old}:Object.fromEntries(caps.kinds.map(k=>[k,old]));
         $("#"+value+"Fields").innerHTML=stageFields(value);
         $("#"+value+"Fields button").focus();
         $("#probe").replaceChildren();
@@ -1587,7 +2167,7 @@
     if (e.target.closest("a")) dismiss();
     const el=e.target.closest("[data-act]");
     if (!el||el.disabled||writing) return;
-    const lock=["restore","match","preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
+    const lock=["updateAction","mpReview","setupReview","reloadTeams","renameTeam","saveTeam","confirmTeamDelete","restore","match","preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
     if (lock) {
       el.disabled=true;
       if (modal.open) $("#error").textContent="";
@@ -1609,6 +2189,7 @@
   addEventListener("resize",dismiss);
   addEventListener("hashchange",()=>route().catch(routeError));
   chrome();
+  refreshUpdates().catch(()=>{});
   (async()=>{
     try {S.topics=(await api("/api/topics")).topics; await route();}
     catch(e) {connection(false);routeError(e);}

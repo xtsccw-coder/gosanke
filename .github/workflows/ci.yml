@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   offline-tests:
@@ -19,6 +20,37 @@ jobs:
       - name: Run offline unit tests
         shell: pwsh
         run: python -B -X utf8 -m unittest discover -s tests -v
+
+      - name: Check double-click launcher and build source ZIP offline
+        shell: pwsh
+        run: |
+          $env:GOSANKE_NO_LOCAL_CONFIG = "1"
+          .\Start.cmd --check
+          if ($LASTEXITCODE -ne 0) { throw "launcher check failed" }
+          .\Start.cmd --demo
+          if ($LASTEXITCODE -ne 0) { throw "launcher demo failed" }
+          python -B -X utf8 tools/build_portable.py --source-only
+          if ($LASTEXITCODE -ne 0) { throw "source package failed" }
+
+      - name: Verify portable ZIP without system Python on manual runs
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          python -B -X utf8 tools/build_portable.py
+          if ($LASTEXITCODE -ne 0) { throw "portable package failed" }
+          python -B -X utf8 tools/check_portable_update.py dist\gosanke-windows-x64.zip
+          if ($LASTEXITCODE -ne 0) { throw "portable upgrade or rollback failed" }
+          $target = Join-Path $env:RUNNER_TEMP "portable test"
+          Expand-Archive -LiteralPath dist\gosanke-windows-x64.zip -DestinationPath $target
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:GOSANKE_NO_LOCAL_CONFIG = "1"
+          Set-Location (Join-Path $target "gosanke")
+          .\Start.cmd --check
+          if ($LASTEXITCODE -ne 0) { throw "embedded launcher failed" }
+          .\Start.cmd --demo
+          if ($LASTEXITCODE -ne 0) { throw "embedded demo failed" }
+          .\runtime\python.exe -I -B -X utf8 -m gosanke --help
+          if ($LASTEXITCODE -ne 0) { throw "embedded module failed" }
 
       - name: Run release hygiene static check
         shell: pwsh
@@ -63,10 +95,26 @@ jobs:
             $env:GOSANKE_NO_LOCAL_CONFIG = "1"
             $null = & $exe --help
             if ($LASTEXITCODE -ne 0) { throw "gosanke --help failed" }
+            $expected = & $py -B -c "from importlib.metadata import version; print(version('gosanke'))"
+            if ($LASTEXITCODE -ne 0) { throw "missing wheel version" }
+            $version = & $exe --version
+            if ($LASTEXITCODE -ne 0 -or $version -ne "gosanke $expected") { throw "unexpected version: $version" }
             $null = & $py -B -X utf8 -m gosanke --help
             if ($LASTEXITCODE -ne 0) { throw "python -m gosanke --help failed" }
+            & $exe demo
+            if ($LASTEXITCODE -ne 0) { throw "offline demo failed" }
+            $example = Join-Path $venv "api-example.json"
+            & $exe init --api openai-api demo-a --api anthropic-api demo-b --output $example
+            if ($LASTEXITCODE -ne 0) { throw "API configuration generation failed" }
+            $team = Get-Content -LiteralPath $example -Raw -Encoding utf8 | ConvertFrom-Json
+            if ($team.mode -ne "discuss" -or $team.brains.Count -ne 2 -or $team.workers.Count -ne 0) {
+              throw "unexpected API team"
+            }
             & $py -B -X utf8 -c @"
-          from importlib.metadata import entry_points
+          from importlib.metadata import distribution, entry_points
+          dist = distribution("gosanke")
+          assert dist.metadata["License-Expression"] == "MIT"
+          assert {"LICENSE", "THIRD_PARTY_NOTICES.md"} <= set(dist.metadata.get_all("License-File"))
           import gosanke.config as gcfg
           from gosanke.cli import main_web
           from gosanke.protocol import template

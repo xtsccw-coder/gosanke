@@ -33,7 +33,7 @@
       "adapter": "builtin",
       "access": "agent",
       "base_url": "http://127.0.0.1:3425",
-      "model": "pick:deepseek,qwen-coder",
+      "model": "workbuddy/deepseek-v4.1-flash",
       "effort": {"execute": "high", "assist": "medium"},
       "max_calls": 20
     }

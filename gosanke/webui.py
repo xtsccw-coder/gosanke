@@ -1,6 +1,7 @@
 """本地工作台。旧接口只读，受控写操作统一经 web_api。"""
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import os
@@ -251,7 +252,8 @@ def topic_view(t: Topic) -> dict:
             # 每次执行各自的 diff：返工后，第 1 次的卡片不能打开第 2 次的改动。
             "diff": _exists(t, f"执行/{m[1]}_a{m[2]}_diff.md") if m else None,
         })
-    results.sort(key=lambda r: (r["time"], r["key"]))
+    # 时间戳精确到秒。同秒完成时保留调度器写入顺序，避免按字母把收尾排到投票之前。
+    results.sort(key=lambda r: r["time"])
     for result in results:
         resolved = result["usage"].get("resolved_model")
         if result["member"] in roster and isinstance(resolved, str) and resolved:
@@ -460,7 +462,7 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/v1/"):
                 return web_api.handle(self, path)
             if path == "/api/ping":
-                return self._json({"app": APP_ID})
+                return self._json({"app": APP_ID, "instance": _instance(self.server.cfg, self.server.api.local_path)})
             if path == "/api/topics":
                 return self._json({"app": APP_ID, "topics": self.server.topic_list()})
             t = self._topic(q.get("name", ""))
@@ -545,7 +547,13 @@ def open_window(url: str, profile: Path) -> subprocess.Popen | None:
     return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def ping(port: int) -> bool:
+def _instance(cfg, local_path):
+    # 同一台机器可有多个解压目录。重复启动时不能误入另一份程序的设置。
+    identity = [ROOT, local_path or "", expand(cfg.get("record_root", ""))]
+    return hashlib.sha256(json.dumps([os.path.normcase(str(x)) for x in identity]).encode()).hexdigest()
+
+
+def ping(port: int, instance: str | None = None) -> bool:
     # 不走系统代理（本机可能开启系统 HTTP 代理），只认本服务的应答；端口上是别的程序一律算否。
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
@@ -553,20 +561,27 @@ def ping(port: int) -> bool:
             data = json.loads(r.read(4096).decode("utf-8"))
     except (OSError, ValueError, http.client.HTTPException):
         return False
-    return isinstance(data, dict) and data.get("app") == APP_ID
+    return (isinstance(data, dict) and data.get("app") == APP_ID
+            and (instance is None or data.get("instance") == instance))
 
 
 def serve(cfg: dict, port: int = DEFAULT_PORT, open_mode: str = "window", *,
-          include_local: bool | None = None) -> int:
+          include_local: bool | None = None, launcher: bool = False) -> int:
     """open_mode：window=独立窗口（关窗即退出）、browser=默认浏览器、none=只开服务。"""
     profile = Path(expand(cfg.get("runtime_dir") or "~/.gosanke")) / "observer-window"
-    if open_mode != "none" and ping(port):
+    isolated = include_local is False or (include_local is None and os.environ.get("GOSANKE_NO_LOCAL_CONFIG"))
+    local_path = None if isolated else config._local_config_paths(config.DEFAULT_CONFIG)[-1]
+    if open_mode != "none" and ping(port, _instance(cfg, local_path)):
         url = f"http://127.0.0.1:{port}/"
         if open_mode == "window":
-            open_window(url, profile)
+            try:
+                open_window(url, profile)
+            except OSError:
+                _say(f"请在浏览器打开 / Open in a browser: {url}")
+                return 1
         else:
             webbrowser.open(url)
-        _say(f"观察台已在运行：{url}")
+        _say(f"工作台已在运行：{url}")
         return 0
     try:
         srv = ObserverServer(("127.0.0.1", port), cfg, include_local=include_local)
@@ -575,12 +590,26 @@ def serve(cfg: dict, port: int = DEFAULT_PORT, open_mode: str = "window", *,
     port = srv.server_address[1]
     url = f"http://127.0.0.1:{port}/"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if launcher:
+        srv.api.updates.daily()
     _say(f"gosanke 工作台：{url}（Ctrl+C 结束）")
     try:
         if open_mode == "window":
-            proc = open_window(url, profile)
+            try:
+                proc = open_window(url, profile)
+            except OSError:
+                _say(f"独立窗口无法启动，请在浏览器打开 / Open in a browser: {url}")
+                proc = None
+                try:
+                    webbrowser.open(url)
+                except (OSError, webbrowser.Error):
+                    pass
             if proc is not None:
-                proc.wait()
+                result = proc.wait()
+                if result and launcher:
+                    _say(f"请在浏览器打开 / Open in a browser: {url}")
+                    _idle_exit(srv, IDLE_EXIT)
+                    return 0
                 if not _after_window(srv, time.monotonic()):
                     return 0
                 # 还有页面在访问：浏览器把窗口交给了已在运行的同一配置进程，改为没人访问一段时间再退出。

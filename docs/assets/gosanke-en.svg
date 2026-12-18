@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="248" viewBox="0 0 1120 248" role="img" aria-labelledby="title desc">
+  <title id="title">gosanke</title>
+  <desc id="desc">Three independent paths meet at a vote and leave as a single plan.</desc>
+  <defs>
+    <linearGradient id="ink" x2="1" y2=".35">
+      <stop stop-color="#0C1D30"/><stop offset="1" stop-color="#122F46"/>
+    </linearGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1" fill="#7BA8BD" opacity=".25"/>
+    </pattern>
+    <g id="port" stroke-width="3"><circle r="9" fill="#10273D"/><circle r="2.5"/></g>
+  </defs>
+  <rect width="1120" height="248" rx="20" fill="url(#ink)"/>
+  <rect x="508" y="12" width="600" height="224" rx="16" fill="url(#dots)"/>
+  <g transform="translate(50 61) scale(1.24)">
+    <path d="M4 12H14L34 32 14 52H4V45H11L24 32 11 19H4ZM4 28.5H28V35.5H4Z" fill="#43E3BB"/>
+    <path d="M19 32 26 25 29.5 28.5H39L32 21 37 16 53 32 37 48 32 43 39 35.5H29.5L26 39Z" fill="#F6FCFF"/>
+  </g>
+  <text x="132" y="122" font-family="Segoe UI,Arial,sans-serif" font-size="82" font-weight="700" letter-spacing="-4" fill="#F5FAFF">gosanke</text>
+  <text x="58" y="182" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="25" fill="#BFD4E4">Independent proposals. One shared plan.</text>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="904" cy="124" r="93" stroke="#8CCADD" stroke-opacity=".16"/>
+    <circle cx="904" cy="124" r="69" stroke="#8CCADD" stroke-opacity=".32" stroke-dasharray="2 8"/>
+    <g stroke-width="4">
+      <path stroke="#4CE5C0" d="M564 54H650C724 54 729 194 803 194C851 194 864 124 904 124"/>
+      <path stroke="#A4AEFF" d="M564 194H650C724 194 729 54 803 54C851 54 864 124 904 124"/>
+      <path stroke="#132E45" stroke-width="13" d="M564 124H907"/>
+      <path stroke="#FFCE85" d="M564 124H904"/>
+      <path stroke="#F5FAFF" d="M922 124H1050M1036 110L1050 124 1036 138"/>
+    </g>
+    <g stroke="#4CE5C0"><use href="#port" x="564" y="54"/><use href="#port" x="803" y="194"/></g>
+    <g stroke="#FFCE85"><use href="#port" x="564" y="124"/><use href="#port" x="779" y="124"/></g>
+    <g stroke="#A4AEFF"><use href="#port" x="564" y="194"/><use href="#port" x="803" y="54"/></g>
+    <rect x="876" y="96" width="56" height="56" rx="14" transform="rotate(45 904 124)" fill="#43E3BB" stroke="#10273D" stroke-width="6"/>
+    <path d="M892 124L900 132 916 115" stroke="#10273D" stroke-width="5"/>
+  </g>
+</svg>

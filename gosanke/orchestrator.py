@@ -222,8 +222,8 @@ class Orchestrator:
                 self._proxy_risk(hit)
         if self.st.get("startup_checked"):
             return
-        n = len(self.registry.brains)
-        base = (3 if self.cfg.get("critique", True) else 2) * n + 1
+        n = self.registry.brain_count
+        base = self.registry.discussion_calls(self.cfg.get("critique", True))
         limit = self.st["max_calls"]
         if base + n > limit:
             self.warn(f"预算预警：{n} 个大脑预计需要 {base} 次调用，一轮修订另需 {n} 次，"

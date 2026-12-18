@@ -117,7 +117,9 @@ def _local_config_paths(base_path: Path) -> list[Path]:
     if is_real_default:
         paths.append(_home_local_config())
     if not is_pkg_default:
-        local_next = base_path.parent / "config.local.json"
+        from .updates import installation
+        folder = installation(base_path.parent) if is_real_default else base_path.parent
+        local_next = folder / "config.local.json"
         if all(not _same_path(p, local_next) for p in paths):
             paths.append(local_next)
     return paths

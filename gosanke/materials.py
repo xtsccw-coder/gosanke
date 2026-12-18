@@ -17,7 +17,7 @@ DEFAULT_LIMIT = 120000
 TRUNCATED = "\n…（材料已截断）"
 PREVIEW = "受限远程预审：未授权文件已省略，此预审仅作辅助，不能替代本地实测验收。只判断下列差异，勿声称已运行命令。"
 _SENSITIVE = re.compile(
-    r"^(?:\.env(?:\..*)?|config\.local\.json|\.git|\.ssh|\.aws|\.gnupg|\.claude|\.codex|\.gosanke|"
+    r"^(?:\.env(?:\..*)?|config\.local\.json(?:\.teams\.json)?|\.git|\.ssh|\.aws|\.gnupg|\.claude|\.codex|\.gosanke|"
     r"\.netrc|\.npmrc|\.pypirc|id_(?:rsa|ed25519|ecdsa|dsa).*|.*\.(?:pem|key|p12|pfx|jks|kdbx|xml))$"
     r"|secret|credential|token|password", re.I)
 _SECRET = re.compile(

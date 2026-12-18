@@ -167,6 +167,12 @@ class TestWebUiHttp(unittest.TestCase):
         self.assertEqual(by_name[t2.dir.name]["calls"], 7)
         self.assertEqual(by_name[t2.dir.name]["max_calls"], 45)
 
+    def test_same_second_results_preserve_scheduler_order(self) -> None:
+        keys = ["propose:claude", "critique:codex", "synthesize:r0", "vote:r0:codex", "finalize"]
+        results = {k: dict(time="2026-12-16 10:00:00", phase=k.split(":")[0]) for k in keys}
+        topic = self._make_topic("快速演示", state_updates={"results": results})
+        self.assertEqual([r["key"] for r in webui.topic_view(topic)["results"]], keys)
+
     def test_api_topic_view_stamp_and_not_found(self) -> None:
         t = self._make_topic("详情测试议题")
 
@@ -412,6 +418,13 @@ class TestWebUiHttp(unittest.TestCase):
 
     def test_ping_running_and_closed_port(self) -> None:
         self.assertTrue(webui.ping(self.port))
+        local = self.srv.api.local_path
+        self.assertTrue(webui.ping(self.port, webui._instance(self.cfg, local)))
+        self.assertFalse(webui.ping(self.port, webui._instance(self.cfg, None)))
+        self.assertFalse(webui.ping(self.port, webui._instance(self.cfg, self.tmp / "other.json")))
+        with patch.object(webui, "ROOT", self.tmp / "another-copy"):
+            other = webui._instance(self.cfg, local)
+        self.assertFalse(webui.ping(self.port, other))
 
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.bind(("127.0.0.1", 0))

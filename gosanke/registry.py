@@ -152,6 +152,10 @@ class ModelRegistry:
     def brain_count(self) -> int:
         return len(self.available_brains())
 
+    def discussion_calls(self, critique: bool) -> int:
+        """全员正常参与一轮：各自提案、可选互评、主席综合、其余人投票、收尾。"""
+        return (3 if critique else 2) * self.brain_count + 1
+
     def fast_brains(self, reviewer_of: Mapping) -> tuple[str, ...]:
         available = self.available_brains()
         chair = next((i for i in self.chair_order if i in available), None)

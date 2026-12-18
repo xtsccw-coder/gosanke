@@ -1,0 +1,7 @@
+include CHANGELOG.md README.md README_EN.md LICENSE THIRD_PARTY_NOTICES.md
+include Start.cmd gosanke.cmd gosanke.py observer.pyw config.json config.local.example.json
+include claude-skill/SKILL.md docs/design.md docs/roadmap.md docs/review-brief.md
+include docs/assets/catalog*.png docs/assets/topic*.png docs/assets/flow*.svg docs/assets/gosanke*.svg
+include tools/build_icon.py tools/build_portable.py tools/check_portable_update.py
+include tools/check_release_hygiene.py tools/save-key.ps1 tools/start_windows.py
+global-exclude config.local.json config.local.json.* .env .env.* *.pyc

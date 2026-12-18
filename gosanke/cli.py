@@ -8,9 +8,9 @@ import sys
 import threading
 from pathlib import Path
 
-from . import magpie, services
+from . import __version__, magpie, quickstart, services
 from .agents import MEMBER_CLASSES, MagpieMember
-from .config import ROOT, apply_overrides, config_changes, config_summary, load_config, parse_json
+from .config import ROOT, apply_overrides, config_changes, config_summary, load_config, parse_json, read_json
 from .labor import LaborPool
 from .registry import ModelRegistry
 from .orchestrator import KIND_TEXT, OUTCOME_TEXT, TASK_STATUS_TEXT, Orchestrator, reply_hint
@@ -85,6 +85,8 @@ def cmd_new(a, cfg) -> int:
         print(("--set " if a.set else "") + str(e))
         return 2
     print(f"已立项：{t.dir}")
+    print(quickstart.team_summary(read_json(t.path("config.snapshot.json"))))
+    print("启动后会调用模型，即使只讨论也可能产生费用。")
     if a.start:
         return _start(t)
     if a.run:
@@ -244,6 +246,8 @@ def _doctor_check(mid, mc, pool, offline, *, models=None):
             MEMBER_CLASSES[interface](mid, mc).gateway()._bare_exe()
         except magpie.GatewayError as e:
             return False, str(e)
+    if not ok and mc.get("api_key_env") and not has_key:
+        return False, "未找到密钥，请检查该成员配置的环境变量（api_key_env）"
     return ok, interface if ok else "缺少密钥来源或地址"
 
 
@@ -259,6 +263,7 @@ def cmd_doctor(cfg, *, offline=False) -> int:
     print(f"记录目录：{root}（{'可写或可创建' if ok_all else '不可写'}）")
     pool = LaborPool(cfg)
     statuses = []
+    print(quickstart.team_summary(cfg))
     print("可领执行任务：" + ("、".join(reg.executors) or "（无）"))
     for mid in reg.participants:
         mc = cfg["models"][mid]
@@ -297,8 +302,13 @@ def cmd_doctor(cfg, *, offline=False) -> int:
         print(f"risk.{action}：{'、'.join(map(magpie.redact, pool.risk[action])) or '（无）'}")
     for status in statuses:
         print(status)
-    passed = "离线体检通过（未检查登录或连通性）" if offline else "全部正常"
+    if any(reg.models[mid].interface in ("openai-api", "anthropic-api") for mid in reg.participants):
+        scope = "仅检查 API 配置，未读取密钥" if offline else "仅检查 API 配置和密钥来源是否存在"
+        print(f"{scope}。未验证密钥有效性、型号可用性、额度或费用。")
+    passed = "离线体检通过（未检查登录或连通性）" if offline else "所列检查通过"
     print(passed if ok_all else "有问题，见上面打 ✗ 的项")
+    if not ok_all:
+        print("首次体验可运行 gosanke demo。只用 API 时可查看 gosanke init --help。")
     return 0 if ok_all else 1
 
 
@@ -332,8 +342,22 @@ def main(argv: list[str] | None = None) -> int:
             s.reconfigure(encoding="utf-8", errors="replace")
         except AttributeError:
             pass
-    p = argparse.ArgumentParser(prog="gosanke", description="御三家协商：Claude、Codex、反重力平等协商、分工执行、交叉审查")
+    p = argparse.ArgumentParser(prog="gosanke", description="自选两位或更多模型协商、分工执行和交叉审查。",
+                                epilog="首次体验可运行 gosanke demo。推荐从 2～3 位大脑开始，力工按需添加。")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}", help="显示当前运行的版本")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("demo", help="离线体验一次协商，无需密钥或模型 CLI",
+                   description="用两位模拟成员和临时项目演示提案、互评、综合、投票与收尾。")
+    init = sub.add_parser("init", help="用自选 API 模型创建讨论配置，不覆盖已有文件",
+                          description="每位大脑写一次 --api，至少两位。可重复使用同一种接口。"
+                                      "这里填写 API 型号，不填写密钥。使用已登录的 CLI 无需 init。",
+                          epilog="示例：gosanke init --api openai-api MODEL_A --api anthropic-api MODEL_B")
+    spec = "接口 型号 [地址 密钥变量名]。接口用 openai-api 或 anthropic-api，省略后两项时使用官方地址和标准环境变量。"
+    init.add_argument("--api", action="append", nargs="+", required=True, metavar="参数", help="大脑。" + spec)
+    init.add_argument("--worker-api", action="append", nargs="+", default=[], metavar="参数",
+                      help="可选文字力工，启用临时求助。" + spec)
+    init.add_argument("--output", metavar="文件", help="另存为新文件，默认写入 ~/.gosanke/config.local.json")
 
     n = sub.add_parser("new", help="立项")
     n.add_argument("--title", required=True, help="议题标题")
@@ -341,22 +365,22 @@ def main(argv: list[str] | None = None) -> int:
     g = n.add_mutually_exclusive_group(required=True)
     g.add_argument("--brief", help="议题文件（Markdown）")
     g.add_argument("--text", help="直接写议题内容")
-    n.add_argument("--mode", choices=["work", "discuss"], help="work=协商加执行（默认），discuss=只协商出结论")
+    n.add_argument("--mode", choices=["work", "discuss"], help="work=协商加执行，discuss=只协商，默认按配置")
     n.add_argument("--policy", choices=["plan", "auto", "strict"], help="plan=计划需批准（默认），auto=全程自主，strict=每个任务也要批准")
-    n.add_argument("--chair", help="主席（默认看 config.json 的 chair，现在是反重力）")
+    n.add_argument("--chair", help="主席的大脑 ID，省略时按配置和可用名单选择")
     n.add_argument("--finalizer", help="单独指定收尾核验人（默认由主席收尾）")
     n.add_argument("--preset", choices=["fast", "standard", "strict"], help="流程预设（默认 standard）")
     n.add_argument("--fast", action="store_true", help="等同于 --preset fast，默认两家，跳过交叉评审")
-    n.add_argument("--brains", "--members", help="大脑 ID，逗号分隔，如 claude,antigravity")
+    n.add_argument("--brains", "--members", help="大脑 ID，逗号分隔，如 brain1,brain2")
     n.add_argument("--workers", help="力工 ID，逗号分隔")
     n.add_argument("--no-critique", action="store_true", help="跳过交叉评审（小议题提速）")
     n.add_argument("--no-labor", action="store_true", help="本议题不用力工")
     n.add_argument("--max-calls", type=int, help="本议题总调用上限")
-    n.add_argument("--set", action="append", default=[], help="覆盖配置，如 members.codex.effort=xhigh")
+    n.add_argument("--set", action="append", default=[], help="覆盖配置，如 models.brain1.effort=high")
     n.add_argument("--start", action="store_true", help="立项后立刻后台开跑")
     n.add_argument("--run", action="store_true", help="立项后在前台跑")
 
-    for name, h in (("run", "前台推进到需要主人或完结"), ("start", "后台推进（脱离 Claude 应用的作业对象）"),
+    for name, h in (("run", "前台推进到需要用户处理或完结"), ("start", "后台推进议题"),
                     ("status", "看进度")):
         sp = sub.add_parser(name, help=h)
         sp.add_argument("topic", nargs="?", help="议题目录或目录名里的一段；不写就是最新的议题")
@@ -396,6 +420,32 @@ def main(argv: list[str] | None = None) -> int:
     if os.name != "nt":
         print("gosanke 当前仅支持 Windows（依赖命名互斥量、作业对象、Authenticode 签名校验与 PowerShell）。")
         return 2
+    if a.cmd == "demo":
+        from .demo import run_demo
+        try:
+            print(run_demo())
+        except (OSError, RuntimeError, ValueError) as e:
+            print(f"演示失败：{e}")
+            return 1
+        return 0
+    if a.cmd == "init":
+        try:
+            path, cfg = quickstart.initialize(a.api, a.worker_api, a.output)
+        except (OSError, ValueError) as e:
+            print(f"未创建配置：{e}")
+            return 2
+        print(f"已生成讨论配置：{path}")
+        print(quickstart.team_summary(cfg))
+        print("默认只讨论，启动后仍会调用模型并可能产生费用。")
+        if a.worker_api:
+            print("已启用文字力工求助，收到求助时会增加调用。")
+        print("需要的密钥环境变量：" + "、".join(dict.fromkeys(
+            cfg["models"][mid]["api_key_env"] for mid in cfg["brains"] + cfg["workers"])))
+        if a.output is not None:
+            print("仅默认配置路径会自动加载，其他文件请按需合并。")
+        else:
+            print("请设置上述环境变量，再运行 gosanke doctor。尚未调用模型。")
+        return 0
     isolated = getattr(a, "no_local_config", False)
     try:
         cfg = load_config(include_local=False) if isolated else load_config()

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="230" viewBox="0 0 1120 230" role="img" aria-labelledby="title">
+  <title id="title">各自提案 → 交叉评审 → 主席综合 → 投票表决 → 输出结论</title>
+  <rect x="1" y="1" width="1118" height="228" rx="18" fill="#F4F8FB" stroke="#DCE7EF"/>
+  <g fill="none" stroke="#8AA6BD" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M168 69h124m-8-8 8 8-8 8"/>
+    <path d="M388 69h124m-8-8 8 8-8 8"/>
+    <path d="M608 69h124m-8-8 8 8-8 8"/>
+    <path d="M828 69h124m-8-8 8 8-8 8"/>
+    <path d="M780 34V24Q780 16 772 16H568Q560 16 560 24V33M554 27L560 33 566 27" stroke-dasharray="4 5"/>
+  </g>
+  <g font-family="Segoe UI,Microsoft YaHei,sans-serif" text-anchor="middle">
+    <g transform="translate(120 69)">
+      <circle r="32" fill="#DFEAF5"/>
+      <g stroke="#153E56" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M-14-9H2M-14 0H-2M-14 9H-5M3 8L14-3 10-7-1 4-2 10Z"/></g>
+      <text y="74" font-size="24" font-weight="600" fill="#142E44">各自提案</text>
+    </g>
+    <g transform="translate(340 69)">
+      <circle r="32" fill="#DFEAF5"/>
+      <g stroke="#153E56" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M-14-7H13L6-14M14 7H-13L-6 14"/></g>
+      <text y="74" font-size="24" font-weight="600" fill="#142E44">交叉评审</text>
+    </g>
+    <g transform="translate(560 69)">
+      <circle r="32" fill="#DFEAF5"/>
+      <g stroke="#153E56" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M-14-11H-8L2 0H15M-14 11H-8L2 0M-14 0H2M9-6L15 0 9 6"/></g>
+      <text y="74" font-size="24" font-weight="600" fill="#142E44">主席综合</text>
+    </g>
+    <g transform="translate(780 69)">
+      <circle r="32" fill="#B8F5E5"/>
+      <g stroke="#153E56" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M-13 1L-5 9 13-10"/></g>
+      <text y="74" font-size="24" font-weight="600" fill="#142E44">投票表决</text>
+    </g>
+    <g transform="translate(1000 69)">
+      <circle r="32" fill="#102940"/>
+      <g stroke="#53E5C2" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M-10-14H3L11-6V14H-10ZM3-14V-6H11M-4 0H5M-4 7H3"/></g>
+      <text y="74" font-size="24" font-weight="600" fill="#142E44">输出结论</text>
+    </g>
+    <text x="670" y="44" font-size="15" fill="#496783">需要修改时，返回综合再投票</text>
+    <path d="M50 166H1070" stroke="#D4E1EB"/>
+    <text x="560" y="205" fill="#405D76" font-size="21">工作模式还可加入审批、执行与审查</text>
+  </g>
+</svg>

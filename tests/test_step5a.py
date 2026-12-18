@@ -97,6 +97,199 @@ class Workbench(unittest.TestCase):
     def draft(self, **updates):
         return dict(title="本地议题", project_dir=str(self.project), brief_text=BRIEF, **updates)
 
+    def test_welcome_and_demo_require_token_and_empty_body(self):
+        for route in ("welcome", "demo"):
+            self.post(route, {}, status=403, **{"X-Gosanke-Token": None})
+            self.post(route, {}, status=403, Origin="https://example.invalid")
+            self.post(route, {"title": BRIEF}, status=400)
+        with self.server.api.demo_lock:
+            self.post("demo", {}, status=409)
+
+    def test_updates_require_session_and_forbid_source_edits_or_custom_urls(self):
+        self.assertFalse(self.get("updates")["supported"])
+        with patch("gosanke.updates._fetch", side_effect=AssertionError("network")):
+            self.post("updates", {"action": "enable"}, status=403, **{"X-Gosanke-Token": None})
+            self.post("updates", {"action": "check"}, status=403, Origin="https://example.invalid")
+            self.post("updates", {"action": "check", "url": "https://example.invalid"}, status=400)
+            self.post("updates", {"action": "download", "version": "../bad"}, status=400)
+            self.post("updates", {"action": "daily"}, status=400)
+            self.post("updates", {"action": "enable"}, status=403)
+            self.serve(include_local=False)
+            self.post("updates", {"action": "check"}, status=403)
+        self.assertFalse(self.local.exists())
+
+    def test_welcome_and_demo_are_local_and_do_not_write_settings_or_history(self):
+        before = set(self.tmp.rglob("*"))
+        for target in ("gosanke.agents.run_process", "gosanke.magpie.api_key", "gosanke.agents.dpapi_secret",
+                       "gosanke.magpie.dpapi_secret", "gosanke.orchestrator.make_members", "urllib.request.urlopen"):
+            self.enterContext(patch(target, side_effect=AssertionError(target)))
+        with patch("tempfile.tempdir", str(self.tmp)):
+            info = self.post("welcome", {})
+            self.assertEqual(info["brains"], self.cfg["brains"])
+            self.assertFalse(info["configured"])
+            self.assertFalse(info["read_only"])
+            self.assertNotIn(SECRET, str(info))
+            self.assertNotIn(str(self.tmp), str(info))
+            report = self.post("demo", {})["report"]
+        self.assertIn("7 次模拟调用", report)
+        self.assertIn("真实模型调用 0 次", report)
+        self.assertNotIn(SECRET, report)
+        self.assertEqual(set(self.tmp.rglob("*")), before)
+        self.local.write_bytes(b"{}")
+        self.assertTrue(self.post("welcome", {})["configured"])
+        self.serve(include_local=False)
+        self.assertTrue(self.post("welcome", {})["read_only"])
+        self.assertEqual(self.local.read_bytes(), b"{}")
+
+    def team_data(self, name="双人核查", **roles):
+        members = dict(brains=["claude", "codex"], workers=["codex"], chair="codex",
+                       chair_fallback=["claude"], finalizer="claude", reviewers="brains", executors=["codex"])
+        return dict(name=name, roles={**members, **roles}, base_revision=self.get("settings")["base_revision"],
+                    teams_revision=self.post("settings/teams", {})["teams_revision"])
+
+    def test_team_templates_independent_defaults_and_frozen_topics(self):
+        self.cfg["risk"]["block"].append("gemini")
+        self.local.write_bytes(b'{"schema_version":2}')
+        original = self.get("settings")
+        existing = self.topic()
+        before = existing.path("config.snapshot.json").read_bytes()
+        data = self.team_data()
+        result = self.post("settings/teams/save", data, "team-create")
+        self.assertEqual(result, self.post("settings/teams/save", data, "team-create"))
+        self.assertEqual(self.get("settings"), original)
+        self.assertEqual(self.local.read_bytes(), b'{"schema_version":2}')
+        saved = self.tmp / "config.local.json.teams.json"
+        content = saved.read_bytes()
+        self.assertNotIn(SECRET.encode(), content)
+        self.assertNotIn(BRIEF.encode(), content)
+        self.assertNotIn(b"effort", content)
+        self.assertNotIn(b"api_key", content)
+        self.assertEqual(self.post("settings/backups", {})["backups"], [])
+        self.serve(include_local=False, local_path=self.local)
+        self.assertEqual(result, self.post("settings/teams", {}))
+        resolved = self.post("settings/teams/resolve", dict(name=data["name"], mode="work",
+                             base_revision=data["base_revision"], teams_revision=result["teams_revision"]))
+        self.assertEqual(resolved["roles"], data["roles"])
+        preview = self.post("topics/preview", self.draft(overrides=resolved["roles"]))
+        self.assertEqual(preview["discussion_calls"], 7)
+        self.assertEqual(preview["executors"], ["codex"])
+        self.assertEqual(preview["reviewers"], ["claude", "codex"])
+        created = self.post("topics", dict(preview_id=preview["preview_id"], confirm_new_dir=True), "team-topic")
+        t = Topic(self.server.topics()[created["name"]], include_local=False)
+        self.assertEqual(t.config()["brains"], ["claude", "codex"])
+        self.assertEqual(t.config()["risk"]["block"], ["gemini"])
+        self.assertNotIn(data["name"], t.path("config.snapshot.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.get("settings"), original)
+        p = self.post("settings/preview", dict(base_revision=original["base_revision"], changes=resolved["roles"]))
+        self.post("settings/save", dict(base_revision=original["base_revision"], preview_id=p["preview_id"]), "team-default")
+        self.assertEqual(self.cfg["chair"], "codex")
+        self.assertEqual(self.cfg["models"]["claude"]["oauth_token_dpapi"], SECRET)
+        self.assertEqual(self.cfg["risk"]["block"], ["gemini"])
+        self.assertEqual(saved.read_bytes(), content)
+        self.assertEqual(existing.path("config.snapshot.json").read_bytes(), before)
+        self.assertEqual(existing.config()["brains"], ["claude", "codex", "antigravity"])
+
+    def test_team_multiple_update_delete_and_conflicts(self):
+        first = self.team_data("Pair")
+        one = self.post("settings/teams/save", first, "save-pair")
+        second = self.team_data("三人", brains=self.cfg["brains"], workers=[], executors=None, reviewers=["claude"])
+        two = self.post("settings/teams/save", second, "save-three")
+        self.assertEqual([t["name"] for t in two["teams"]], ["Pair", "三人"])
+        self.post("settings/teams/save", self.team_data("PAIR"), "duplicate-name", 409)
+        self.post("settings/teams/save", dict(second, previous="Pair"), "stale-settings", 409)
+        self.post("settings/teams/resolve", dict(name="Pair", mode="work", base_revision=first["base_revision"],
+                  teams_revision=one["teams_revision"]), status=409)
+        updated = self.post("settings/teams/save", dict(self.team_data("新组合", workers=[]), previous="Pair"), "edit-pair")
+        self.assertEqual(updated["teams"][0]["roles"]["workers"], [])
+        self.assertEqual(updated["teams"][1], two["teams"][1])
+        delete = dict(name="新组合", teams_revision=updated["teams_revision"], base_revision=first["base_revision"])
+        last = self.post("settings/teams/delete", delete, "remove-pair")
+        self.assertEqual(last["teams"], two["teams"][1:])
+        self.assertEqual(self.post("settings/teams/delete", delete, "remove-pair"), last)
+        self.post("settings/teams/delete", delete, "again-remove", 409)
+        self.assertFalse(self.local.exists())
+        audit = self.audit.read_text(encoding="utf-8")
+        self.assertIn("teams.save", audit)
+        self.assertIn("teams.delete", audit)
+        self.assertNotIn("新组合", audit)
+        self.assertNotIn(SECRET, audit)
+
+    def test_team_invalid_member_or_changed_interface(self):
+        data = self.team_data()
+        one = self.post("settings/teams/save", data, "save-team")
+        for change, status in (({"enabled": False}, 400), ({"max_calls": 0}, 400), ({"interface": "codex-cli"}, 409)):
+            with self.subTest(change=change), patch.dict(self.cfg["models"]["claude"], change):
+                rev = self.get("settings")["base_revision"]
+                self.post("settings/teams/resolve", dict(name=data["name"], mode="work", base_revision=rev,
+                          teams_revision=one["teams_revision"]), status=status)
+                self.assertEqual(self.post("settings/teams", {}), one)
+        self.local.write_bytes(b"{}")
+        self.post("settings/teams/save", dict(data, previous=data["name"], teams_revision=one["teams_revision"]),
+                  "stale-base", 409)
+
+    def test_team_mode_specific_and_no_silent_fallback(self):
+        data = self.team_data(executors=[])
+        one = self.post("settings/teams/save", data, "only-discuss")
+        args = dict(name=data["name"], base_revision=data["base_revision"], teams_revision=one["teams_revision"])
+        self.assertEqual(self.post("settings/teams/resolve", dict(args, mode="discuss"))["roles"]["executors"], [])
+        self.post("settings/teams/resolve", dict(args, mode="work"), status=400)
+        self.assertIsNone(self.cfg["executors"])
+
+    def test_team_custom_reviewers_and_model_maintenance(self):
+        data = self.team_data(workers=["antigravity"], reviewers=["antigravity"])
+        result = self.post("settings/teams/save", data, "custom-review")
+        self.cfg["models"]["codex"]["model"] = "updated-model"
+        self.cfg["models"]["codex"]["effort"] = "medium"
+        request = dict(name=data["name"], base_revision=self.get("settings")["base_revision"],
+                       teams_revision=result["teams_revision"], mode="work")
+        roles = self.post("settings/teams/resolve", request)["roles"]
+        preview = self.post("topics/preview", self.draft(overrides=roles))
+        self.assertEqual(preview["reviewers"], ["antigravity"])
+        self.assertEqual(preview["executors"], ["codex"])
+        self.assertNotIn("models", roles)
+        effective = config.apply_overrides(self.cfg, roles)
+        self.assertEqual(effective["models"]["codex"]["model"], "updated-model")
+        self.assertEqual(effective["models"]["codex"]["effort"], "medium")
+        self.assertEqual(effective["policy"], self.cfg["policy"])
+        self.assertEqual(effective["max_calls"], self.cfg["max_calls"])
+
+    def test_team_validation_and_read_only(self):
+        data = self.team_data()
+        for i, change in enumerate(({"risk": {}}, {"models": {}}, {"mode": "work"}, {"policy": "auto"},
+                                    {"workers": ["missing"]}, {"workers": ["codex", "codex"]},
+                                    {"executors": ["antigravity"]}, {"chair": "missing"}, {"finalizer": "unknown"},
+                                    {"brains": ["claude"]}, {"reviewers": ["missing"]})):
+            self.post("settings/teams/save", dict(data, roles={**data["roles"], **change}), f"invalid-team-{i}", 400)
+        for i, name in enumerate(("", "   ", "x\ny", "x" * 49, "token=private", 4)):
+            self.post("settings/teams/save", dict(data, name=name), f"invalid-name-{i}", 400)
+        self.post("settings/teams/save", dict(data, path="other"), "team-path", 400)
+        self.post("settings/teams/save", data, status=400)
+        self.post("settings/teams", {}, status=403, **{"X-Gosanke-Token": "wrong"})
+        self.assertEqual(self.post("settings/teams", {})["teams"], [])
+        self.serve(include_local=False)
+        self.post("settings/teams", {}, status=403)
+        self.post("settings/teams/save", data, "forbidden-team", 403)
+        self.assertFalse(self.local.exists())
+        self.assertFalse((self.tmp / "config.local.json.teams.json").exists())
+
+    def test_team_failed_replace_or_corrupt_store_keeps_existing_file(self):
+        self.post("settings/teams/save", self.team_data(), "save-first")
+        path = self.tmp / "config.local.json.teams.json"
+        before = path.read_bytes()
+        with patch("gosanke.services.settings.os.replace", side_effect=OSError):
+            self.post("settings/teams/save", self.team_data("另一阵容"), "fail-write", 500)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(list(self.tmp.glob("*.tmp")))
+        data = self.team_data("另一阵容")
+        bad = json.loads(before)
+        bad["teams"][0]["roles"]["secret"] = SECRET
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        content = path.read_bytes()
+        self.assertNotIn(SECRET, str(self.post("settings/teams", {}, status=400)))
+        self.post("settings/teams/save", data, "bad-store", 400)
+        self.assertEqual(path.read_bytes(), content)
+        self.assertTrue(self.get("settings")["ok"])
+
     def test_isolated_server_never_infers_local_path_from_runtime(self):
         home = self.tmp / "fake-home"
         home.mkdir()
@@ -528,6 +721,109 @@ lock.close()
                 self.post("connections/claude/" + action, {"url": "https://invalid.invalid"}, status=400)
             generate.assert_not_called()
 
+    def test_model_setup_wizard_validates_without_network_or_secrets(self):
+        rev = self.get("settings")["base_revision"]
+        examples = [
+            ("openai-api", dict(interface="openai-api", model="gpt-demo", base_url="https://api.openai.com/v1",
+                                api_key_env="OPENAI_API_KEY", effort="high", enabled=True)),
+            ("anthropic-api", dict(interface="anthropic-api", model="claude-demo", base_url="https://api.anthropic.com",
+                                   api_key_env="ANTHROPIC_API_KEY", effort="high", enabled=True)),
+            ("magpie", dict(interface="magpie", model="pick:deepseek,kimi",
+                            base_url="http://127.0.0.1:3425", effort="none", enabled=True)),
+            ("codex-cli", dict(interface="codex-cli", model="", effort="high", enabled=True)),
+            ("claude-cli", dict(interface="claude-cli", model="", effort="high", enabled=True)),
+            ("agy", dict(interface="agy", model="Neon", effort="xhigh", enabled=True)),
+        ]
+        with (
+            patch("gosanke.magpie.list_models", side_effect=AssertionError("wizard must stay offline")),
+            patch("gosanke.magpie.api_key", side_effect=AssertionError("wizard must not read keys")),
+            patch("gosanke.transports.generate", side_effect=AssertionError("wizard must not generate")),
+            patch("gosanke.agents.run_process", side_effect=AssertionError("wizard must not start CLI")),
+        ):
+            for index, (kind, model) in enumerate(examples):
+                with self.subTest(interface=kind):
+                    result = self.post("models/validate", dict(base_revision=rev, mid="wizard" + str(index), model=model))
+                    self.assertEqual(result["risk_blocks"], [])
+                    if kind in ("magpie", "openai-api", "anthropic-api"):
+                        self.assertEqual(result["capabilities"], ["text"])
+                    else:
+                        self.assertEqual(set(result["capabilities"]), {"read", "write", "text", "commands"})
+                    self.assertNotIn("preview_id", result)
+                    self.assertEqual([row["stage"] for row in result["stages"]],
+                                     ["deliberate", "execute", "review", "assist"])
+        for index, bad in enumerate((
+                dict(interface="openai-api", model="x", base_url="https://api.openai.com/v1/chat/completions",
+                     api_key_env="KEY"),
+                dict(interface="openai-api", model="x", base_url="https://api.openai.com/v1", api_key_env="sk-live"),
+                dict(interface="openai-api", model="x", base_url="http://external.invalid", api_key_env="KEY"),
+                dict(interface="openai-api", model="x", base_url="https://api.openai.com/v1", api_key_env="KEY",
+                     effort={"default": "unknown"}),
+                dict(interface="magpie", model="pick:", base_url="http://127.0.0.1:3425"),
+                dict(interface="claude-cli", model="pick:x", effort="high"),
+        )):
+            self.post("models/validate", dict(base_revision=rev, mid="badwizard" + str(index), model=bad), status=400)
+        self.assertFalse(self.local.exists())
+
+    def test_wizard_staged_settings_round_trip(self):
+        rev = self.get("settings")["base_revision"]
+        model = dict(interface="openai-api", model={"default": "small", "review": "large"},
+                     effort={"default": "high", "execute": "medium"}, base_url="https://example.invalid/v1",
+                     api_key_env="EXAMPLE_KEY", max_calls=12)
+        data = dict(base_revision=rev, mid="newbrain", model=model)
+        p = self.post("models/validate", data)
+        self.assertEqual([(r["model"], r["effort"]) for r in p["stages"]],
+                         [("small", "high"), ("small", "medium"), ("large", "high"), ("small", "high")])
+        self.assertNotIn("EXAMPLE_KEY", str(p))
+        self.assertFalse(self.local.exists())
+        changes = dict(models={"newbrain": model}, brains=["claude", "newbrain"], workers=["newbrain"],
+                       chair="newbrain", chair_fallback=["claude"])
+        preview = self.post("settings/preview", dict(base_revision=rev, changes=changes))
+        self.assertFalse(self.local.exists())
+        self.post("settings/save", dict(base_revision=rev, preview_id=preview["preview_id"]), "wizard-save")
+        self.assertEqual(self.cfg["models"]["newbrain"]["model"], model["model"])
+        self.assertEqual(self.cfg["models"]["newbrain"]["effort"], model["effort"])
+        self.assertEqual(self.cfg["workers"], ["newbrain"])
+        self.assertEqual(self.cfg["brains"], ["claude", "newbrain"])
+        self.post("models/validate", dict(data, mid="another"), status=409)
+        self.assertEqual(self.post("topics/preview", self.draft())["discussion_calls"], 7)
+
+    def test_wizard_risk_and_effective_effort(self):
+        self.cfg["risk"]["block"].append("gemini")
+        rev = self.get("settings")["base_revision"]
+        def check(model, status=200):
+            return self.post("models/validate", dict(mid="demo", base_revision=rev, model=model), status=status)
+        mp = dict(interface="magpie", base_url="http://127.0.0.1:3425", model="gemini-demo", effort="high")
+        result = check(mp)
+        self.assertTrue(result["risk_blocks"])
+        self.assertTrue(all(not x["effort"] for x in result["stages"]))
+        self.assertTrue(check(dict(mp, model="auto/demo"))["risk_warnings"])
+        self.assertEqual(check(dict(mp, model="pick:deepseek"))["risk_blocks"], [])
+        agy = dict(interface="agy", model="Example (High)", effort="high")
+        self.assertTrue(all(not x["effort"] for x in check(agy)["stages"]))
+        self.assertIn("冲突", check(dict(agy, effort="medium"), 400)["error"])
+        other = dict(interface="anthropic-api", model="alpha", base_url="https://example.invalid",
+                     effort="high", api_key_env="DEMO_KEY")
+        self.assertTrue(all(not x["effort"] for x in check(other)["stages"]))
+        self.assertFalse(self.local.exists())
+
+    def test_wizard_rejects_unknown_fields_credentials_and_conflicts(self):
+        rev = self.get("settings")["base_revision"]
+        model = dict(interface="openai-api", model="alpha", base_url="https://one.invalid/v1", api_key_env="MY_KEY")
+        data = dict(base_revision=rev, mid="alpha", model=model)
+        for field in ("task_script", "exe", "api_key", "api_key_dpapi", "driver", "access", "share_files", "adapter"):
+            error = self.post("models/validate", dict(data, model={**model, field: SECRET}), status=400)
+            self.assertNotIn(SECRET, str(error))
+        for mid in ("human", "CLAUDE", "bad id", "x" * 33):
+            self.post("models/validate", dict(data, mid=mid), status=400)
+        self.post("models/validate", data, status=403, **{"X-Gosanke-Token": "wrong"})
+        other = dict(model, base_url="https://two.invalid/v1", api_key_env="my_key")
+        changes = dict(models={"alpha": model, "beta": other})
+        self.post("settings/preview", dict(base_revision=rev, changes=changes), status=400)
+        self.cfg["models"]["bound"] = model
+        rev = self.get("settings")["base_revision"]
+        self.post("models/validate", dict(data, base_revision=rev, model=other), status=400)
+        self.assertFalse(self.local.exists())
+
     def test_roster_and_history(self):
         self.cfg = config._project(config._merge_layer(config.snapshot_config(self.cfg), {
             "models": {"four": {"interface": "claude-cli", "display": "四号", "max_calls": 9}},
@@ -704,6 +1000,59 @@ lock.close()
                                                                          side_effect=change_during_lookup):
             self.post("topics/preview", self.draft(), status=409)
         self.assertFalse(api.previews.items)
+
+    def test_magpie_first_catalog_uses_only_default_local_gateway(self):
+        self.cfg["risk"]["block"].append("gemini")
+        names = ["route-a/alpha", "route-b/alpha", "route-a/alpha", "auto/beta", "vendor/gemini",
+                 "pick:unused", "https://example.invalid", "sk-private0123456789"]
+        with patch.object(magpie, "list_models", return_value=names) as listing, \
+                patch.object(magpie, "generate", side_effect=AssertionError("generation")):
+            self.post("models/magpie", {}, status=403, **{"X-Gosanke-Token": None})
+            for key in ("base_url", "api_key_env", "id", "model"):
+                self.post("models/magpie", {key: SECRET}, status=400)
+            listing.assert_not_called()
+            result = self.post("models/magpie", {})
+            listing.assert_called_once_with(dict(interface="magpie", base_url=magpie.DEFAULT_URL, access="text"))
+            self.assertNotIn(SECRET, str(result))
+            rows = result["entries"]
+            self.assertEqual([r["model"] for r in rows], ["route-a/alpha", "route-b/alpha", "auto/beta", "vendor/gemini"])
+            self.assertEqual([r["blocked"] for r in rows], [False, False, False, True])
+            self.assertEqual(rows[2]["risks"][0]["category"], "auto")
+            self.assertFalse(self.local.exists())
+            self.serve(include_local=False)
+            self.post("models/magpie", {}, status=403)
+            self.assertEqual(listing.call_count, 1)
+
+    def test_magpie_catalog_error_and_empty_directory(self):
+        with patch.object(magpie, "list_models", side_effect=magpie.GatewayError(SECRET)):
+            self.assertNotIn(SECRET, str(self.post("models/magpie", {}, status=502)))
+        with patch.object(magpie, "list_models", return_value=[]):
+            self.assertEqual(self.post("models/magpie", {})["entries"], [])
+
+    def test_separate_magpie_routes_keep_independent_roles_and_no_fallback(self):
+        revision = self.get("settings")["base_revision"]
+        routes = ["line-a/same", "line-b/same", "line-b/other"]
+        models = {f"magpie{i}": dict(interface="magpie", enabled=True, model=name, display=name,
+                                     base_url=magpie.DEFAULT_URL) for i, name in enumerate(routes, 1)}
+        with patch.object(magpie, "list_models", side_effect=AssertionError("unexpected lookup")):
+            for mid, model in models.items():
+                row = self.post("models/validate", dict(base_revision=revision, mid=mid, model=model))
+                self.assertEqual(row["capabilities"], ["text"])
+                self.assertEqual({s["model"] for s in row["stages"]}, {model["model"]})
+            changes = dict(models=models, brains=["magpie1", "magpie2"], workers=["magpie2", "magpie3"],
+                           chair="magpie1", chair_fallback=["magpie2"], mode="discuss")
+            p = self.post("settings/preview", dict(base_revision=revision, changes=changes))
+            self.post("settings/save", dict(base_revision=revision, preview_id=p["preview_id"]), "exact-magpie")
+        layer = config.read_json(self.local)
+        self.assertEqual(layer["workers"], changes["workers"])
+        self.assertEqual(layer["brains"], changes["brains"])
+        for mid, model in models.items():
+            actual = layer["models"][mid]
+            self.assertEqual(actual["access"], "text")
+            self.assertEqual(actual["model"], model["model"])
+            self.assertEqual(magpie.resolve_model(actual, models=routes).model, actual["model"])
+            others = [name for name in routes if name != actual["model"]]
+            self.assertFalse(magpie.resolve_model(actual, models=others).model)
 
     def test_provider_catalogue_read_only_and_no_key_echo(self):
         for interface, path in (("openai-api", "/models"), ("anthropic-api", "/v1/models")):

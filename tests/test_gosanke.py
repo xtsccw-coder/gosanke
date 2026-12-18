@@ -3146,6 +3146,8 @@ class TestReleasePrep(Base):
         self.assertEqual(errors, [])
         self.assertGreater(count, 40)
         self.assertNotIn("SELF_REL", vars(mod))
+        self.assertTrue((Path(cli.ROOT) / "LICENSE").is_file())
+        self.assertIn("MIT License", (Path(cli.ROOT) / "LICENSE").read_text(encoding="utf-8"))
 
         # 构造迷你仓库验证：JSON 双反斜杠盘符、.claude 私有子路径、仓外词表都能命中
         mini = self.tmp / "mini_repo"
@@ -3159,6 +3161,7 @@ class TestReleasePrep(Base):
             "k": "SECRET_TAG",
         })
         (mini / "bad.json").write_text(fake_bad, encoding="utf-8")
+        (mini / "config.local.json.teams.json").write_text("{}", encoding="utf-8")
         extra_pat = self.tmp / "extra_patterns.txt"
         extra_pat.write_text("# comment\n私有标签::SECRET_TAG\n", encoding="utf-8")
         mini_errors, _ = mod.check_hygiene(mini, extra_pat)
@@ -3166,6 +3169,7 @@ class TestReleasePrep(Base):
         self.assertIn("Windows 绝对盘符路径", joined)
         self.assertIn("本机 .claude 私有子路径", joined)
         self.assertIn("私有标签", joined)
+        self.assertIn("本机阵容模板不可发布", joined)
 
         # S3：tools/save-key.ps1 具备 UTF-8 BOM + CRLF 且在 Windows PowerShell 5.1 语法解析 0 错误
         ps1 = Path(cli.ROOT) / "tools" / "save-key.ps1"

@@ -103,8 +103,9 @@ def _prepare(cfg, title, project_dir, brief_text, overrides, fast):
         raise ValueError("议题模式或策略无效")
     preview = dict(title=title, project_dir=str(project), mode=mode, policy=policy, chair=chair,
                    finalizer=effective.get("finalizer") or chair, brains=list(reg.brains), workers=list(reg.workers),
-                   executors=list(reg.executors), max_calls=effective.get("max_calls", 40),
-                   critique=effective.get("critique", True))
+                   executors=list(reg.executors), reviewers=list(reg.reviewers), max_calls=effective.get("max_calls", 40),
+                   critique=effective.get("critique", True),
+                   discussion_calls=reg.discussion_calls(effective.get("critique", True)))
     preview.update(static_risks(effective, reg))
     return preview, over
 
