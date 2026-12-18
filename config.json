@@ -4,6 +4,7 @@
   "team_name": "gosanke 协商组",
   "brains": ["claude", "codex", "antigravity"],
   "workers": [],
+  "executors": null,
   "reviewers": "brains",
   "critique_peers": null,
   "max_parallel": 4,

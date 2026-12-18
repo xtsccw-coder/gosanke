@@ -188,7 +188,7 @@ class Orchestrator:
         return limit is None or self.st["counters"]["members"].get(mid, 0) < limit
 
     def candidates(self) -> list[str]:
-        return [m for m in self.registry.candidates[:-1] if self.usable(m)]
+        return [m for m in self.registry.executors if self.usable(m)]
 
     def available(self) -> list[str]:
         return [m for m in self.registry.brains if self.usable(m)]
@@ -229,7 +229,7 @@ class Orchestrator:
             self.warn(f"预算预警：{n} 个大脑预计需要 {base} 次调用，一轮修订另需 {n} 次，"
                       f"合计 {base + n} 次，超过本议题上限 {limit}。")
         seen = {}
-        for mid in self.registry.candidates[:-1]:
+        for mid in self.registry.participants:
             entry = self.registry.models[mid]
             mc = entry.settings
             route = str(mc.get("base_url") or mc.get("gateway_default_url") or mc.get("gateway_conf")
@@ -399,7 +399,8 @@ class Orchestrator:
             submitted = self._submitted()
             if peers is None:
                 peers = self.st.get("critique_assignments", {}).get(member, [m for m in submitted if m != member])
-        return normalize(phase, raw, mode=self.mode, enabled=self.candidates(), registry=self.registry,
+        enabled = [m for m in self.registry.participants if self.usable(m)]
+        return normalize(phase, raw, mode=self.mode, enabled=enabled, registry=self.registry,
                          reviewer_of=self.cfg.get("reviewer_of", {}), peers=peers, submitted=submitted, member=member)
 
     def _spec(self, m: str, key: str, phase: str, prompt: str, prompt_file: Path, out_file: Path,
@@ -508,14 +509,12 @@ class Orchestrator:
         if phase in ("execute", "review"):
             tid = ctx.get("task_id") or (key.split(":")[1] if ":" in key else None)
             task = self.st["tasks"].get(tid)
-            if m not in self.registry.candidates or m == "human":
-                return None
             if phase == "review":
                 if m not in self.registry.reviewers:
                     return None
                 if task and not can_review(task, m, self.canonical(task.get("executor") or task["owner"]), self.registry):
                     return None
-            elif task and not can_execute(task, self.registry.models[m].capabilities):
+            elif m not in self.registry.executors or (task and not can_execute(task, self.registry.models[m].capabilities)):
                 return None
         elif m not in self.registry.brains or (phase == "vote" and m == self.plan_author()):
             return None
@@ -550,7 +549,7 @@ class Orchestrator:
                 return data
         member = self.runners[m]
         # v2 的力工池只限制临时求助。旧力工的正式执行继续受原池上限约束。
-        labor_phase = phase if m in self.legacy_workers and m not in self.registry.brains else None
+        labor_phase = phase if m in self.registry.legacy_limits and m not in self.registry.brains else None
         scope = None
         tid = None
         if phase == "execute":
@@ -1428,8 +1427,8 @@ class Orchestrator:
 
     def model_roster(self) -> str:
         reg, counts = self.registry, self.st["counters"]
-        lines = ["|规范 ID|显示名|角色|接口|配置型号 / 已解析型号|文|读|写|命令|执行强度|已用|上限|剩余|状态备注|",
-                 "|" + "---|" * 14]
+        lines = ["|规范 ID|显示名|角色|接口|配置型号 / 已解析型号|文|读|写|命令|执行强度|已用|上限|剩余|可领执行任务|状态备注|",
+                 "|" + "---|" * 15]
         resolved = {}
         for rec in self.st["results"].values():
             model = (rec.get("usage") or {}).get("model")
@@ -1438,7 +1437,7 @@ class Orchestrator:
         for req in self.st["labor"]:
             if req.get("model"):
                 resolved[req["worker"]] = req["model"]
-        for mid in reg.candidates[:-1]:
+        for mid in reg.participants:
             entry = reg.models[mid]
             mc = entry.settings
             role = ("兼任（大脑/力工）" if mid in reg.brains and mid in reg.workers else
@@ -1455,7 +1454,7 @@ class Orchestrator:
                 model = json.dumps(self.cfg["models"][mid]["model"], ensure_ascii=False)
             row = [mid, mc.get("display", mid), role, entry.interface, f"{model} / {resolved.get(mid, '未知')}",
                    *caps, per_kind(mc.get("effort"), "execute", "默认"), used, "不限" if limit is None else limit,
-                   remaining, status]
+                   remaining, "是" if mid in reg.executors and self.usable(mid) else "否", status]
             lines.append("|" + "|".join(str(v).replace("|", "｜").replace("\n", " ") for v in row) + "|")
         total, limit = counts["total"], self.st["max_calls"]
         usage = self.st.get("labor_usage", {})
@@ -1692,13 +1691,17 @@ class Orchestrator:
         o = self.canonical(t.get("executor") or t["owner"])
         if o == "human":
             return o
-        if o not in self.registry.candidates or not can_execute(t, self.registry.models[o].capabilities):
+        if o not in self.registry.executors or not can_execute(t, self.registry.models[o].capabilities):
             return None
         if self.usable(o):
             return o
-        if o not in self.registry.brains:
-            return None
-        available = self.available()
+        if self.cfg.get("executors") is None:
+            # 旧议题只在大脑缺席时顺延给其他大脑。
+            if o not in self.registry.brains:
+                return None
+            available = self.available()
+        else:
+            available = self.candidates()
         order = [*self.cfg.get("executor_order", []), *available]
         candidates = [m for m in order if m in available and can_execute(t, self.registry.models[m].capabilities)]
         if not candidates:
@@ -1716,7 +1719,7 @@ class Orchestrator:
             c = self.canonical(mid)
             if (c and self.usable(c) and c not in t.get("review_skip", [])
                     and can_review(t, c, executor, self.registry)
-                    and (c not in self.legacy_workers or c in self.registry.brains or not self.labor_full("review"))):
+                    and (c not in self.registry.legacy_limits or c in self.registry.brains or not self.labor_full("review"))):
                 return c
         return None
 
@@ -1860,7 +1863,7 @@ class Orchestrator:
             data = saved["data"]
         elif active.get("stage") == "started" or saved:
             data = None  # 上一次已经派活，回执不完整，先核实改动。
-        elif (owner not in self.registry.candidates or owner not in self.runners
+        elif (owner not in self.registry.executors or owner not in self.runners
               or not can_execute(t, self.registry.models[owner].capabilities)):
             data = None  # 恢复时权限收紧，保留现场交主人核实。
         else:
@@ -1909,7 +1912,7 @@ class Orchestrator:
     def invoke_labor_agent(self, worker: str, key: str, ctx: dict, out_rel: str, active: dict) -> dict | None:
         """兼容旧入口。仅转发已有写权限的力工，不能借旧前缀扩大权限。"""
         mid = self.canonical("labor:" + worker)
-        if (mid not in self.registry.workers or not self.usable(mid)
+        if (mid not in self.registry.workers or mid not in self.registry.executors or not self.usable(mid)
                 or "write" not in self.registry.models[mid].capabilities):
             return {"status": "blocked", "summary": f"力工 {worker} 不可用或没有写权限"}
         return self.invoke(mid, "execute", key, ctx, out_rel, guard_project=False, active=active)

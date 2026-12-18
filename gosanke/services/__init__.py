@@ -33,7 +33,7 @@ def capabilities(cfg: dict) -> dict:
         "schema_version": 2, "kinds": [*KINDS, "default"], "efforts": list(EFFORTS),
         "interfaces": {k: sorted(v) for k, v in INTERFACES.items()},
         "brains": list(reg.brains), "workers": list(reg.workers), "brain_count": reg.brain_count,
-        "candidates": list(reg.candidates), "chair_order": list(reg.chair_order),
+        "executors": list(reg.executors), "candidates": list(reg.candidates), "chair_order": list(reg.chair_order),
         "finalizer_order": list(reg.finalizer_order), "reviewers": list(reg.reviewers),
         "models": {i: {"display": entry.settings.get("display", i), "interface": entry.interface,
                        "enabled": entry.enabled, "max_calls": entry.settings.get("max_calls"),
@@ -103,7 +103,8 @@ def _prepare(cfg, title, project_dir, brief_text, overrides, fast):
         raise ValueError("议题模式或策略无效")
     preview = dict(title=title, project_dir=str(project), mode=mode, policy=policy, chair=chair,
                    finalizer=effective.get("finalizer") or chair, brains=list(reg.brains), workers=list(reg.workers),
-                   max_calls=effective.get("max_calls", 40), critique=effective.get("critique", True))
+                   executors=list(reg.executors), max_calls=effective.get("max_calls", 40),
+                   critique=effective.get("critique", True))
     preview.update(static_risks(effective, reg))
     return preview, over
 
@@ -150,7 +151,7 @@ def decide(topic: Topic, action: str, *, text="", member_id=None, pending_id=Non
             reg = ModelRegistry.from_config(topic.config())
             if member_id:
                 mid = canonical_id(member_id, reg.models, reg.workers)
-                if mid not in reg.candidates[:-1]:
+                if mid not in reg.participants:
                     raise ValueError("要恢复的成员未启用或不存在")
                 gone = [mid]
             else:

@@ -487,7 +487,7 @@
   const sidebarButton = () => ib("sidebar","left",L("议题列表","Topics"));
   const settingsLabel = () => L("设置","Settings");
   const newLabel = () => L("新建议题","New topic");
-  const roleLabel = k => k === "brains" ? L("大脑","Brains") : T("labor");
+  const roleLabel = k => k === "executors" ? L("可领执行任务","Eligible executors") : k === "brains" ? L("大脑","Brains") : T("labor");
   const no = () => L("取消","Cancel");
   const back = () => L("返回修改","Back to edit");
   const details = (label,html,id="") => `<details data-fold="${esc(id)}"><summary>${esc(label)}</summary>${html}</details>`;
@@ -934,14 +934,20 @@
       ${creating()?"":button("add",L("添加模型","Add model"),"btn","","add")}</div>${table(fields,rows)}
       <small>${L("点击名称或强度编辑。兼任两种角色的模型共用一份额度。","Select a name or effort to edit. Dual roles share one call limit.")}</small>`;
   }
+  const participants = () => [...new Set([...draft.brains,...draft.workers])].filter(id=>enabled(draft.models[id]));
   function rolesForm() {
     const d=draft, brains=activeIds("brains");
     const options=Object.fromEntries(brains.map(id=>[id,nameOf(id)]));
-    const choices=["brains","workers"].map(k=>`<div><h3>${roleLabel(k)}</h3>${Object.entries(d.models).map(([id,m],i)=>
-      check(k+i,nameOf(id),d[k].includes(id),`data-role="${k}" ${attr(id)} ${enabled(m)?"":"disabled"}`)).join("")}</div>`).join("");
+    const all=participants();
+    const choices=["brains","workers","executors"].map(k=>`<div><h3>${roleLabel(k)}</h3>${Object.entries(d.models).map(([id,m],i)=>{
+      const eligible=k==="executors"?all.includes(id):enabled(m);
+      return check(k+i,nameOf(id),(d[k]??all).includes(id),`data-role="${k}" ${attr(id)} ${eligible?"":"disabled"}`);
+    }).join("")}</div>`).join("");
     const order=d.chair_fallback||[];
     const remaining=brains.filter(id=>id!==d.chair&&!order.includes(id));
-    return `<div class="grid">${choices}</div><small>${L("至少两名可用大脑。力工可为空，兼任共用额度。","At least two available brains. Workers are optional. Dual roles share a budget.")}</small>
+    return `<div class="grid roleChoices">${choices}</div>
+      ${check("allExecutors",L("默认允许全体大脑和力工领执行任务","Allow all brains and workers by default"),d.executors==null)}
+      <small>${L("至少两名可用大脑。兼任共用额度。自选执行者时，工作模式至少需要一位可写成员。审查人另按审查名单确定。","At least two available brains. Dual roles share a budget. A custom list needs a writer in work mode. Reviewers are selected separately.")}</small>
       <div class="grid">${select("chair",T("chair"),d.chair,options)}${select("finalizer",L("收尾核验人","Final verifier"),d.finalizer,{"":T("chair"),...options})}</div>
       <h3>${L("主席顺延","Chair succession")}</h3>
       ${order.map((id,i)=>row(`${i+1}. ${esc(nameOf(id))}${gap}${ib("up","up",L("上移","Move up"),attr(i)+(i?"":" disabled"))}
@@ -997,6 +1003,10 @@
   }
   function normalizeRoles() {
     const available=activeIds("brains");
+    if (draft.executors!=null) {
+      const all=participants();
+      draft.executors=draft.executors.filter(id=>all.includes(id));
+    }
     if (!available.includes(draft.chair)) draft.chair=[...draft.chair_fallback,...available].find(id=>available.includes(id))||"";
     draft.chair_fallback=draft.chair_fallback.filter(id=>available.includes(id)&&id!==draft.chair);
     if (!available.includes(draft.finalizer)) draft.finalizer="";
@@ -1260,7 +1270,7 @@
     preview=p;
     const summary=[[T("project"),p.project_dir],[L("运行模式","Mode"),TM("mode",p.mode)+" · "+(p.mode==="work"?TM("policy",p.policy):"—")],
       [T("budget"),p.max_calls],[T("step_critique"),p.critique?L("开启","On"):L("关闭","Off")],
-      ...["brains","workers"].map(k=>[roleLabel(k),p[k].map(nameOf).join(", ")||"—"]),
+      ...["brains","workers","executors"].map(k=>[roleLabel(k),p[k].map(nameOf).join(", ")||"—"]),
       [T("chair"),nameOf(p.chair)],[L("收尾核验人","Final verifier"),nameOf(p.finalizer)]];
     showDialog(L("预览议题","Preview topic"),`<h2>${esc(p.title)}</h2>
       <dl>${summary.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
@@ -1426,7 +1436,11 @@
   }
   function changeConfig(el) {
     const k=el.id;
-    if (el.dataset.role) {
+    if (k==="allExecutors") {
+      draft.executors=el.checked?null:participants();
+      refreshConfig();
+    } else if (el.dataset.role) {
+      if (el.dataset.role==="executors") draft.executors??=participants();
       role(el.dataset.role,el.dataset.value,el.checked);
       normalizeRoles(); refreshConfig();
     } else if (["mode","policy","chair","finalizer","team_name","critique","max_calls","max_parallel","critique_peers"].includes(k)) {
@@ -1539,7 +1553,7 @@
       case "apply": return applyModel();
       case "delete":
         delete draft.models[edit.id];
-        for (const k of ["brains","workers","reviewers"]) if (Array.isArray(draft[k])) role(k,edit.id,false);
+        for (const k of ["brains","workers","executors","reviewers"]) if (Array.isArray(draft[k])) role(k,edit.id,false);
         normalizeRoles(); modal.close(); return refreshConfig();
       case "match": return modelPreview();
       case "restore": return reviewBackup(value);

@@ -180,6 +180,7 @@ td .avatar {flex:none}
 .workspace .box td:nth-child(3) {min-width:140px}
 .box h3,dialog h3 {margin:16px 0 8px}
 .grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:0 20px}
+.roleChoices {grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
 label {display:block;font-size:var(--sm);font-weight:500;margin:14px 0 8px}
 input,select,textarea {display:block;width:100%;background:var(--surface);border:1px solid var(--edge);border-radius:var(--r);padding:8px 10px;min-height:36px;font-size:var(--sm);font-weight:400;min-width:0}
 label:not(.check,.search)>:is(input,select,textarea) {margin-top:6px}

@@ -35,7 +35,7 @@ gosanke status "缓存方案"
 - `models` 是以 ID 为键的清单。新条目填写 `interface`，API 还要填型号和密钥来源。ID 用字母或数字开头，可带 `_` 和 `-`，最长 32 个字符，忽略大小写后须唯一。`display` 只影响显示。
 - `brains`、`workers` 是两份有序 ID 名单。默认大脑为 `["claude","codex","antigravity"]`，力工为 `[]`。未入选或 `enabled: false` 的模型不参与。兼任只记一份个人 `max_calls`，仍计入全局预算。
 - `chair`、候补 `chair_fallback` 和收尾人 `finalizer` 从大脑里选。`reviewers` 默认是 `"brains"`，也可列出 ID，把具备写权限的力工纳入审查。执行者和此前写过同一任务的人不能自审。
-- v2 的 `labor.enabled` 控制协商期临时求助，默认关闭。单阶段和累计上限为 `max_per_phase`、`max_total`。正式派工看 `workers` 和能力。`--no-labor` 会同时清空本次力工名单并关闭求助。
+- v2 的 `labor.enabled` 控制协商期临时求助，默认关闭。单阶段和累计上限为 `max_per_phase`、`max_total`。`--no-labor` 会同时清空本次力工名单并关闭求助。
 
 例如，保留公开默认中的两位大脑，只调整 Codex 的审查强度。只写变化的字段即可。
 
@@ -47,6 +47,12 @@ gosanke status "缓存方案"
   "models": {"codex": {"effort": {"review": "xhigh"}}}
 }
 ```
+
+### 谁能领执行任务
+
+在“设置 → 成员与分工”勾选“可领执行任务”，或在 v2 配置中写入 `"executors": ["codex"]`。这样只有 Codex 能接模型任务，其他大脑仍可协商、当主席和审查。审查名单由 `reviewers` 决定，默认是全体大脑。
+
+省略此设置时，默认允许所有已启用的大脑和力工。用 `null` 可以恢复默认。自选名单时，`work` 模式至少需要一位有额度且能写入的成员。计划和改派都要匹配名单与任务能力，`executor_order` 仅决定改派优先级。需要人处理的任务仍可交给 `human`。
 
 ### 六类接口和思考强度
 

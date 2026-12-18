@@ -259,9 +259,8 @@ def cmd_doctor(cfg, *, offline=False) -> int:
     print(f"记录目录：{root}（{'可写或可创建' if ok_all else '不可写'}）")
     pool = LaborPool(cfg)
     statuses = []
-    for mid in reg.candidates:
-        if mid == "human":
-            continue
+    print("可领执行任务：" + ("、".join(reg.executors) or "（无）"))
+    for mid in reg.participants:
         mc = cfg["models"][mid]
         models = None
         if not offline and mc["interface"] == "magpie":

@@ -970,11 +970,11 @@ def make_members(cfg: dict) -> dict[str, Member]:
         cfg = apply_overrides(cfg)
     registry = ModelRegistry.from_config(cfg)
     out = {}
-    for mid in registry.candidates[:-1]:
+    for mid in registry.participants:
         mc = cfg["models"][mid]
         cls = MEMBER_CLASSES.get(mc["interface"])
         if cls in (MagpieMember, OpenAIAPIMember, AnthropicAPIMember):
-            if mid in cfg.get("_legacy_workers", ()):
+            if mid in registry.legacy_limits:
                 mc = {"timeout_sec": cfg.get("labor", {}).get("timeout_sec", 900), **mc}
             out[mid] = cls(mid, mc, risk=magpie.policy(cfg))
         elif cls is not None:

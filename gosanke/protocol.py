@@ -290,7 +290,7 @@ def validate_plan(data: dict, *, enabled: list[str] | None = None, labor_ids: li
                   reviewer_of: dict | None = None, registry: ModelRegistry | None = None) -> tuple[list, list]:
     reviewer_of = reviewer_of or {}
     if enabled is None:
-        enabled = ([mid for mid in registry.candidates[:-1] if registry.models[mid].settings.get("max_calls") != 0]
+        enabled = ([mid for mid in registry.participants if registry.models[mid].settings.get("max_calls") != 0]
                    if registry else list(MEMBER_IDS))
     workers = registry.workers if registry else tuple("labor:" + i for i in labor_ids or [])
     ids = registry.models if registry else [*enabled, *workers]
@@ -333,7 +333,9 @@ def validate_plan(data: dict, *, enabled: list[str] | None = None, labor_ids: li
             errors.append(f"{tid} 只有 write 任务可指定允许修改的 files")
         elif owner == "human":
             t["reviewer"] = None
-        elif registry and (owner not in registry.candidates or owner not in enabled):
+        elif registry and owner not in registry.executors:
+            errors.append(f"{tid} 的 owner 不在执行者名单 executors 中：{t['owner']}")
+        elif registry and owner not in enabled:
             errors.append(f"{tid} 的 owner 不可用：{t['owner']}")
         elif registry and not can_execute(t, registry.models[owner].capabilities):
             errors.append(f"{tid} 的 owner {owner} 能力不足，不能执行 {t['kind']} 或所需命令")

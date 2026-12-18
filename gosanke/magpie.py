@@ -255,7 +255,7 @@ def static_risks(cfg, registry) -> dict:
     """静态预览不联网，pick: 在现查到真实型号后再作判定。"""
     risk = policy(cfg)
     result = {"risk_warnings": [], "risk_blocks": []}
-    for mid in registry.candidates[:-1]:
+    for mid in registry.participants:
         mc = registry.models[mid].settings
         names = mc.get("model", "")
         for name in dict.fromkeys(names.values() if isinstance(names, Mapping) else [names]):

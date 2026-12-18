@@ -125,6 +125,7 @@ def _local_config_paths(base_path: Path) -> list[Path]:
 
 _V1_INTERFACES = dict(zip(MEMBER_IDS, ("claude-cli", "codex-cli", "agy")))
 _WORKER_KINDS = {"magpie": "magpie", "openai": "openai-api"}
+_V2_ROLES = {"models", "brains", "workers", "executors"}
 
 
 def _object(value, name):
@@ -157,16 +158,22 @@ def _normalize_layer(layer: dict, base: dict | None = None, *, snapshot=False) -
     labor = _object(out.setdefault("labor", {}), "labor")
     risk = _object(out.setdefault("risk", {}), "risk")
     old = "members" in out or "workers" in labor
-    new = bool({"models", "brains", "workers"} & out.keys())
+    new = bool(_V2_ROLES & out.keys())
     version = out.get("schema_version", 2 if new else 1)
     if type(version) is not int or version not in (1, 2):
         raise ValueError("schema_version 只能是 1 或 2")
     if (old and version == 2) or (new and version == 1):
-        raise ValueError("同一层不能混写 v1 角色字段 members/labor.workers 与 v2 models/brains/workers")
+        raise ValueError("同一层不能混写 v1 角色字段 members/labor.workers 与 v2 models/brains/workers/executors")
     if "enabled" in labor and type(labor["enabled"]) is not bool:
         raise ValueError("labor.enabled 必须为布尔值")
     if "_legacy_workers" in out and not snapshot:
         raise ValueError("_legacy_workers 是快照内部字段")
+    if "_migrated_workers" in out:
+        migrated = out["_migrated_workers"]
+        if version != 2 or not isinstance(migrated, list):
+            raise ValueError("_migrated_workers 必须是 v2 迁移的力工 ID 列表")
+        for mid in migrated:
+            validate_id(mid)
     models = _object(out.setdefault("models", {}), "models")
     for mid, mc in models.items():
         internal = snapshot and mid in out.get("_legacy_workers", ())
@@ -365,7 +372,9 @@ def _project(cfg: dict) -> dict:
     labor = cfg["labor"]
     labor["exclude"] = cfg["risk"]["block"]
     rows = []
-    for mid in cfg["workers"]:
+    # 只在旧版兼容视图保留迁移时已停用的示例行。重新启用仍需显式加入 workers。
+    disabled = [i for i in cfg.get("_migrated_workers", ()) if i in cfg["models"] and not cfg["models"][i]["enabled"]]
+    for mid in dict.fromkeys([*cfg["workers"], *disabled]):
         mc = cfg["models"][mid]
         kind = mc["interface"]
         if kind in _WORKER_KINDS.values():
@@ -391,7 +400,7 @@ _TOPIC_FIELDS = {
     "schema_version", "mode", "policy", "chair", "chair_fallback", "finalizer", "critique", "parallel",
     "max_revisions", "max_rework", "max_calls", "call_retries", "invalid_json_retries", "executor_order",
     "reviewer_of", "reviewers", "critique_peers", "max_parallel", "team_name", "brains", "workers",
-    "members", "models", "labor",
+    "members", "models", "labor", "executors",
 }
 _MODEL_FIELDS = {"model", "effort", "timeout_sec", "max_calls", "enabled", "display", "note", "min_interval_sec"}
 _LABOR_FIELDS = {"enabled", "max_total", "max_per_phase", "timeout_sec"}
@@ -400,6 +409,8 @@ _LABOR_FIELDS = {"enabled", "max_total", "max_per_phase", "timeout_sec"}
 def validate_overrides(cfg: dict, overrides: dict, *, historical=False) -> dict:
     """CLI 与网页写入走同一白名单。旧议题中已废弃的安全布尔量只读入供收紧和差异提示。"""
     over = copy.deepcopy(_object(overrides, "议题覆盖"))
+    if "_migrated_workers" in over:
+        raise ValueError("议题不能改写力工迁移记录")
 
     def allowed(d, keys, prefix):
         for k in _object(d, prefix):
@@ -408,7 +419,7 @@ def validate_overrides(cfg: dict, overrides: dict, *, historical=False) -> dict:
 
     # 旧立项流程会在覆盖文件中重复记录目录。无快照或全局迁移后仍只认可信来源。
     repeated = set()
-    if historical and not ({"models", "brains", "workers"} & over.keys()) and over.get("schema_version", 1) == 1:
+    if historical and not (_V2_ROLES & over.keys()) and over.get("schema_version", 1) == 1:
         for key in ("record_root", "index_file"):
             if key in cfg and over.get(key) == cfg[key]:
                 repeated.add(key)
@@ -466,7 +477,7 @@ def _topic_config(topic_dir: Path, latest: dict):
     patch = validate_overrides(origin, read_json(over) if over.exists() else {}, historical=True)
     before = _merge_layer(origin, patch)
     # 无快照的旧议题没有授权过内置工具，即使全局已经迁到 v2，也不能凭新默认提权。
-    if (frozen is None and not ({"brains", "workers", "models"} & patch.keys())
+    if (frozen is None and not (_V2_ROLES & patch.keys())
             and patch.get("schema_version", 1) == 1):
         for model in before["models"].values():
             if model["interface"] == "magpie" and model["adapter"] == "builtin":

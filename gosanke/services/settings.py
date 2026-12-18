@@ -18,7 +18,7 @@ from ..topic import MODE_TEXT, POLICY_TEXT
 from ..web_security import Conflict, PREVIEW_TTL, Previews, audit, check_audit
 from ..winutil import NamedMutex, topic_mutex_name
 
-COMMON = {"brains", "workers", "chair", "chair_fallback", "finalizer", "reviewers", "critique_peers",
+COMMON = {"brains", "workers", "executors", "chair", "chair_fallback", "finalizer", "reviewers", "critique_peers",
           "max_parallel", "max_calls", "critique", "team_name", "policy", "mode", "labor", "models"}
 _LABOR = {"enabled", "max_per_phase", "max_total"}
 _TOPIC_MODEL = {"display", "enabled", "model", "effort", "max_calls", "note", "min_interval_sec"}
@@ -86,7 +86,9 @@ def _validate_model(old, mc, topic):
 def validate_changes(cfg, changes, *, topic=False):
     _fields(changes, COMMON if topic else COMMON | {"risk"})
     for key, value in changes.items():
-        if key in ("brains", "workers", "chair_fallback", "reviewers"):
+        if key == "executors" and value is None:
+            continue
+        if key in ("brains", "workers", "executors", "chair_fallback", "reviewers"):
             if key != "reviewers" or value != "brains":
                 _strings(value)
         elif key in ("chair", "finalizer", "team_name", "mode", "policy"):
@@ -137,6 +139,8 @@ def _review(cfg, changes):
         raise ValueError("候补主席须为已启用大脑")
     if isinstance(changes.get("reviewers"), list) and set(changes["reviewers"]) - set(reg.reviewers):
         raise ValueError("审查人没有对应权限")
+    if set(changes.get("executors") or []) - set(reg.executors):
+        raise ValueError("执行者须为已启用的大脑或力工")
     for mc in cfg["models"].values():
         if mc["interface"] == "agy":
             for kind in KINDS:
@@ -222,10 +226,12 @@ def _candidate(cfg, raw, changes):
     base = config.snapshot_config(cfg)
     patch = copy.deepcopy(changes)
     # 仅在需要新角色字段时把旧层转换为 v2；不把全局默认值或兼容视图整份写回。
-    if {"models", "brains", "workers"} & patch.keys() or "enabled" in patch.get("labor", {}):
+    if config._V2_ROLES & patch.keys() or "enabled" in patch.get("labor", {}):
         if "members" in local or "workers" in local.get("labor", {}) or local.get("schema_version") == 1:
             local = config._normalize_layer(local, base)
-            local.pop("_legacy_workers", None)
+            if migrated := local.pop("_legacy_workers", None):
+                base["_legacy_workers"] = []
+                base["_migrated_workers"] = local["_migrated_workers"] = migrated
             local.update(brains=cfg["brains"], workers=cfg["workers"])
         local["schema_version"] = 2
     for mid, mc in list(patch.get("models", {}).items()):
@@ -238,7 +244,7 @@ def _candidate(cfg, raw, changes):
                     or any(old.get(k) or local["models"][mid].get(k) for k in _PROTECTED_MODEL)):
                 raise ValueError("继承或受保护的模型只能停用")
             del local["models"][mid], base["models"][mid], patch["models"][mid]
-            for role in ("brains", "workers", "chair_fallback", "reviewers"):
+            for role in ("brains", "workers", "executors", "chair_fallback", "reviewers", "_migrated_workers"):
                 if isinstance(base.get(role), list) and mid in base[role] and role not in changes:
                     patch[role] = [i for i in patch.get(role, base[role]) if i != mid]
         elif old:

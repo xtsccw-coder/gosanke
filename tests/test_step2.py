@@ -311,6 +311,36 @@ class Step2(unittest.TestCase):
         self.assertEqual(self.restart().st["counters"], {"total": 2, "members": {"b1": 2}})
         self.assertNotIn("b1", o.available())
 
+    def test_executors_filter_owners_but_keep_chair_and_reviewers(self):
+        o = self.make(workers=["b1", "w"], executors=["w", "b1"], plan=[task("b1", reviewer="b0")])
+        self.assertEqual(o.registry.candidates, ("w", "b1", "human"))
+        self.assertEqual(o.registry.reviewers, ("b0", "b1", "b2"))
+        for owner in ("b0", "b2"):
+            errors, _ = validate_plan({"tasks": [task(owner)]}, registry=o.registry)
+            self.assertIn("executors", errors[0])
+            self.assertIsNone(o.resolve_owner(task(owner)))
+            self.assertIsNone(o.invoke(owner, "execute", "execute:T1:a1", {}, "unused"))
+        for owner in ("human", "w", "labor:b1"):
+            self.assertFalse(validate_plan({"tasks": [task(owner)]}, registry=o.registry)[0])
+        self.assertEqual(o.run(), "done")
+        prompt = self.members["b0"].calls_for("synthesize")[0].prompt
+        self.assertIn("取 w / b1 / human 之一", prompt)
+        self.assertIn("可领执行任务", prompt)
+        self.assertRegex(prompt, r"\|b0\|[^\n]*\|否\|可用\|")
+        self.assertRegex(prompt, r"\|b1\|[^\n]*\|是\|可用\|")
+        self.assertTrue(self.members["b0"].calls_for("review"))
+        self.assertFalse(self.members["b0"].calls_for("execute"))
+
+    def test_reassignment_only_uses_eligible_executors(self):
+        o = self.make(workers=["w"], executors=["b1", "w", "b2"], executor_order=["b0", "b2"])
+        o.st["absent"]["b1"] = "离线"
+        self.assertEqual(o.resolve_owner(task("b1")), "b2")
+        o.st["absent"]["b2"] = "离线"
+        self.assertEqual(o.resolve_owner(task("b1")), "w")
+        o.st["absent"]["w"] = "离线"
+        self.assertIsNone(o.resolve_owner(task("b1")))
+        self.assertEqual(o.resolve_owner(task("human")), "human")
+
     def test_reassignment_never_reviews_own_previous_work(self):
         o = self.make(workers=["b1"])
         row = task("b1", reviewer="b2", history=[{"executor": "labor:b1", "attempt": 1}])
@@ -379,6 +409,13 @@ class Step2(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         services.decide(self.topic, "revive", member_id=invalid)
                 self.assertEqual(services.decide(self.topic, "revive", member_id="b1")["phase"], "propose")
+
+    def test_migration_preserves_worker_limits_without_charging_new_workers(self):
+        o = self.make(workers=["w", "b1"], executors=["b1", "w"], _migrated_workers=["w"],
+                      plan=[task("w"), task("b1", id="T2", depends=["T1"])])
+        self.assertEqual(o.run(), "done")
+        self.assertEqual(o.st["labor_usage"]["execute"], 1)
+        self.assertEqual([a["member"] for a in o.st["call_attempts"] if a["labor_phase"] == "execute"], ["w"])
 
     def test_legacy_worker_is_separate_from_same_named_brain(self):
         self.make()

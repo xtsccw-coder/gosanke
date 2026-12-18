@@ -88,6 +88,8 @@ class ModelRegistry:
     chair_order: tuple[str, ...]
     finalizer_order: tuple[str, ...]
     reviewers: tuple[str, ...]
+    executors: tuple[str, ...]
+    legacy_limits: frozenset[str]
 
     @classmethod
     def from_config(cls, cfg: dict) -> ModelRegistry:
@@ -117,11 +119,27 @@ class ModelRegistry:
         review = cfg.get("reviewers", "brains")
         reviewers = brains if review == "brains" else selected("reviewers", review)
         reviewers = tuple(i for i in reviewers if i in brains or i in workers and "write" in models[i].capabilities)
-        return cls(MappingProxyType(models), brains, workers, chairs, finals, reviewers)
+        participants = _ordered((*brains, *workers))
+        executors = participants
+        if cfg.get("executors") is not None:
+            executors = tuple(i for i in selected("executors", cfg["executors"]) if i in participants)
+            if cfg.get("mode", "work") == "work" and not any(
+                    "write" in models[i].capabilities and models[i].settings.get("max_calls") != 0
+                    for i in executors):
+                raise ValueError("work 模式的 executors 至少需要一个已启用、有额度且具备 write 能力的大脑或力工")
+        # 迁移后的模型按 v2 校验，只有原力工的超时和计费仍沿用旧规则。
+        legacy = frozenset((*cfg.get("_legacy_workers", ()), *cfg.get("_migrated_workers", ())))
+        return cls(MappingProxyType(models), brains, workers, chairs, finals, reviewers, executors,
+                   legacy.intersection(workers))
+
+    @property
+    def participants(self) -> tuple[str, ...]:
+        """协商、协助和审查仍可使用执行名单以外的成员。"""
+        return _ordered((*self.brains, *self.workers))
 
     @property
     def candidates(self) -> tuple[str, ...]:
-        return _ordered((*self.brains, *self.workers, "human"))
+        return (*self.executors, "human")
 
     def available_brains(self, state: dict | None = None) -> tuple[str, ...]:
         state = state or {}

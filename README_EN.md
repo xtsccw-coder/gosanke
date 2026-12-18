@@ -48,6 +48,12 @@ This local override selects two default brains and changes only the Codex review
 }
 ```
 
+### Who can take tasks
+
+Use **Settings → Roles & chair → Eligible executors** or set `"executors": ["codex"]` in a v2 configuration layer. In this example only Codex can take model assignments. Other brains can still deliberate, chair and review. The separate `reviewers` setting defaults to all brains.
+
+Omit the field to allow all enabled brains and workers by default. Set it to `null` to restore that default. In `work` mode a custom list must include at least one enabled writer with calls available. Plans and reassignments must respect both the list and task capabilities. `executor_order` only prioritizes eligible replacements. Tasks can always go to `human`.
+
 ### Six interfaces and reasoning effort
 
 Use a single `effort` such as `"high"` or a stage map such as `{"deliberate":"high","execute":"medium","review":"xhigh","assist":"low"}`. The stages cover deliberation, execution, review and finalization, and temporary assistance. Lookup uses the stage, then `default`. Assistance also falls back to `deliberate`. The same structure works for `model`, `timeout_sec` and `sandbox`. Common levels are `low / medium / high / xhigh / max`. Check model support or leave effort empty. An HTTP 400 is reported without silently dropping fields and retrying.

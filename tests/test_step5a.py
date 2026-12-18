@@ -352,6 +352,25 @@ class Workbench(unittest.TestCase):
         self.assertNotIn("extra", config.read_json(self.local)["models"])
         self.assertEqual(self.cfg["workers"], [])
 
+    def test_executor_settings_and_topic_preview(self):
+        self.local.write_text('{"members": {"codex": {}}}', encoding="utf-8")
+        rev = self.get("settings")["base_revision"]
+        for ids in ([], "codex", ["missing"], ["human"]):
+            self.post("settings/preview", dict(base_revision=rev, changes={"executors": ids}), status=400)
+        p = self.post("settings/preview", dict(base_revision=rev, changes={"executors": ["codex"]}))
+        self.assertIn("executors", [change["path"] for change in p["changes"]])
+        self.post("settings/save", dict(preview_id=p["preview_id"], base_revision=rev), "save-executors")
+        local = config.read_json(self.local)
+        self.assertEqual(local["schema_version"], 2)
+        self.assertNotIn("members", local)
+        self.assertEqual(self.get("settings")["settings"]["executors"], ["codex"])
+        self.assertEqual(self.post("topics/preview", self.draft())["executors"], ["codex"])
+        for ids, expected in ((["claude"], ["claude"]), (None, self.cfg["brains"])):
+            preview = self.post("topics/preview", self.draft(overrides={"executors": ids}))
+            self.assertEqual(preview["executors"], expected)
+        self.post("topics/preview", self.draft(overrides={"executors": []}), status=400)
+        self.assertEqual(self.cfg["executors"], ["codex"])
+
     def test_legacy_worker_remains_text_after_reload(self):
         local = {"labor": {"enabled": True, "workers": [{"id": "mp", "kind": "magpie", "model": "demo"}]}}
         self.local.write_text(json.dumps(local), encoding="utf-8")
@@ -363,6 +382,8 @@ class Workbench(unittest.TestCase):
         reloaded = config._merge_layer(base, config.read_json(self.local))
         self.assertEqual(reloaded["models"]["mp"]["access"], "text")
         self.assertEqual(reloaded["workers"], ["mp"])
+        self.assertEqual(reloaded["_migrated_workers"], ["mp"])
+        self.assertEqual(self.cfg["_migrated_workers"], ["mp"])
 
     def test_directory_and_recent(self):
         for target in (Path(self.tmp.anchor), Path.home(), Path(os.environ["WINDIR"])):

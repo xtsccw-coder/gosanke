@@ -40,7 +40,7 @@ class Offline(unittest.TestCase):
         self.raw["members"] = self.raw.pop("models")
         for member in self.raw["members"].values():
             member.pop("interface")
-        for key in ("schema_version", "brains", "workers", "risk"):
+        for key in ("schema_version", "brains", "workers", "executors", "risk"):
             self.raw.pop(key)
         self.raw["labor"]["exclude"] = ["gemini", "google", "antigravity", "vertex", "^auto/", "^openai/"]
         self.raw.update(record_root=str(self.root / "topics"), index_file="")
@@ -224,6 +224,45 @@ class Configuration(Offline):
                       {"schema_version": 1, "workers": []}, {"schema_version": 2, "members": {}}):
             with self.assertRaisesRegex(ValueError, "混写"):
                 self.layer(layer)
+
+    def test_executor_layer_and_write_requirement(self):
+        for old in ({"schema_version": 1}, {"members": {}}, {"labor": {"workers": []}}):
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "v2.*executors"):
+                self.layer({**old, "executors": ["claude"]})
+        for ids in ([], ["missing"], ["human"], "codex", [1]):
+            with self.subTest(ids=ids), self.assertRaisesRegex(ValueError, "executors"):
+                self.layer({"executors": ids})
+        for attrs in ({"enabled": False}, {"sandbox": "read-only"}, {"max_calls": 0}):
+            layer = {"executors": ["codex"], "models": {"codex": attrs}}
+            with self.subTest(attrs=attrs), self.assertRaisesRegex(ValueError, "write"):
+                self.layer(layer)
+            self.assertEqual(self.layer({**layer, "mode": "discuss"})["mode"], "discuss")
+
+    def test_migrated_script_worker_keeps_labor_timeout(self):
+        script = self.root / "worker.ps1"
+        script.write_text("# offline", encoding="utf-8")
+        worker = dict(interface="magpie", adapter="script", task_script=str(script), model="example")
+        layer = dict(models={"w": worker}, workers=["w"], executors=["w"], labor={"timeout_sec": 321})
+        self.assertEqual(make_members(self.layer(layer))["w"].timeout("assist"), 1800)
+        layer["_migrated_workers"] = ["w"]
+        self.assertEqual(make_members(self.layer(layer))["w"].timeout("assist"), 321)
+        worker["timeout_sec"] = 123
+        self.assertEqual(make_members(self.layer(layer))["w"].timeout("assist"), 123)
+        with self.assertRaisesRegex(ValueError, "迁移"):
+            config.apply_overrides(self.layer(layer), {"_migrated_workers": []})
+
+    def test_snapshot_without_executors_keeps_all_roles(self):
+        t = self.topic()
+        path = t.path("config.snapshot.json")
+        old = config.read_json(path)
+        old.pop("executors", None)
+        save(path, old)
+        latest = self.layer({"executors": ["codex"]})
+        self.assertEqual(ModelRegistry.from_config(latest).candidates, ("codex", "human"))
+        reg = ModelRegistry.from_config(t.config(include_local=True))
+        self.assertEqual(reg.executors, reg.brains)
+        self.assertEqual(reg.candidates, (*reg.brains, "human"))
+        self.assertEqual(config.read_json(path), old)
 
     def test_interface_switch_and_safety_union(self):
         cfg = self.layer({"models": {"codex": {"interface": "agy", "min_interval_sec": 1}},
@@ -731,7 +770,9 @@ finally:
 
     def test_doctor_only_selected_once(self):
         cfg = self.layer({"brains": ["codex", "claude"], "workers": ["codex"],
+                          "executors": ["codex"],
                           "models": {"ignored": {"interface": "agy"}}})
-        with patch.object(cli, "_doctor_check", return_value=(True, "ok")) as check, redirect_stdout(io.StringIO()):
+        with patch.object(cli, "_doctor_check", return_value=(True, "ok")) as check, redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.cmd_doctor(cfg, offline=True), 0)
+        self.assertIn("可领执行任务：codex\n", out.getvalue())
         self.assertEqual([c.args[0] for c in check.call_args_list], ["codex", "claude"])
