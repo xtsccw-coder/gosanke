@@ -12,6 +12,7 @@ import threading
 from pathlib import Path
 
 from .. import config, magpie, materials, transports
+from ..agents import AntigravityMember
 from ..registry import EFFORTS, KINDS, ModelRegistry, validate_id
 from ..topic import MODE_TEXT, POLICY_TEXT
 from ..web_security import Conflict, PREVIEW_TTL, Previews, audit, check_audit
@@ -137,6 +138,9 @@ def _review(cfg, changes):
     if isinstance(changes.get("reviewers"), list) and set(changes["reviewers"]) - set(reg.reviewers):
         raise ValueError("审查人没有对应权限")
     for mc in cfg["models"].values():
+        if mc["interface"] == "agy":
+            for kind in KINDS:
+                AntigravityMember.model_args(mc, kind)
         if mc["interface"] in ("openai-api", "anthropic-api", "magpie"):
             transports.validate(mc)
     return magpie.static_risks(cfg, reg)
@@ -270,6 +274,60 @@ def preview_settings(cfg, local_path, *, base_revision, changes):
         key = _previews.put((path, base_revision, output, candidate, [d["path"] for d in diff]))
     return dict(ok=True, preview_id=key, base_revision=base_revision, changes=diff, scope="future_topics",
                 expires_in=PREVIEW_TTL, warnings=_visible(risks["risk_warnings"]), **_visible(risks))
+
+
+# 只枚举本服务创建的同目录备份。ID 绑定文件及版本，不接受来自浏览器的路径。
+def _backup_files(local_path):
+    path = Path(local_path).absolute()
+    prefix = path.name + ".bak."
+    if not path.parent.is_dir():
+        return
+    for entry in path.parent.iterdir():
+        if not entry.name.startswith(prefix) or not re.fullmatch("[a-z0-9_]{8}", entry.name[len(prefix):]):
+            continue
+        if not materials._plain(entry) or not entry.is_file():
+            continue
+        stat = entry.stat()
+        if not 0 < stat.st_size <= 2 * 1024 * 1024:
+            continue
+        identity = (str(entry), stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        yield entry, dict(backup_id=hashlib.sha256(repr(identity).encode()).hexdigest(),
+                          modified=stat.st_mtime, size=stat.st_size)
+
+
+def backups(local_path):
+    rows = [row for _, row in _backup_files(local_path)]
+    return {"backups": sorted(rows, key=lambda x: x["modified"], reverse=True)}
+
+
+def preview_backup(cfg, local_path, *, base_revision, backup_id):
+    """只恢复备份明确指定的普通设置。旧凭据、地址、脚本、权限和安全策略永不参与合并。"""
+    if not isinstance(backup_id, str) or not re.fullmatch("[0-9a-f]{64}", backup_id):
+        raise ValueError("备份编号无效")
+    path = next((p for p, row in _backup_files(local_path) if row["backup_id"] == backup_id), None)
+    if path is None:
+        raise Conflict("备份列表已变化，请刷新")
+    raw = _read(path)
+    if raw is None:
+        raise Conflict("备份已移除，请刷新")
+    data = config.parse_json(raw.decode("utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError("备份格式不正确")
+    changes = {k: data[k] for k in COMMON - {"labor", "models"} if k in data}
+    if isinstance(data.get("labor"), dict):
+        changes["labor"] = {k: data["labor"][k] for k in _LABOR if k in data["labor"]}
+    models = data.get("models", data.get("members", {}))
+    if not isinstance(models, dict):
+        raise ValueError("备份模型无效")
+    for mid, row in models.items():
+        old = cfg["models"].get(mid)
+        if not old or not isinstance(row, dict) or row.get("interface", old["interface"]) != old["interface"]:
+            continue
+        values = {k: row[k] for k in ("display", "model", "effort", "max_calls") if k in row}
+        if values:
+            changes.setdefault("models", {})[mid] = values
+    # 正常保存流程重新检查版本、白名单、模型能力及风险，确认前不会写配置。
+    return preview_settings(cfg, local_path, base_revision=base_revision, changes=changes)
 
 
 def _replace(path, raw, content):

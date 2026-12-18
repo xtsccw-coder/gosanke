@@ -681,11 +681,16 @@ class AntigravityMember(Member):
             mutex.close()
 
     def _model_args(self, kind: str) -> list[str]:
-        model = self.setting("model", kind) or ""
-        effort = self.setting("effort", kind) or ""
+        return self.model_args(self.cfg, kind)
+
+    @staticmethod
+    def model_args(cfg, kind: str) -> list[str]:
+        """预览与实际执行共用同一解析，不探测账号或调用 agy。"""
+        model = per_kind(cfg.get("model"), kind) or ""
+        effort = per_kind(cfg.get("effort"), kind) or ""
         if effort not in EFFORTS:
             raise ValueError("agy 的 effort 无效")
-        labels = self.cfg.get("model_labels", {})
+        labels = cfg.get("model_labels", {})
         if effort and effort in labels:
             return ["--model", labels[effort]]
         if effort == "none":

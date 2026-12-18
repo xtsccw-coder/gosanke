@@ -189,7 +189,8 @@ def _status(t: Topic, cfg: dict, tail: int = 15) -> None:
 def cmd_write(t: Topic, a) -> int:
     try:
         result = services.decide(t, a.cmd, text=getattr(a, "text", ""), member_id=getattr(a, "member", None),
-                                 pending_id=getattr(a, "pending_id", None))
+                                 pending_id=getattr(a, "pending_id", None),
+                                 state_revision=getattr(a, "state_revision", None))
     except TopicLocked as e:
         print(e)
         return 5
@@ -382,6 +383,8 @@ def main(argv: list[str] | None = None) -> int:
     rv.add_argument("member", nargs="?")
     cc = sub.add_parser("cancel", help="取消议题")
     cc.add_argument("topic")
+    for sp in (rv, cc):
+        sp.add_argument("--state-revision", help="只处理此版本的议题")
     doctor = sub.add_parser("doctor", help="检查启用模型的 CLI、登录、签名及代理可用性")
     doctor.add_argument("--offline", action="store_true", help="仅检查配置与文件路径，不检查登录或连通性")
     sub.add_parser("labor", help="列出力工和 magpie 当前模型")

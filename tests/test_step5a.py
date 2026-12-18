@@ -565,6 +565,165 @@ lock.close()
             self.assertEqual(read(name)[1]["text"], "ok")
 
 
+    def test_p1_read_only_posts_require_session_origin_and_whitelist(self):
+        for route, body in (("settings/backups", {}),
+                            ("settings/restore-preview", {"base_revision": "x", "backup_id": "x"}),
+                            ("models/preview", {"id": "antigravity", "model": "Neon"})):
+            with self.subTest(route=route):
+                self.post(route, body, status=403, **{"X-Gosanke-Token": None})
+                self.post(route, body, status=403, Origin="https://example.invalid")
+                self.post(route, {**body, "path": "../config.json"}, status=400)
+                self.assertEqual(self.request("/api/v1/" + route)[0], 404)
+        self.assertFalse(self.local.exists())
+
+    def test_backup_preview_filters_links_secrets_and_protected_fields(self):
+        old = {"max_calls": 57, "models": {"claude": {"effort": "low", "exe": SECRET,
+                "oauth_token_dpapi": SECRET}}, "runtime_dir": SECRET, "risk": {"block": []}}
+        backup = self.tmp / "config.local.json.bak.abcdefgh"
+        backup.write_text(json.dumps(old), encoding="utf-8")
+        self.local.write_text("{}", encoding="utf-8")
+        self.cfg["risk"]["block"] = ["blocked"]
+        (self.tmp / "config.local.json.bak.12345678").hardlink_to(self.local)
+        (self.tmp / "other.bak.abcdefgh").write_text(SECRET, encoding="utf-8")
+        (self.tmp / "config.local.json.bak.abcdefgh.txt").write_text(SECRET, encoding="utf-8")
+        # 去掉测试硬链接，确保正常配置可以读取。备份列表也不能读出链接目标。
+        listing = self.post("settings/backups", {})
+        self.assertNotIn(SECRET, str(listing))
+        row, = listing["backups"]
+        self.assertEqual(set(row), {"backup_id", "modified", "size"})
+        (self.tmp / "config.local.json.bak.12345678").unlink()
+        rev = self.get("settings")["base_revision"]
+        body = dict(backup_id=row["backup_id"], base_revision=rev)
+        for bad, status in (("../other", 400), (str(backup), 400), ("f" * 64, 409)):
+            self.post("settings/restore-preview", dict(body, backup_id=bad), status=status)
+        self.post("settings/restore-preview", dict(body, base_revision="stale"), status=409)
+        p = self.post("settings/restore-preview", body)
+        self.assertNotIn(SECRET, str(p))
+        self.assertEqual({x["path"] for x in p["changes"]}, {"max_calls", "models.claude.effort"})
+        self.assertEqual(self.local.read_bytes(), b"{}")
+        self.post("settings/save", {"base_revision": rev, "preview_id": p["preview_id"]}, "backup-restore")
+        self.assertEqual(self.cfg["max_calls"], 57)
+        self.assertEqual(self.cfg["models"]["claude"]["oauth_token_dpapi"], SECRET)
+        self.assertEqual(self.cfg["risk"]["block"], ["blocked"])
+        self.assertNotIn(SECRET, self.local.read_text(encoding="utf-8"))
+        self.assertIn("settings.save", self.audit.read_text(encoding="utf-8"))
+        backup.write_text("{}", encoding="utf-8")
+        self.post("settings/restore-preview", body, status=409)
+
+    def test_backup_isolation_and_invalid_content(self):
+        self.serve(include_local=False)
+        self.post("settings/backups", {}, status=403)
+        self.post("settings/restore-preview", {}, status=403)
+        self.serve(include_local=False, local_path=self.local)
+        path = self.tmp / "config.local.json.bak.abc_1234"
+        for raw in (b"[]", b"{", b'{"max_calls":-1}'):
+            path.write_bytes(raw)
+            row, = self.post("settings/backups", {})["backups"]
+            self.post("settings/restore-preview", dict(backup_id=row["backup_id"],
+                      base_revision=self.get("settings")["base_revision"]), status=400)
+        self.assertFalse(self.local.exists())
+
+    def test_agy_preview_uses_actual_args_and_rejects_conflicts(self):
+        self.cfg["models"]["antigravity"]["model_labels"] = {"medium": "Verified alias"}
+        data = dict(id="antigravity", model="Neon", effort={"execute": "medium", "review": "high"})
+        with patch("gosanke.agents.run_process") as run:
+            stages = self.post("models/preview", data)["stages"]
+            self.assertEqual(next(x for x in stages if x["stage"] == "execute")["model"], "Verified alias")
+            self.assertEqual(next(x for x in stages if x["stage"] == "review")["effort"], "high")
+            obj = dict(model="Neon (XHigh)", effort="low")
+            self.post("models/preview", dict(id="antigravity", **obj), status=400)
+            self.post("topics/preview", self.draft(models={"antigravity": obj}), status=400)
+            self.post("models/preview", dict(data, model_labels={}), status=400)
+            self.post("models/preview", dict(data, id="claude"), status=404)
+            self.post("models/preview", dict(data, id="unknown"), status=404)
+            self.assertEqual(self.post("models/preview", dict(id="", model="Neon (XHigh)",
+                             effort="xhigh"))["stages"][0]["effort"], "")
+            run.assert_not_called()
+
+    def test_pick_preview_risks_and_launch_recheck(self):
+        self.configure_proxy()
+        self.cfg["models"]["magpie"]["enabled"] = True
+        self.cfg["workers"] = ["magpie"]
+        data = {"id": "magpie", "model": "pick:gemini,deepseek"}
+        with patch.object(magpie, "list_models", return_value=["gemini-a", "deepseek-v1"]) as lookup:
+            self.post("models/preview", dict(data, base_url="https://other.invalid"), status=400)
+            lookup.assert_not_called()
+            p = self.post("models/preview", data)
+            self.assertEqual(p["matches"][0]["model"], "deepseek-v1")
+            lookup.return_value = ["gemini-a"]
+            self.assertTrue(self.post("models/preview", data)["risk_blocks"])
+            lookup.return_value = ["openai/deepseek"]
+            p = self.post("topics/preview", self.draft(start=True))
+            self.assertTrue(p["risk_warnings"])
+            self.assertEqual(p["matches"][0]["model"], "openai/deepseek")
+            lookup.return_value = ["deepseek-v2"]
+            self.post("topics", dict(preview_id=p["preview_id"], confirm_new_dir=True), "pick-change", 409)
+            lookup.side_effect = magpie.GatewayError(SECRET)
+            self.assertNotIn(SECRET, str(self.post("models/preview", data, status=502)))
+            p = self.post("topics/preview", self.draft(start=True))
+            self.post("topics", dict(preview_id=p["preview_id"], confirm_new_dir=True), "pick-offline", 422)
+            self.assertFalse(self.server.topics())
+
+    def test_pick_lookup_does_not_hold_preview_lock_or_sign_stale_settings(self):
+        self.configure_proxy()
+        self.cfg["models"]["magpie"]["enabled"] = True
+        self.cfg["workers"] = ["magpie"]
+        api = self.server.api
+
+        def change_during_lookup(mc):
+            if not api.lock.acquire(timeout=1):
+                raise AssertionError("目录查询不应持有写锁")
+            try:
+                self.cfg["max_calls"] += 1
+            finally:
+                api.lock.release()
+            return ["deepseek-v1"]
+
+        with patch.object(api, "lock", threading.Lock()), patch.object(magpie, "list_models",
+                                                                         side_effect=change_during_lookup):
+            self.post("topics/preview", self.draft(), status=409)
+        self.assertFalse(api.previews.items)
+
+    def test_provider_catalogue_read_only_and_no_key_echo(self):
+        for interface, path in (("openai-api", "/models"), ("anthropic-api", "/v1/models")):
+            self.cfg["models"]["remote"] = dict(interface=interface, model="old", base_url="https://example.invalid",
+                                                  api_key_env="TEST_KEY")
+            with patch.object(magpie, "_request", return_value=({"data": [{"id": "test"}, {"id": SECRET}]},
+                              SECRET)) as req:
+                result = self.post("connections/remote/refresh", {})
+                self.assertEqual(result["models"], ["test"])
+                self.assertEqual(req.call_args.args[1], path)
+                self.assertNotIn("body", req.call_args.kwargs)
+                self.post("connections/remote/refresh", {"model": "target"}, status=400)
+
+    def test_command_omits_schema_without_mutating_preview(self):
+        p = self.post("topics/preview", dict(self.draft(max_calls=19), title="O'Brien"))
+        self.assertNotIn("schema_version", p["cli_command"])
+        self.assertIn("'O''Brien'", p["cli_command"])
+        self.assertIn("--set 'max_calls=19'", p["cli_command"])
+        self.post("topics", dict(preview_id=p["preview_id"], confirm_new_dir=True), "without-schema")
+        topic, = self.server.topics().values()
+        self.assertEqual(config.read_json(topic / "config.json")["schema_version"], 2)
+
+    def test_budget_and_arbitration_use_versioned_decision_service(self):
+        for kind, reply, phase in (("budget", "7", "propose"), ("escalation", "A", "execute"),
+                                   ("escalation", "B", "synthesize")):
+            t = self.topic()
+            st = t.load_state()
+            st.update(phase="await_human", pending_human={"kind": kind, "options": ["A. chair", "B. alternative"]},
+                      git_safe_point=None)
+            t.save_state(st)
+            route = "topics/" + urllib.parse.quote(t.dir.name) + "/answer"
+            body = {"pending_id": services.actions(t)["pending_id"]}
+            key = kind + "-reply-" + reply
+            self.post(route, dict(body, text="0" if kind == "budget" else "Z"), key + "-bad", 400)
+            result = self.post(route, dict(body, text=reply), key)
+            self.assertEqual(result["phase"], phase)
+            self.post(route, dict(body, text=reply), key + "-stale", 409)
+            if kind == "budget":
+                self.assertEqual(t.load_state()["max_calls"], st["max_calls"] + 7)
+
+
 class Icon(unittest.TestCase):
     def test_png_in_ico(self):
         raw = (webui.STATIC / "icon.ico").read_bytes()

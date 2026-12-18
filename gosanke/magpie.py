@@ -137,7 +137,7 @@ def _request(mc, path, *, timeout, body=None, extra_headers=None, version="2023-
         for message in body["messages"]:
             message["content"] = redact(message["content"], key)
     headers = {**(extra_headers or {}), "Content-Type": "application/json"}
-    if path == "/chat/completions":
+    if path in ("/chat/completions", "/models"):
         if key:
             headers["Authorization"] = f"Bearer {key}"
     else:
@@ -168,7 +168,9 @@ def _valid_id(model):
 
 
 def list_models(mc) -> list[str]:
-    data, key = _request(mc, "/v1/models", timeout=8)
+    # OpenAI 兼容地址已经包含版本前缀。只读目录沿用生成请求的认证和重定向限制。
+    path = "/models" if mc.get("interface") == "openai-api" else "/v1/models"
+    data, key = _request(mc, path, timeout=8, version=mc.get("anthropic_version", "2023-06-01"))
     rows = data.get("data")
     if not isinstance(rows, list):
         raise GatewayError("代理模型列表格式错误")

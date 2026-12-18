@@ -9,7 +9,9 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from . import cli, config, magpie, materials, services
+from .agents import AntigravityMember
 from .labor import LaborPool
+from .registry import KINDS
 from .services import settings
 from .topic import Topic, TopicLocked
 from .web_security import (PREVIEW_TTL, Conflict, Previews, RequestError, audit, check_audit, idempotency_key,
@@ -19,7 +21,8 @@ _PREFIX = "/api/v1/"
 _ACTION = re.compile(r"topics/([^/]+)/(start|approve|reject|answer|skip|revive|cancel)")
 _CONNECTION = re.compile(r"connections/([^/]+)/(check|refresh)")
 _MUTATIONS = {"settings/save", "topics"}
-_POST = _MUTATIONS | {"session/exchange", "settings/preview", "projects/validate", "topics/preview"}
+_POST = _MUTATIONS | {"session/exchange", "settings/preview", "settings/backups", "settings/restore-preview",
+                      "models/preview", "projects/validate", "topics/preview"}
 
 
 def _only(data, allowed, required=()):
@@ -33,11 +36,13 @@ def _only(data, allowed, required=()):
 def _command(args, start):
     # 只供复制，不执行。正文不放进命令行历史，使用同内容的议题.md。
     def quote(value):
-        return "'" + value.replace("'", "''") + "'"
+        return "'" + re.sub(r"['‘’]", lambda m: m[0] * 2, value) + "'"
 
     parts = ["gosanke new", "--title", quote(args["title"]), "--dir", quote(args["project_dir"]),
              "--brief", "'议题.md'"]
     for key, value in args["overrides"].items():
+        if key == "schema_version":
+            continue
         parts.extend(["--set", quote(key + "=" + json.dumps(value, ensure_ascii=False, separators=(",", ":")))])
     if args["fast"]:
         parts.append("--fast")
@@ -69,20 +74,94 @@ def _snapshot(topic, latest):
                 config_summary=config.config_summary(changes) if changes else "", scope="frozen_topic")
 
 
+def _model_preview(cfg, data):
+    """只接收型号和强度。网关地址、密钥、标签映射一律取自服务端。"""
+    _only(data, {"id", "model", "effort"}, {"id", "model"})
+    mid = data["id"]
+    if not isinstance(mid, str):
+        raise ValueError("模型 ID 无效")
+    old = cfg["models"].get(mid) if mid else {"interface": "agy"}
+    if not old or old["interface"] not in ("agy", "magpie"):
+        raise RequestError(404, "没有可预览的接口")
+    fields = {k: data[k] for k in ("model", "effort") if k in data}
+    settings._validate_model(old, fields, True)
+    mc = {**old, **fields}
+    if mc["interface"] == "agy":
+        rows = []
+        for kind in KINDS:
+            try:
+                args = AntigravityMember.model_args(mc, kind)
+            except ValueError:
+                raise RequestError(400, "agy 强度无效或与标签冲突。请使用基名或匹配的强度。") from None
+            label = args[1] if "--model" in args else ""
+            if not isinstance(label, str):
+                raise ValueError("标签无效")
+            rows.append(dict(stage=kind, model=label, effort=args[-1] if "--effort" in args else ""))
+        return dict(stages=rows)
+    try:
+        directory = magpie.list_models(mc)
+    except magpie.GatewayError:
+        raise RequestError(502, "无法查询模型目录") from None
+    return dict(models=directory, **_matches(cfg, mid, mc, directory, _model_names(mc)))
+
+
+def _model_names(mc):
+    specs = mc.get("model", "")
+    return list(dict.fromkeys(specs.values() if isinstance(specs, dict) else [specs]))
+
+
+def _matches(cfg, mid, mc, directory, names):
+    matches, blocks, warnings = [], [], []
+    for name in names:
+        if not name:
+            continue
+        result = magpie.resolve_model(mc, name, risk=magpie.policy(cfg), models=directory)
+        matches.append(dict(member=mid, rule=name, model=result.model))
+        for hit in result.risks:
+            (warnings if hit["allowed"] else blocks).append(dict(hit, member=mid))
+    return dict(matches=matches, risk_blocks=blocks, risk_warnings=warnings)
+
+
+def _topic_preview(cfg, args):
+    preview = services.preview_topic(cfg, **args)
+    effective = config.apply_overrides(cfg, args["overrides"])
+    preview["matches"] = []
+    for mid in dict.fromkeys(preview["brains"] + preview["workers"]):
+        mc = effective["models"][mid]
+        if mc["interface"] != "magpie":
+            continue
+        rules = [s for s in _model_names(mc) if s.startswith("pick:")]
+        if not rules:
+            continue
+        try:
+            directory = magpie.list_models(mc)
+        except magpie.GatewayError:
+            directory = []
+        result = _matches(effective, mid, mc, directory, rules)
+        for key in result:
+            preview[key].extend(result[key])
+    return preview
+
+
 def _connection(cfg, mid, action):
     mc = cfg["models"].get(mid)
     if not mc:
         raise RequestError(404, "没有这个模型")
-    model = mc.get("model", "")
-    names = list(dict.fromkeys(model.values() if isinstance(model, dict) else [model]))
+    names = _model_names(mc)
     try:
-        directory = magpie.list_models(mc) if mc["interface"] == "magpie" else None
+        live = mc["interface"] == "magpie" or action == "refresh" and mc["interface"] in ("openai-api", "anthropic-api")
+        directory = magpie.list_models(mc) if live else None
         if action == "refresh":
-            return dict(models=settings._visible(directory if directory is not None else [m for m in names if m]))
+            if mc["interface"] == "agy":
+                names.extend(x for x in mc.get("model_labels", {}).values() if isinstance(x, str))
+            return dict(models=directory if live else list(dict.fromkeys(m for m in names if m)),
+                        source="live" if live else "configured")
         ok, _ = cli._doctor_check(mid, mc, LaborPool(cfg), False, models=directory)
     except magpie.GatewayError:
         if action == "refresh":
-            raise RequestError(502, "无法连接本地代理，未能刷新模型目录") from None
+            if mc["interface"] == "magpie":
+                raise RequestError(502, "无法连接本地代理，未能刷新模型目录") from None
+            raise RequestError(502, "服务商目录不可用，仍可手动填写型号") from None
         # 空目录阻止 pick: 再次联网，静态型号仍按当前策略评估风险。
         directory, ok = [], False
     risks = []
@@ -174,7 +253,9 @@ class Workbench:
                 or not isinstance(brief, str) or not brief.strip() or "\0" in brief or len(brief) > 120000
                 or "brief" in data and "brief_text" in data):
             raise RequestError(400, "标题或议题书为空、过长或格式不正确")
-        rev = self.revision()
+        with self.lock:
+            rev = self.revision()
+            cfg = config.snapshot_config(self.cfg)
         if data.get("settings_revision", rev) != rev:
             raise Conflict()
         project = validate_project_dir(data["project_dir"], self.projects())
@@ -184,11 +265,15 @@ class Workbench:
         if over.keys() & direct.keys():
             raise RequestError(400, "议题设置重复")
         args = dict(title=title.strip(), project_dir=project["path"], brief_text=brief, fast=data.get("fast", False),
-                    overrides=settings.topic_overrides(self.cfg, {**over, **direct}))
-        preview = services.preview_topic(self.cfg, **args)
+                    overrides=settings.topic_overrides(cfg, {**over, **direct}))
+        # 查询目录可能超时。预览不占用写锁，签发预览 ID 前重新核对版本。
+        preview = _topic_preview(cfg, args)
         start = data.get("start", False)
         confirm = project["requires_confirmation"]
-        key = self.previews.put((rev, args, confirm, start, preview))
+        with self.lock:
+            if rev != self.revision():
+                raise Conflict()
+            key = self.previews.put((rev, args, confirm, start, preview))
         return dict(**preview, preview_id=key, expires_in=PREVIEW_TTL, requires_new_dir_confirmation=confirm,
                     start=start, cli_command=_command(args, start), settings_revision=rev)
 
@@ -205,8 +290,13 @@ class Workbench:
             raise Conflict("目录目标已改变，请重新预览")
         if (confirm or path["requires_confirmation"]) and not data.get("confirm_new_dir"):
             raise RequestError(400, "请明确确认新项目目录")
-        if services.preview_topic(self.cfg, **args) != preview:
+        current = _topic_preview(self.cfg, args)
+        if current["matches"] != preview["matches"]:
+            raise Conflict("自动匹配的型号已变化，请重新预览并确认风险")
+        if current != preview:
             raise Conflict("议题配置发生变化，请重新预览")
+        if data.get("start", start) and any(not row["model"] for row in preview["matches"]):
+            raise RequestError(422, "自动选模暂不可用，请刷新目录或仅创建")
         del self.previews.items[key]
         t = services.create_topic(self.cfg, **args, include_local=self.server.include_local)
         record.update(topic=t.dir.name, after_phase="propose", config_revision=rev)
@@ -291,15 +381,23 @@ class Workbench:
                 return validate_project_dir(next(iter(data.values())), self.projects())
             except ValueError as e:
                 raise RequestError(400, str(e)) from None
+        if route == "models/preview":
+            return _model_preview(self.config_snapshot(), data)
         match = _CONNECTION.fullmatch(route)
         if match:
             _only(data, set())
             return _connection(self.config_snapshot(), match[1], match[2])
+        if route == "topics/preview":
+            return self.preview(data)
         with self.lock:
-            if route == "topics/preview":
-                return self.preview(data)
             if self.local_path is None:
                 raise RequestError(403, "隔离模式未指定本机配置文件")
+            if route == "settings/backups":
+                _only(data, set())
+                return settings.backups(self.local_path)
+            if route == "settings/restore-preview":
+                _only(data, {"base_revision", "backup_id"}, {"base_revision", "backup_id"})
+                return settings.preview_backup(self.cfg, self.local_path, **data)
             _only(data, {"base_revision", "changes"}, {"base_revision", "changes"})
             return services.preview_settings(self.cfg, self.local_path, **data)
 

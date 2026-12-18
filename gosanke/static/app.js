@@ -270,29 +270,41 @@
     const idx = steps.findIndex((s) => s.k === k);
     return idx < 0 ? 0 : idx;
   }
-  // 回复命令按待办类型在页面上生成，不从后端的中文提示里拆（议题名里的冒号、[附言] 之类不会混进命令）。
-  function replyCmds(kind, v) {
-    const cli = "gosanke";
-    const quote = value => "'" + String(value).replaceAll("'", "''") + "'";
-    const c = (sub, arg) => `${cli} ${sub} ${quote(v.name)}${arg != null ? ` ${quote(arg)}` : ""}`;
-    switch (kind) {
-      case "local_review":
-      case "approve_plan": return [[T("r_approve"), c("approve")], [T("r_reject"), c("reject", T("ph_opinion"))]];
-      case "questions": return [[T("r_answer"), c("answer", T("ph_answer"))]];
-      case "escalation": return [[T("r_chair"), c("answer", "A")], [T("r_counter"), c("answer", "B")], [T("r_ruling"), c("answer", T("ph_ruling"))]];
-      case "members": return [[T("r_retry"), c("answer", "重试")]];
-      case "budget": return [[T("r_budget"), c("answer", "20")], [T("r_cancel"), c("cancel")]];
-      case "approve_task": return [[T("r_start"), c("approve")], [T("r_skip"), c("skip")]];
-      case "task_blocked": return [[T("r_guide"), c("answer", T("ph_guide"))], [T("r_skip"), c("skip")]];
-      case "scope_violation": {
-        const cmds = [[T("r_continue"), c("approve", T("ph_note"))], [T("r_scope_guide"), c("answer", T("ph_guide"))]];
-        if (v.pending_human && v.pending_human.task) cmds.push([T("r_skip"), c("skip")]);
-        return cmds;
-      }
-      case "human_task": return [[T("r_done"), c("approve", T("ph_note"))], [T("r_skip"), c("skip")]];
-      case "resume": return [[T("r_resume"), c("start")]];
-      default: return [[T("r_answer"), c("answer", T("ph_answer"))]];
+  // 命令只供复制。参数使用 PowerShell 单引号，待办和状态版本与网页相同。
+  function decisionCommand(v,action,arg,resume=true) {
+    const quote=s=>"'"+String(s).replace(/['‘’]/g,c=>c+c)+"'";
+    const manage=["cancel","revive"].includes(action);
+    const parts=["gosanke",action,quote(v.name)];
+    if (arg) parts.push(quote(arg));
+    if (manage) parts.push("--state-revision",quote(v.state_revision));
+    else if (action!=="start") {
+      parts.push("--pending-id",quote(v.pending_id));
+      if (!resume) parts.push("--no-start");
     }
+    return parts.join(" ");
+  }
+  function canManage(v,k) {
+    return !v.running&&v.state_revision&&v.actions.includes(k)&&(k!=="revive"||Object.keys(v.absent).length);
+  }
+  function decisionLabel(k,p) {
+    if (k==="skip") return T("r_skip");
+    if (k==="cancel") return L("取消议题","Cancel topic");
+    if (k==="revive") return L("恢复缺席成员","Restore members");
+    if (k==="start") return L("启动 / 续跑","Start / resume");
+    if (k==="approve"&&p.kind==="approve_task") return L("批准开工","Approve task");
+    if (k==="answer"&&p.kind==="escalation") return L("裁决分歧","Resolve dispute");
+    if (k==="answer"&&p.kind==="budget") return T("r_budget");
+    if (k==="answer"&&p.kind==="members") return T("r_retry");
+    return T("r_"+k);
+  }
+  function replyCmds(v,actions) {
+    const p=v.pending_human;
+    return actions.map(k=>{
+      let arg="";
+      if (k==="answer") arg=({budget:"20",members:"重试",escalation:"A"})[p.kind]||T("ph_answer");
+      if (k==="reject") arg=T("ph_opinion");
+      return [decisionLabel(k,p),decisionCommand(v,k,arg)];
+    });
   }
   const cmdRow = ([label, cmd]) => `<div class="cmd"><span>${esc(label)}</span><code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn" data-act="copy" data-copy="${esc(cmd)}">${T("copy")}</button></div>`;
   const phaseName = (p) => (p ? I18N[lang][`ph_${p}`] ?? I18N.zh[`ph_${p}`] ?? p : "");
@@ -355,11 +367,22 @@
     let text = d.text;
     if (cutHead) { const rest = text.slice(text.indexOf("\n") + 1); if (rest.trim()) text = rest; } // 丢掉被截断的半行，只剩一行时保留
     if (which === "log") return `${note}<pre class="doc-pre">${esc(text)}</pre>`;
-    return `<div class="doc">${note}<div class="md">${md(text)}</div></div>`;
+    const doc=document.createElement("div");
+    doc.className="md";
+    doc.innerHTML=md(text);
+    const headings=$$("h1,h2,h3,h4,h5,h6",doc);
+    const nav=headings.length?`<nav class="chapters">${select("chapters",L("章节","Sections"),"",
+      Object.fromEntries([["",L("跳转到章节","Jump to section")],...headings.map((h,i)=>["h"+i,h.textContent])]))}
+      ${ib("docTop","up",L("回到开头","Back to top"))}</nav>`:"";
+    return `<div class="doc">${note}${nav}${doc.outerHTML}</div>`;
   }
 
   function drawerSpec(ref) {
     const v = S.view; if (!v) return null;
+    if (ref.type==="absence" && Object.hasOwn(v.absent,ref.id)) {
+      return {title:memName(ref.id),member:ref.id,sub:T("m_absent"),
+        tabs:[{label:L("缺席原因","Reason for absence"),error:str(v.absent[ref.id])}]};
+    }
     if (ref.type === "result") {
       const r = (v.results || []).find((x) => x.key === ref.key); if (!r) return null;
       const tabs = [{ id: "data", label: L("概览","Overview"), data: r.data || {} }];
@@ -417,8 +440,13 @@
       if (response.status === 403 && body) token = null;
       const english = {400:"Check the fields, permissions, directory and budgets.",403:"Access denied or session expired. Reload the page.",
         404:"Item not found.",409:"This version expired or the topic is busy. Refresh and review again.",
-        413:"The request exceeds 256 KiB.",422:"Local rules block this model.",502:"The local gateway is unavailable."};
-      throw Object.assign(Error(L(data.error || T("load_fail"), english[response.status] || "Operation failed. Refresh to confirm the result.")), {http:response.status});
+        413:"The request exceeds 256 KiB.",422:"Local rules block this model.",502:"Model directory unavailable. Keep the current model or enter one manually."};
+      const explanation={
+        "agy 强度无效或与标签冲突。请使用基名或匹配的强度。":"Invalid agy effort or label conflict. Use the base name or a matching effort.",
+        "自动匹配的型号已变化，请重新预览并确认风险":"The selected model changed. Preview again to review the risks.",
+        "自动选模暂不可用，请刷新目录或仅创建":"No model match. Refresh the directory or create without starting."
+      };
+      throw Object.assign(Error(L(data.error || T("load_fail"), explanation[data.error] || english[response.status] || "Operation failed. Refresh to confirm the result.")), {http:response.status});
     }
     return data;
   }
@@ -482,6 +510,8 @@
   }
   function chrome() {
     document.documentElement.lang=L("zh-CN","en");
+    $("#grip").setAttribute("aria-label",L("调整详情宽度","Resize details"));
+    $("#detail").setAttribute("aria-label",L("详情","Details"));
     $("#brand").innerHTML=`<img src="/static/icon.svg" alt="" width="28" height="28"><b>gosanke</b>${gap}${sidebarButton()}`;
     $("#tools").innerHTML=`<a class="primary" href="#new" title="${newLabel()}">${icon("add")}<span>${newLabel()}</span></a>
       <label class="search">${icon("search")}<input id="q" type="search" placeholder="${T("search")}" aria-label="${T("search")}" value="${esc(S.filter)}"></label>`;
@@ -495,18 +525,39 @@
     S.online=ok;
     $("#conn").innerHTML=`<i class="dot ${ok?"ok":"bad"}"></i>${ok?L("已同步","Synced"):T("conn_lost")}`;
   }
+  const foldedGroups=new Set(), foldedStages=new Set();
   function topics() {
-    const groups = [[],[],[]];
+    const groups=new Map([["pending",[]],["running",[]]]);
+    const today=new Date(), yesterday=new Date();
+    yesterday.setDate(today.getDate()-1);
+    const labels=new Map([["pending",L("待决定","Needs decision")],["running",T("st_running")]]);
     for (const t of S.topics) {
       if (!(t.name+" "+t.title).toLowerCase().includes(S.filter.toLowerCase())) continue;
-      groups[t.phase==="await_human"?0:t.running?1:2].push(t);
+      const day=t.created.slice(0,10);
+      const key=t.phase==="await_human"?"pending":t.running?"running":day;
+      if (!groups.has(key)) {
+        const date=new Date(parseTime(day+" 12:00:00")).toDateString();
+        const label=date===today.toDateString()?L("今天","Today"):date===yesterday.toDateString()?L("昨天","Yesterday"):day;
+        groups.set(key,[]);
+        labels.set(key,L("历史","History")+(label?" · "+label:""));
+      }
+      groups.get(key).push(t);
     }
-    $("#topics").innerHTML=groups.map((items,i)=>items.length?`<h4>${[L("待决定","Needs decision"),T("st_running"),L("历史","History")][i]}${gap}${items.length}</h4>`+items.map(t=>{
-      const [sym,cls,label]=status(t);
-      return `<a class="topic ${S.page==="topic"&&t.name===S.current?"selected":""}" href="#topic=${enc(t.name)}" title="${esc(t.name)}">
+    $("#topics").innerHTML=[...groups].map(([k,items])=>items.length?`<details data-group="${esc(k)}" ${S.filter||!foldedGroups.has(k)?"open":""}>
+      <summary>${esc(labels.get(k))}<span>${items.length}</span></summary>`+items.map(t=>{
+      const [sym,cls,label]=status(t), active=S.page==="topic"&&t.name===S.current;
+      return `<a class="topic ${active?"selected":""}" ${active?'aria-current="page"':""} href="#topic=${enc(t.name)}" title="${esc(t.name)}">
         <span class="${cls}">${icon(sym)}</span><div><b>${esc(t.title)}</b><small>${esc(mdhm(t.created))} · ${esc(label)}</small></div></a>`;
-    }).join(""):"").join("")||empty(L("暂无匹配议题","No matching topics"));
+    }).join("")+"</details>":"").join("")||empty(L("暂无匹配议题","No matching topics"));
   }
+  document.addEventListener("toggle",e=>{
+    const el=e.target;
+    if (!el.isConnected || !el.matches("details")) return;
+    const key=el.dataset.group??el.dataset.stage;
+    if (key===undefined || (el.dataset.group!==undefined&&S.filter)) return;
+    const set=el.dataset.group!==undefined?foldedGroups:foldedStages;
+    if (el.open) set.delete(key); else set.add(key);
+  },true);
 
   // 议题、名册和时间线
   const tabs = ["talk","plan","result","brief","ledger","log"];
@@ -515,7 +566,7 @@
     const [sym,cls,label]=status(v), steps=stepList(v);
     const current=v.phase==="cancelled"?-1:currentStep(v,steps);
     const duration=(parseTime(v.finished)-parseTime(v.created))/1000;
-    const flow=steps.map((s,i)=>`<button data-act="phase" ${attr(s.k)} class="${s.skip?"muted":current===i?"info":""}">${s.skip?"–":current>i?"✓":i+1} ${T("step_"+s.k)}${s.skip?" · "+(s.note||T("skipped")):""}</button>`).join("");
+    const flow=steps.map((s,i)=>`<button ${s.skip?"disabled":""} data-act="phase" ${attr(s.k)} class="${s.skip?"muted":current===i?"info":""}">${s.skip?"–":current>i?"✓":i+1} ${T("step_"+s.k)}${s.skip?" · "+(s.note||T("skipped")):""}</button>`).join("");
     const state=`<span class="state ${cls}">${v.running?'<i class="spinner"></i>':icon(sym)}${esc(label)}</span>`;
     const meta=[v.running && steps[current] && T("step_"+steps[current].k),v.plan_version && T("version",v.plan_version),
       TM("mode",v.mode),v.mode==="work"&&TM("policy",v.policy),count(v.counters.total,"次调用","call"),duration>0 && L("历时 ","Elapsed ")+fmtClock(duration)].filter(Boolean);
@@ -539,7 +590,7 @@
         return `<div class="person">${avatar(id)}<div><div class="row"><b>${esc(memName(id))}</b>${id===v.chair?tag(T("chair")):""}${dual?tag(L("兼任","Dual")):""}${gap}
           <span class="num">${Number(counts[id])||0}${m.max_calls!=null?muted(" / "+m.max_calls):""}</span></div>
           <small title="${esc(id)}">${esc(detail)}</small>
-          ${m.enabled===false?muted(T("m_off")):v.absent[id]?`<small class="warn">${T("m_absent")} · ${esc(str(v.absent[id]))}</small>`:""}</div></div>`;
+          ${Object.hasOwn(v.absent,id)?button("absence",T("m_absent")+" · "+L("查看原因","Details"),"link warn",attr(id),"wait"):m.enabled===false?muted(T("m_off")):""}</div></div>`;
       }).join("") || muted(L("名单为空","No members"))}</section>`;
     }).join("");
     const done=v.tasks.filter(t=>t.status==="done").length;
@@ -578,15 +629,45 @@
     try { return result(r); }
     catch { return row(muted(T("render_fallback"))+esc(r.summary)); }
   }
+  let filters={};
+  function timelineFilters(v,sections) {
+    const all=L("全部","All");
+    const field=(key,label,items)=>select("filter-"+key,label,filters[key]||"",{"":all,...items},`data-filter="${key}"`);
+    const models=Object.fromEntries([...new Set(v.results.map(r=>r.member))].filter(Boolean).map(id=>[id,memName(id)]));
+    const tasks=Object.fromEntries(sections.filter(s=>s.tid).map(s=>[s.tid,s.tid]));
+    const roles={brains:roleLabel("brains"),workers:roleLabel("workers"),chair:T("chair"),human:T("human")};
+    return `<div class="filters">${field("model",modelLabel(),models)}${field("role",L("角色","Role"),roles)}
+      ${field("task",T("tasks"),tasks)}${check("issuesOnly",L("仅异常","Issues only"),filters.issues,'data-filter="issues"')}
+      ${button("resetFilters",L("清除","Clear"),"link",Object.keys(filters).length?"":"disabled")}</div>`;
+  }
+  function matchesItem(v,s,{r}) {
+    const {model,role,task,issues}=filters;
+    if (task&&s.tid!==task || model&&r?.member!==model) return false;
+    if (role==="human"&&r || role==="chair"&&r?.member!==v.chair) return false;
+    if (["brains","workers"].includes(role)&&!asArr(v[role]).includes(r?.member)) return false;
+    return !issues || !!r&&(!r.ok||r.error||r.warnings.length||r.data?.verdict==="fail"||
+      r.data?.status==="blocked"||r.data?.vote==="dissent"||asArr(r.data?.issues).length>0);
+  }
   function discussion(v) {
     const sections=buildSections(v);
-    return (v.bad_records?muted(T("bad_records",v.bad_records)):"")+sections.map((s,i)=>{
+    const html=sections.map((s,i)=>{
+      const items=s.items.filter(it=>matchesItem(v,s,it));
+      if (!items.length) return "";
       const [title,sub]=sectionTitle(s,v);
       const votes=s.items.filter(it=>it.r?.phase==="vote").map(it=>it.r);
       const tally=votes.length?["agree","amend","dissent"].map(k=>T("v_"+k)+" "+votes.filter(r=>r.ok&&r.data?.vote===k).length).join(" · "):sub;
-      return `<section class="stage"><div class="stageTitle"><span class="index">${String(i+1).padStart(2,"0")}</span><h2>${esc(title)}</h2>${muted(tally)}</div>
-        ${s.items.map(({r,h})=>r?safeResult(r):`<article class="event">${avatar("human")}<div>${row(`<b>${T("human")}</b>${tag(TM("action",str(h.action)))}${gap}${muted(hms(str(h.time)))}`)}<p>${inline(str(h.text||h.about))}</p></div></article>`).join("")}</section>`;
-    }).join("")||empty(T("talk_empty"));
+      return `<details class="stage" data-stage="${esc(s.id)}" ${foldedStages.has(s.id)?"":"open"}>
+        <summary class="stageTitle">${icon("down")}<span class="index">${String(i+1).padStart(2,"0")}</span><strong>${esc(title)}</strong>${muted(tally)}${gap}${tag(items.length)}</summary>
+        ${items.map(({r,h})=>r?safeResult(r):`<article class="event">${avatar("human")}<div>${row(`<b>${T("human")}</b>${tag(TM("action",str(h.action)))}${gap}${muted(hms(str(h.time)))}`)}<p>${inline(str(h.text||h.about))}</p></div></article>`).join("")}</details>`;
+    }).join("");
+    return (v.bad_records?muted(T("bad_records",v.bad_records)):"")+timelineFilters(v,sections)+
+      (html||empty(sections.length?L("没有符合条件的发言","No matching entries"):T("talk_empty")));
+  }
+  function filterTimeline(focus) {
+    $("#view").innerHTML=discussion(S.view);
+    scroll.scrollTop=0;
+    $("#"+focus)?.focus({preventScroll:true});
+    latest();
   }
   function taskTable(list,historical,v) {
     const cols=[T("tasks"),T("owner"),T("reviewer"),T("depends"),F("status")];
@@ -599,7 +680,7 @@
   }
   function table(head,rows) {
     return `<div class="table"><table><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead>
-      <tbody>${rows.map(r=>`<tr>${r.map(v=>`<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+      <tbody>${rows.map(r=>`<tr>${r.map((v,i)=>`<td data-label="${esc(head[i])}">${v}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
   async function plan(v) {
     if (!v.plan) return empty(T("plan_none"));
@@ -632,18 +713,21 @@
   function banner(v) {
     const p=v.pending_human;
     if (["done","cancelled"].includes(v.phase)) return "";
-    if (v.running&&!p) return `<div class="live">${v.in_flight.map(x=>`<span>${esc(memName(x.member))} · ${esc(x.fixing?T("fixing"):phaseName(x.phase)||x.phase_name)} <time data-since="${esc(x.since)}"></time></span>`).join("")||L("调度器正在推进议题","Scheduler running")}</div>`;
-    const more=details(L("更多 · 复制命令","More · Copy commands"),replyCmds(p?.kind||"resume",v).map(cmdRow).join(""),"commands");
-    if (!p) return `<section class="notice">${row(`<b>${T("idle_title")}</b>${gap}${button("start",L("启动 / 续跑","Start / resume"),"primary")}`)}${more}</section>`;
+    if (v.running) return `<div class="live">${v.in_flight.map(x=>`<span>${esc(memName(x.member))} · ${esc(x.fixing?T("fixing"):phaseName(x.phase)||x.phase_name)} <time data-since="${esc(x.since)}"></time></span>`).join("")||L("调度器正在推进议题","Scheduler running")}</div>`;
+    const actions=["reject","skip","answer","approve"].filter(k=>v.pending_id&&v.actions.includes(k));
+    const manage=["revive","cancel"].filter(k=>canManage(v,k));
+    const more=details(L("更多 · 复制命令","More · Copy commands"),
+      replyCmds(v,[...(p?actions:["start"]),...manage]).map(cmdRow).join(""),"commands");
+    const controls=manage.map(k=>button("decide",decisionLabel(k,p),"link "+(k==="cancel"?"bad":""),attr(k))).join("");
+    if (!p) return `<section class="notice">${row(`<b>${T("idle_title")}</b>${gap}${controls}${button("start",decisionLabel("start"),"primary")}`)}${more}</section>`;
     const todo=p.kind==="approve_plan"?L("等待批准第 "+v.plan_version+" 版计划","Approve plan v"+v.plan_version):TM("kind",p.kind);
-    const actions=["reject","answer","approve"].filter(k=>v.pending_id&&v.actions.includes(k));
     const tasks=asArr(v.plan?.tasks);
     const text=str(p.text);
     return `<section class="notice"><div class="row warn">${icon("wait")}<h2>${esc(todo)}</h2>${gap}${tasks.length?T("tasks_n",tasks.length):""}</div>
       ${text.length>220?details(text.slice(0,120)+"…",md(text),"pending"):md(text)}${p.options?renderValue(p.options):""}
       ${actions.includes("approve")?`<p>${approvalImpact(v)}</p>`:""}
       ${row(`${v.plan?`<a href="${tabLink(v,"plan")}">${T("see_plan")}</a>`:""}${gap}
-        ${actions.map(k=>button("decide",T("r_"+k),k==="reject"?"btn":"primary",attr(k))).join("")}`)}${more}</section>`;
+        ${controls}${actions.map(k=>button("decide",decisionLabel(k,p),["reject","skip"].includes(k)?"btn":"primary",attr(k))).join("")}`)}${more}</section>`;
   }
   function showDialog(title,body,footer="",panel=false) {
     $("#toast").hidden=true;
@@ -651,6 +735,7 @@
     modal.innerHTML=`<header class="row"><h2>${esc(title)}</h2>${gap}${ib("cancel","close",T("close"))}</header>
       <div class="dialogBody">${body}<p role="alert" class="bad" id="error"></p></div>
       <footer class="row">${footer||button("cancel",T("close"),"btn")}</footer>`;
+    modal.setAttribute("aria-label",title);
     if (!modal.open) modal.showModal();
     $(".dialogBody").scrollTop=0;
   }
@@ -659,26 +744,76 @@
       r.started?L("已启动","Started"):L("已记录","Recorded"));
   }
   let decision;
-  function confirmDecision(action) {
-    const v=S.view, p=v.pending_human, start=action==="start";
-    if (!start && (!v.pending_id||!v.actions.includes(action)||!["approve","reject","answer"].includes(action))) return;
-    const label=start?L("确认启动","Confirm start"):T("r_"+action);
+  function confirmDecision(action,member="") {
+    const v=S.view,p=v.pending_human,manage=["revive","cancel"].includes(action);
+    if (v.running || (manage?!canManage(v,action):action!=="start"&&
+        (!v.pending_id||!v.actions.includes(action)||!["approve","reject","answer","skip"].includes(action)))) return;
     decision={v,action};
-    const hint=p?.kind==="members"?L("输入“重试”以恢复成员","Enter 重试 to retry all members"):
-      p?.kind==="budget"?L("追加调用次数（正整数）","Additional calls (positive integer)"):
-      action==="reject"?L("修改意见（必填）","Feedback (required)"):action==="answer"?L("回答（必填）","Answer (required)"):L("附言（可选）","Note (optional)");
-    showDialog(label,`<b>${esc(v.title)}</b><p>${start?resumeImpact():esc([TM("kind",p.kind),p.task,p.kind==="approve_plan"&&T("version",v.plan_version)].filter(Boolean).join(" · "))}</p>
-      ${action==="approve"?`<p class="warn">${approvalImpact(v)}</p>`:""}
-      ${start?"":`<label>${hint}<textarea id="reply" rows="5"></textarea></label>${check("resume",L("记录后继续运行，会消耗额度","Resume after recording and use the call budget"),true)}`}`,
-      gap+button("cancel",no(),"btn")+button("send",label,"primary"));
+    const label=decisionLabel(action,p);
+    let body=`<b>${esc(v.title)}</b>`;
+    if (action==="start") body+=`<p>${resumeImpact()}</p>`;
+    else if (action==="cancel") body+=`<p class="bad">${L("此议题将结束，不能再续跑。已发生的文件改动不会回滚。","This ends the topic permanently. Existing file changes will remain.")}</p>`;
+    else if (action==="revive") {
+      const ids=Object.keys(v.absent);
+      body+=select("restoreMember",T("members"),member,{"":L("全部缺席成员","All absent members"),...Object.fromEntries(ids.map(id=>[id,memName(id)]))});
+      body+=`<p>${L("只清除缺席标记，不增加额度，也不会修复连接。恢复后可单独续跑。","Clears absence only. Limits and connections stay unchanged. Resume separately.")}</p>`;
+    } else {
+      body+=`<p>${esc([TM("kind",p.kind),p.task,p.kind==="approve_plan"&&T("version",v.plan_version)].filter(Boolean).join(" · "))}</p>`;
+      if (action==="approve") body+=`<p class="warn">${approvalImpact(v)}</p>`;
+      if (action==="skip") body+=`<p class="warn">${L("任务将标记为跳过，依赖它的任务可能暂停。已做的改动会保留。","Marks the task skipped. Dependent tasks may pause. Existing changes remain.")}</p>`;
+      else if (p.kind==="budget") {
+        body+=number("addCalls",L("追加调用次数","Additional calls"),10)+`<p id="newBudget"></p>`;
+      } else if (p.kind==="members") {
+        body+=`<p>${L("将清除全部缺席标记并重新检查人数。","Clear all absences and recheck the quorum.")}</p>`;
+      } else {
+        if (p.kind==="escalation") {
+          const choices={"":L("请选择","Choose a ruling"),A:v.mode==="work"?L("A · 采纳主席方案并进入执行","A · Accept chair plan and execute"):L("A · 采纳主席方案并收尾","A · Accept chair plan and finalize")};
+          for (const line of asArr(p.options)) {
+            const match=/^([B-Z])\.\s*(.*)/.exec(str(line));
+            if (match) choices[match[1]]=match[1]+" · "+match[2];
+          }
+          choices.custom=L("自定义裁决","Custom ruling");
+          body+=select("ruling",L("裁决方式","Ruling"),"",choices)+`<p class="warn">${v.mode==="work"?L("选 A 后无需再批准计划，执行时可能修改文件。","A releases the plan without another approval and may allow file changes."):L("选 A 后进入收尾。","A proceeds to finalization.")}</p>`;
+        }
+        const hint=action==="reject"?L("修改意见（必填）","Feedback (required)"):action==="answer"?L("回答（必填）","Answer (required)"):L("附言（可选）","Note (optional)");
+        body+=`<label id="replyBox">${hint}<textarea id="reply" rows="4"></textarea></label>`;
+      }
+      body+=check("resume",L("记录后继续运行，会消耗额度","Resume after recording and use the call budget"),true);
+    }
+    showDialog(label,body+'<div id="decisionCommand"></div>',gap+button("cancel",L("返回","Back"),"btn")+
+      button("send",label,action==="cancel"?"btn bad":"primary"));
+    refreshCommand();
+  }
+  function decisionArg() {
+    if ($("#restoreMember")) return val("restoreMember");
+    if ($("#addCalls")) return val("addCalls");
+    if ($("#ruling")&&val("ruling")!=="custom") return val("ruling");
+    if (decision.action==="answer"&&decision.v.pending_human?.kind==="members") return "重试";
+    return $("#reply")?val("reply"):"";
+  }
+  function refreshCommand() {
+    const {v,action}=decision;
+    const arg=decisionArg();
+    if ($("#ruling")) $("#replyBox").hidden=val("ruling")!=="custom";
+    if ($("#addCalls")) $("#newBudget").textContent=T("budget")+" · "+v.max_calls+" → "+(Number(v.max_calls)+Number(arg));
+    const el=$("#decisionCommand"), open=$("details",el)?.open;
+    el.innerHTML=details(L("更多 · 复制命令","More · Copy command"),cmdRow(["",decisionCommand(v,action,arg,$("#resume")?.checked)]));
+    $("details",el).open=!!open;
   }
   async function sendDecision() {
-    const {v,action}=decision, text=$("#reply")?.value.trim();
-    if (["answer","reject"].includes(action)&&!text) throw Error(L("请先填写内容。","Enter your response first."));
-    const body=action==="start"?{}:{pending_id:v.pending_id,state_revision:v.state_revision,text,resume:$("#resume").checked};
-    const path="topics/"+enc(v.name)+"/"+action;
-    const r=await commit(path,body);
-    modal.close();
+    const {v,action}=decision, text=decisionArg();
+    if (["answer","reject"].includes(action)&&!text) throw Error(L("请先填写内容或选择裁决。","Enter a response or select a ruling."));
+    if ($("#addCalls")&&(!/^[1-9]\d*$/.test(text)||!Number.isSafeInteger(Number(text)+v.max_calls)))
+      throw Error(L("请输入有效的正整数。","Enter a valid positive whole number."));
+    const body=action==="start"?{}:{state_revision:v.state_revision};
+    if (action==="revive"&&text) body.member_id=text;
+    if ($("#resume")) {
+      body.pending_id=v.pending_id;
+      body.resume=$("#resume").checked;
+      if (action!=="skip") body.text=text;
+    }
+    const r=await commit("topics/"+enc(v.name)+"/"+action,body);
+    modal.close(); closeDetail();
     noticeResult(r);
     await poll();
   }
@@ -689,7 +824,7 @@
     $("#detail").hidden=true;
     app.classList.remove("inspecting","full");
     $(".chosen")?.classList.remove("chosen");
-    S.returnTo?.focus({preventScroll:true});
+    if (S.returnTo) (S.returnTo.isConnected?S.returnTo:scroll).focus({preventScroll:true});
     S.returnTo=null;
   }
   async function inspect(ref,index=0) {
@@ -712,6 +847,10 @@
     const area=$("#detailBody");
     area.scrollTop=0;
     area.innerHTML=empty(T("loading"));
+    if (ref.type==="absence") {
+      area.innerHTML=`<pre>${esc(tab.error)}</pre>${canManage(v,"revive")?button("revive",L("恢复此成员","Restore member"),"btn",attr(ref.id)):""}`;
+      return;
+    }
     if (!tab.path) {
       area.innerHTML=(r?.error?`<p class="bad">${esc(r.error)}</p>`:"")+renderData(tab.data)+(r?details(L("技术详情","Technical details"),`<code>${esc(r.key)}</code><pre>${esc(JSON.stringify(r.usage,null,2))}</pre>`):"");
       return;
@@ -735,7 +874,7 @@
   const sections = () => ({
     models:L("模型与强度","Models & effort"),roles:L("成员与分工","Roles & chair"),
     defaults:L("议题默认值","Topic defaults"),connections:L("接口与连接","Connections"),
-    risk:L("风险与安全","Risk & security"),appearance:L("外观与语言","Appearance")
+    risk:L("风险与安全","Risk & security"),backups:L("配置备份","Backups"),appearance:L("外观与语言","Appearance")
   });
   const scope = () => L("全局默认用于新议题。本次覆盖仅用于正在创建的议题。已有议题沿用冻结快照，重新加载时会应用更严格的安全限制。","Defaults apply to new topics. Overrides affect only the topic being created. Existing snapshots retain their settings, subject to stricter safety rules on reload.");
   const modelLabel = () => L("模型","Model");
@@ -824,6 +963,7 @@
   }
   function settingsContent() {
     switch(S.tab) {
+      case "backups": return saved.read_only?muted(L("当前只读，无法浏览本机备份。","Backups are unavailable in read-only mode.")):'<div id="backupList" aria-live="polite">'+T("loading")+'</div>';
       case "roles": return rolesForm();
       case "defaults": return defaultsForm();
       case "connections": return table([modelLabel(),ifaceLabel(),L("密钥环境变量","Key variable"),""],Object.entries(saved.settings.models).map(([id,m])=>[
@@ -845,6 +985,7 @@
       <section class="box" id="config">${settingsContent()}</section>
       ${riskSummary(saved)}
       <div class="row"><small>${L("本机默认设置","Local defaults")} · config.local.json</small>${gap}<small id="dirty"></small></div></div>`;
+    if ($("#backupList")) loadBackups();
     dirty();
   }
   function dirty() {
@@ -902,7 +1043,7 @@
     const source=draft.models[id]||{interface:Object.keys(caps.interfaces)[0],enabled:true};
     const original=!!id&&!copy;
     const persisted=original&&Object.hasOwn(saved.settings.models,id);
-    edit={id:original?id:"",model:source.model??"",effort:source.effort??""};
+    edit={id:original?id:"",savedId:persisted?id:"",model:source.model??"",effort:source.effort??""};
     const title=original?L("编辑模型","Edit model")+" · "+nameOf(id):copy?L("复制模型","Duplicate model"):L("添加模型","Add model");
     const fixed=original?"disabled":"";
     const legacy=id.includes(":")&&!copy;
@@ -919,7 +1060,9 @@
       <small>${L("只填变量名，请勿输入密钥。已有密钥不能改绑地址。","Enter a variable name only. Existing keys cannot be redirected.")}</small></div>
       <datalist id="catalog"></datalist><div id="modelFields">${stageFields("model")}</div>
       ${persisted?row(link("refresh",L("刷新已保存的型号","Refresh saved models"),id)+link("check",L("检查已保存的连接","Check saved connection"),id)):""}
-      <div id="probe"></div><div id="effortFields">${stageFields("effort")}</div>
+      <small id="catalogStatus" aria-live="polite"></small><small id="modelHint"></small>
+      <div id="effortFields">${stageFields("effort")}</div>
+      <button type="button" class="link" data-act="match" id="matchModel"></button><div id="probe" aria-live="polite"></div>
       ${number("limit",L("单个议题最多调用（留空不限）","Calls per topic (blank for unlimited)"),source.max_calls,0)}
       ${row(check("enabled",L("启用","Enabled"),enabled(source))+["brains","workers"].map(k=>check("edit"+k,roleLabel(k),original&&draft[k].includes(id))).join(""))}
       ${input("note",L("备注","Note"),source.note)}
@@ -928,6 +1071,7 @@
       ${persisted&&!creating()?muted(L("继承或受保护的模型只能停用，删除资格由保存预览校验。","Inherited and protected models can only be disabled. Preview checks deletion eligibility.")):""}`;
     showDialog(title,body,(original&&!creating()?button("delete",L("删除模型","Delete model"),"link bad",legacy?"disabled":""):"")+
       gap+button("cancel",no(),"btn")+button("apply",L("应用到草稿","Apply to draft"),"primary",legacy?"disabled":""),true);
+    showCatalog(edit.savedId,catalogs.has(cacheKey(edit.savedId))?L("缓存","Cached"):"");
   }
   function applyModel() {
     if (!validate(modal)) return;
@@ -940,7 +1084,7 @@
     set("model",readStage("model")); set("effort",readStage("effort"));
     if (val("limit")||m.max_calls!=null) m.max_calls=val("limit")?Number(val("limit")):null;
     if (remote(iface)&&!creating()) {
-      if (val("url")) {
+      if (val("url")&&val("url")!==m.base_url) {
         const url=URL.parse(val("url"));
         if (!url||url.username||url.password||url.search||url.hash) throw Error(L("请填写不含凭据、查询参数或片段的地址。","Enter an endpoint without credentials, query or fragment."));
         m.base_url=val("url");
@@ -957,18 +1101,93 @@
     for (const el of $$("input,select,textarea",node)) if (!el.reportValidity()) return false;
     return true;
   }
+  // 每次工作台会话独立缓存。启动预览始终由服务端重新查询，不信任浏览器目录。
+  const catalogs=new Map();
+  const cacheKey=id=>saved.base_revision+"/"+id;
+  function showCatalog(id,status="") {
+    const iface=val("interface"), cache=catalogs.get(cacheKey(id));
+    const values=value=>dict(value)?Object.values(value):[value];
+    const configured=Object.values(draft.models).filter(m=>m.interface===iface).flatMap(m=>values(m.model));
+    const options=[...new Set([...values(readStage("model")),...configured,...(cache?.models||[])].filter(Boolean))];
+    $("#catalog").innerHTML=options.map(m=>option(m,m)).join("");
+    const stamp=cache?new Date(cache.time).toLocaleTimeString(lang):"";
+    const stale=cache&&Date.now()-cache.time>300000;
+    const source=cache?.source==="live"?L("在线目录","Live directory"):L("已配置型号","Configured models");
+    $("#catalogStatus").textContent=[status,stale?L("缓存已超过 5 分钟，建议刷新","Cache over 5 minutes old. Refresh recommended."):"",cache?source+" · "+stamp:L("可手动填写，未联网验证。","Manual entry available. Not checked online.")].filter(Boolean).join(" · ");
+    const agy=iface==="agy", proxy=iface==="magpie";
+    $("#modelHint").textContent=agy?L("保留已有完整标签，或填基名并选择强度。下方预览显示实际参数，不验证远端可用性。","Keep the full label or set a base model and effort. Preview shows local arguments, not remote availability."):
+      proxy?L("输入 pick:deepseek,kimi 按关键词顺序选模。实际调用时会重新查询。","Use pick:deepseek,kimi to try keywords in order. Calls recheck the directory."):"";
+    const preview=$("#matchModel");
+    preview.hidden=!agy&&!proxy;
+    preview.disabled=proxy&&!id;
+    preview.textContent=proxy?(id?L("预览关键词匹配","Preview keyword match"):L("保存连接后可预览匹配","Save connection to preview")):L("预览实际标签与强度","Preview label & effort");
+  }
+  function matchSummary(data) {
+    if (!data.matches?.length) return "";
+    return `<h3>${L("当前型号匹配","Current model matches")}</h3>`+
+      data.matches.map(x=>`<p>${esc(x.member)} · <code>${esc(x.rule)}</code> → <b>${esc(x.model||L("无可用匹配","No available match"))}</b></p>`).join("");
+  }
+  async function modelPreview() {
+    const place=$("#probe"), id=edit.savedId;
+    const data={id,model:readStage("model"),effort:readStage("effort")};
+    const iface=val("interface");
+    const res=await post("models/preview",data);
+    if (!place.isConnected||!modal.open||iface!==val("interface")||!same(data.model,readStage("model"))||!same(data.effort,readStage("effort"))) return;
+    if (res.stages) {
+      const names={deliberate:L("协商","Deliberation"),execute:L("执行","Execution"),review:L("审查","Review"),assist:L("协助","Assistance")};
+      place.innerHTML=table([L("阶段","Stage"),L("实际参数","Arguments")],res.stages.map(s=>[names[s.stage],
+        `<code>${esc([s.model&&"--model "+s.model,s.effort&&"--effort "+s.effort].filter(Boolean).join(" ")||effort(""))}</code>`]));
+    } else {
+      catalogs.set(cacheKey(id),{...res,time:Date.now(),source:"live"});
+      showCatalog(id);
+      place.innerHTML=matchSummary(res)+riskSummary(res);
+    }
+  }
   async function probe(id,action) {
     const place=modal.open?$("#probe"):null;
-    const res=await post("connections/"+enc(id)+"/"+action,{});
+    const key=cacheKey(id);
+    let res;
+    try {res=await post("connections/"+enc(id)+"/"+action,{});}
+    catch(e) {
+      if (place?.isConnected&&action==="refresh") {
+        showCatalog(id,catalogs.has(key)?L("刷新失败，保留上次缓存","Offline. Using last cached result"):L("目录不可用，保留原值","Directory unavailable. Kept current value"));
+      }
+      throw e;
+    }
     if (place&&(!place.isConnected||!modal.open)) return;
     if (action==="refresh") {
-      $("#catalog").innerHTML=res.models.map(m=>option(m,m)).join("");
-      place.innerHTML=muted(res.models.join(" · ")||L("未返回型号，可手填","No models returned. Enter manually."));
+      catalogs.set(key,{...res,time:Date.now()});
+      showCatalog(id);
+      place.innerHTML=muted(res.models.length?count(res.models.length,"个候选型号","candidate model"):L("未返回型号，可手填","No models returned. Enter manually."));
     } else {
-      const html=esc(res.ok?L("连接可用","Available"):L("连接不可用","Unavailable"))+riskSummary(res);
+      const local=["anthropic-api","openai-api"].includes(saved.settings.models[id]?.interface);
+      const status=local?L("本机配置检查通过。刷新目录可检查远端是否支持列出型号。","Local configuration passed. Refresh models to check the provider directory."):L("连接检查通过","Connection check passed");
+      const html=esc(res.ok?status:L("检查未通过","Check failed"))+riskSummary(res);
       if (place) place.innerHTML=html;
       else showDialog(id,html);
     }
+  }
+  async function loadBackups() {
+    const list=$("#backupList");
+    try {
+      const data=await post("settings/backups",{});
+      if (!list.isConnected) return;
+      list.innerHTML=`<p>${L("预览只比较备份明确记录的普通设置和已有模型参数。保留当前密钥、地址、权限、脚本和安全规则。","Preview compares recorded preferences and existing model parameters only. Current keys, endpoints, permissions, scripts and safety rules stay in place.")}</p>`+
+        (data.backups.length?table([L("备份时间","Backup time"),L("大小","Size"),""],data.backups.map(b=>[
+          esc(new Date(b.modified*1000).toLocaleString(lang)),Math.ceil(b.size/1024)+" KiB",
+          button("restore",L("预览恢复","Preview restore"),"btn",attr(b.backup_id))])):empty(L("暂无配置备份","No settings backups yet")));
+    } catch(e) {list.textContent=e.message;}
+  }
+  async function reviewBackup(id) {
+    if (Object.keys(patch()).length) throw Error(L("请先保存或放弃草稿。","Save or discard your draft first."));
+    const seq=S.route;
+    const data=await post("settings/restore-preview",{base_revision:saved.base_revision,backup_id:id});
+    if (S.route!==seq) return;
+    preview=data;
+    showDialog(L("恢复预览","Restore preview"),
+      `<p>${L("仅恢复下表中的设置。确认时会备份当前文件。","Only the changes below will be applied. The current file will be backed up first.")}</p>`+
+      (data.changes.length?diffTable(data.changes):empty(L("没有可恢复的差异","No restorable changes")))+riskSummary(data,true),
+      button("cancel",no(),"btn")+gap+button("save",L("确认恢复","Confirm restore"),"primary",data.risk_blocks.length||!data.changes.length?"disabled":""));
   }
   function diffTable(rows,snapshot=false) {
     return table([L("字段","Field"),snapshot?L("快照","Snapshot"):L("原值","Before"),snapshot?L("当前默认","Latest"):L("新值","After"),...(snapshot?[L("实际生效","Effective")]:[])],
@@ -1021,6 +1240,7 @@
       <section class="box">${input("title",L("议题标题","Topic title"),form.title,'required maxlength="200"')}
         ${input("project_dir",T("project"),form.project_dir,'required list="projects" autocomplete="off"')}
         <datalist id="projects">${projects.map(p=>option(p,p)).join("")}</datalist>
+        ${projects.length?select("recent",L("最近使用的目录","Recent directories"),form.project_dir,{"":L("选择最近目录","Choose a recent directory"),...Object.fromEntries(projects.map(p=>[p,p]))}):""}
         ${row(muted(L("选择最近目录，或输入现有目录的绝对路径。","Select a recent directory or enter an absolute path."))+gap+link("validate",L("验证目录","Validate path")))}
         <label>${L("议题书","Brief")}<textarea id="brief_text" rows="7" required maxlength="120000" placeholder="${L("写下目标、约束和验收条件","Describe goals, constraints and acceptance criteria")}">${esc(form.brief_text)}</textarea></label>
         <label class="upload">${L("导入 Markdown 或文本","Import Markdown or text")}<input id="import" type="file" accept=".md,.txt"></label>
@@ -1047,9 +1267,10 @@
       ${details(L("本次覆盖","Topic overrides"),pretty(request.overrides))}${details(L("议题书","Brief"),md(request.brief_text))}
       <h3>${L("等价命令 · PowerShell","Equivalent PowerShell command")}</h3>
       ${cmdRow(["",p.cli_command])}<small>${L("命令中使用的 议题.md 需包含同样的议题书。","Save the same brief in 议题.md before using this command.")}</small>
+      ${matchSummary(p)}${p.start&&p.matches?.some(m=>!m.model)?`<p class="bad">${L("选模不可用，请返回修改或仅创建。","No match. Edit the selection or create without starting.")}</p>`:""}
       ${riskSummary(p,true)}${p.requires_new_dir_confirmation?check("acceptDir",L("确认使用新目录","Confirm new directory")+" · "+p.project_dir,false):""}
       <p class="warn">${p.start?(p.mode==="discuss"?L("启动会消耗调用额度，不执行任务。","Starting uses calls. No tasks will run."):resumeImpact()):L("仅创建，不调用模型。","Create only. No models will be called.")}</p>`,
-      button("cancel",back(),"btn")+gap+button("create",p.start?L("确认创建并启动","Create and start"):L("仅创建","Create only"),"primary",p.risk_blocks.length?"disabled":""));
+      button("cancel",back(),"btn")+gap+button("create",p.start?L("确认创建并启动","Create and start"):L("仅创建","Create only"),"primary",p.risk_blocks.length||p.start&&p.matches?.some(m=>!m.model)?"disabled":""));
   }
   async function createTopic() {
     acknowledge();
@@ -1061,12 +1282,21 @@
   // 路由和轮询。跨页、跨版本的迟到响应不能替换当前内容。
   function dismiss() {
     app.classList.remove("show-left","show-right");
+    for (const el of [$("#sidebar"),$("main"),$("#rail"),$("#detail")]) el.inert=false;
+    if (!$("#veil").hidden) S.sideOpener?.focus({preventScroll:true});
     $("#veil").hidden=true;
   }
   function showSide(side) {
     const open=app.classList.contains("show-"+side);
     dismiss();
-    if (!open) {app.classList.add("show-"+side); $("#veil").hidden=false;}
+    if (!open) {
+      S.sideOpener=document.activeElement;
+      const pane=$(side==="left"?"#sidebar":"#rail");
+      for (const el of [$("#sidebar"),$("main"),$("#rail"),$("#detail")]) el.inert=el!==pane;
+      app.classList.add("show-"+side);
+      $("#veil").hidden=false;
+      $("button",pane)?.focus();
+    }
   }
   function tick() {
     $$("[data-since]").forEach(el=>el.textContent=fmtClock((Date.now()-parseTime(el.dataset.since))/1000));
@@ -1080,6 +1310,8 @@
   scroll.onscroll=latest;
   async function renderTopic(v,keep=false) {
     const seq=++S.render;
+    const active=document.activeElement;
+    const focused=keep&&(scroll.contains(active)||$("#head").contains(active)||$("#rail").contains(active));
     const y=scroll.scrollTop, follow=keep&&S.tab==="talk"&&scroll.scrollHeight-y-scroll.clientHeight<80;
     const expanded=new Set($$(".proposal:not([hidden])").map(x=>x.closest("article").dataset.key));
     const folds=$$("#scroll details[open]").map(x=>x.dataset.fold);
@@ -1088,11 +1320,16 @@
     if (seq!==S.render) return;
     $("#view").innerHTML=html;
     if (keep) {
-      $$("#scroll details").forEach(x=>x.open=folds.includes(x.dataset.fold));
+      $$("#scroll details[data-fold]").forEach(x=>x.open=folds.includes(x.dataset.fold));
       $$(".event").forEach(x=>{
         if (expanded.has(x.dataset.key)&&$(".proposal",x)) unfold(x);
         if (S.ref?.key===x.dataset.key) x.classList.add("chosen");
       });
+    }
+    if (focused&&!active.isConnected&&document.activeElement===document.body) {
+      const next=$$("main button,main summary,main input,main select,main a,#rail button").find(x=>
+        active.id?x.id===active.id:active.tagName===x.tagName&&x.outerHTML===active.outerHTML);
+      (next||scroll).focus({preventScroll:true});
     }
     scroll.scrollTop=follow?scroll.scrollHeight:keep?y:0;
     latest();
@@ -1157,7 +1394,7 @@
       if (creating()) newPage(); else settingsPage();
       return;
     }
-    if (!sameTopic) { S.view=null; $("#rail").innerHTML=""; }
+    if (!sameTopic) { filters={}; foldedStages.clear(); S.view=null; $("#rail").innerHTML=""; }
     if (!name) {
       $("#head").innerHTML=row(sidebarButton()+newLabel());
       $("#view").innerHTML=empty(L("还没有议题","No topics yet"))+row(`<a class="primary" href="#new">${newLabel()}</a>`);
@@ -1200,7 +1437,18 @@
   }
   document.addEventListener("input",e=>{
     const el=e.target;
+    if (modal.open&&$("#decisionCommand")&&modal.contains(el)) refreshCommand();
+    if (el.dataset.filter) {
+      const value=el.type==="checkbox"?el.checked:el.value;
+      if (value) filters[el.dataset.filter]=value; else delete filters[el.dataset.filter];
+      return filterTimeline(el.id);
+    }
+    if (modal.open&&el.closest("#modelFields,#effortFields,#remote,#interface")) {
+      $("#probe").replaceChildren(); $("#error").textContent="";
+    }
     if (el.id==="q") { S.filter=el.value; topics(); }
+    if (el.id==="recent"&&el.value) $("#project_dir").value=form.project_dir=el.value;
+    if (el.id==="project_dir"&&$("#recent")) $("#recent").value=projects.includes(el.value)?el.value:"";
     if (el.closest("#config")) changeConfig(el);
     if (creating()&&["title","brief_text","project_dir","launch"].includes(el.id)) {
       if (el.id==="launch") form.start=el.checked;
@@ -1210,7 +1458,14 @@
   document.addEventListener("change",async e=>{
     const el=e.target;
     try {
-      if (el.id==="interface") $("#remote").hidden=!remote(el.value);
+      if (el.id==="interface") {
+        $("#remote").hidden=!remote(el.value);
+        showCatalog(edit.savedId);
+      }
+      if (el.id==="chapters"&&el.value) {
+        const h=$$(".doc .md :is(h1,h2,h3,h4,h5,h6)")[Number(el.value.slice(1))];
+        h.tabIndex=-1; h.focus({preventScroll:true}); h.scrollIntoView();
+      }
       if (el.id==="versions") {S.planPath=el.value; await renderTopic(S.view);}
       if (el.id==="import"&&el.files[0]) {
         if (el.files[0].size>256*1024) throw Error(L("文件超过 256 KiB","File exceeds 256 KiB"));
@@ -1228,25 +1483,38 @@
         if (S.ref) {closeDetail();app.classList.remove("noRail");return;}
         return app.classList.toggle("noRail");
       case "dismiss": return dismiss();
-      case "theme": localStorage.setItem("gs.theme",theme()==="dark"?"light":"dark"); setTheme(); chrome(); return;
+      case "theme": localStorage.setItem("gs.theme",theme()==="dark"?"light":"dark"); setTheme(); chrome(); $("#foot [data-act=theme]").focus(); return;
       case "lang": lang=L("en","zh"); localStorage.setItem("gs.lang",lang); chrome();
         if (creating()) return newPage();
         return route();
-      case "flow": S.flow=!S.flow; return heading(v);
+      case "flow": S.flow=!S.flow; heading(v); return $('[data-act="flow"]').focus();
       case "phase": {
         const key=value==="approve"?"plan":"talk";
         history.replaceState(null,"",tabLink(v,key)); S.tab=key;
+        filters={};
         await renderTopic(v,true);
         const target=$$(".event").find(e=>e.dataset.phase===value);
-        if (target) target.scrollIntoView(); else scroll.scrollTop=0;
+        if (target) {
+          const stage=target.closest(".stage");
+          stage.open=true;
+          const anchor=value==="vote"?target:$("summary",stage);
+          anchor.tabIndex=0; anchor.focus({preventScroll:true}); anchor.scrollIntoView();
+        } else scroll.scrollTop=0;
         return;
       }
-      case "latest": scroll.scrollTop=scroll.scrollHeight; return;
+      case "latest": {
+        const last=$$(".stage").at(-1);
+        if (last) last.open=true;
+        scroll.scrollTop=scroll.scrollHeight; return;
+      }
       case "unfold": return unfold(el.closest("article"));
       case "field":
         await inspect({type:"result",key:value});
-        $("#detailBody .kv-item").find(x=>x.dataset.field===el.dataset.field)?.scrollIntoView({block:"start"});
+        $$("#detailBody .kv-item").find(x=>x.dataset.field===el.dataset.field)?.scrollIntoView({block:"start"});
         return;
+      case "absence": dismiss(); return inspect({type:"absence",id:value});
+      case "resetFilters": filters={}; return filterTimeline("filter-model");
+      case "docTop": scroll.scrollTop=0; $("#chapters").selectedIndex=0; return;
       case "result": return inspect({type:"result",key:value});
       case "task": dismiss(); return inspect({type:"task",tid:value});
       case "file": return inspect(S.ref,Number(value));
@@ -1260,6 +1528,7 @@
       case "full": return app.classList.toggle("full");
       case "copy": await navigator.clipboard.writeText(el.dataset.copy); el.textContent=L("已复制","Copied"); return;
       case "snapshot": return snapshot();
+      case "revive": return confirmDecision("revive",value);
       case "decide": return confirmDecision(value);
       case "start": return confirmDecision("start");
       case "send": return sendDecision();
@@ -1272,11 +1541,15 @@
         delete draft.models[edit.id];
         for (const k of ["brains","workers","reviewers"]) if (Array.isArray(draft[k])) role(k,edit.id,false);
         normalizeRoles(); modal.close(); return refreshConfig();
+      case "match": return modelPreview();
+      case "restore": return reviewBackup(value);
       case "check": case "refresh": return probe(value,act);
       case "stages": {
         const old=readStage(value);
         edit[value]=dict(old)?old.default??old.deliberate??"":Object.fromEntries(caps.kinds.map(k=>[k,old]));
         $("#"+value+"Fields").innerHTML=stageFields(value);
+        $("#"+value+"Fields button").focus();
+        $("#probe").replaceChildren();
         return;
       }
       case "fallback": draft.chair_fallback.push(value); return refreshConfig();
@@ -1300,13 +1573,23 @@
     if (e.target.closest("a")) dismiss();
     const el=e.target.closest("[data-act]");
     if (!el||el.disabled||writing) return;
-    const lock=["preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
-    if (lock) el.disabled=true;
+    const lock=["restore","match","preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
+    if (lock) {
+      el.disabled=true;
+      if (modal.open) $("#error").textContent="";
+    }
     try {await action(el);} catch(err) {report(err);}
     finally {if (lock) el.disabled=false;}
   });
   modal.oncancel=e=>{if (writing) e.preventDefault();};
   document.addEventListener("keydown",e=>{
+    if (e.key==="Tab"&&!modal.open&&!$("#veil").hidden) {
+      const pane=$(app.classList.contains("show-left")?"#sidebar":"#rail");
+      const controls=$("button:enabled,a[href],summary,input",pane).filter(x=>x.getClientRects().length);
+      if (document.activeElement===(e.shiftKey?controls[0]:controls.at(-1))) {
+        e.preventDefault(); (e.shiftKey?controls.at(-1):controls[0])?.focus();
+      }
+    }
     if (e.key==="Escape"&&!modal.open) { if (!$("#veil").hidden) dismiss(); else closeDetail(); }
   });
   addEventListener("resize",dismiss);

@@ -255,3 +255,75 @@ dd {margin:0}
 .workspace td:first-child .muted,.compose td:first-child .muted {display:block}
 #config td:last-child {width:92px}
 #config .table button {overflow-wrap:anywhere}
+
+/* 导航、筛选和长文阅读 */
+#topics details {padding:12px 0 0}
+#topics summary {padding:6px 10px;color:var(--muted);font-size:var(--xs);font-weight:600}
+#topics summary span {float:right}
+#topics summary:hover,.stageTitle:hover {background:var(--bg)}
+#topics summary:focus-visible,.tabs :focus-visible,.flow :focus-visible {outline-offset:-2px}
+.filters {display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:12px 0;border-bottom:var(--border)}
+.filters label,.chapters label {display:flex;gap:8px;align-items:center;margin:0;font-size:var(--xs);color:var(--muted);white-space:nowrap}
+.filters label:not(.check) {flex:1 1 128px}
+.filters label select,.chapters label select {margin:0!important;min-height:30px;padding:4px 8px;color:var(--text);text-overflow:ellipsis;font-size:var(--sm)}
+.filters button:disabled {background:none;text-decoration:none}
+.stage {padding:0}
+.stageTitle {margin:16px 0 0;padding:6px 0;display:flex;color:var(--text);border-radius:var(--r);list-style:none;gap:10px}
+.stageTitle strong {font-size:var(--lg)}
+.stageTitle svg {color:var(--muted)}
+.stage:not([open]) .stageTitle svg {transform:rotate(-90deg)}
+.stageTitle .muted {flex:1 1 160px;max-width:65%}
+.stageTitle .gap {flex:0}
+.stageTitle .tag {margin-left:auto}
+.person button.warn {margin-top:4px;font-size:var(--xs)}
+.person button.warn svg {width:14px;height:14px}
+.doc {max-width:780px;margin:auto;padding-top:0}
+.doc .md {line-height:1.9}
+.doc .md p {margin:12px 0 16px}
+.doc .md li {margin:4px 0}
+.doc .md :is(h1,h2,h3,h4,h5,h6) {scroll-margin-top:72px;margin:24px 0 12px}
+.doc .md h2 {border-bottom:var(--border);padding-bottom:8px}
+.doc .md code {border:var(--border);padding:1px 4px}
+.doc pre {overflow:auto;white-space:pre;tab-size:4}
+.doc .md pre code {border:0;padding:0}
+.doc .md blockquote {padding:8px 16px;background:var(--bg)}
+.chapters {display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:1;background:var(--surface);border-bottom:var(--border);padding:12px 0}
+.chapters label {flex:1;min-width:0}
+#decisionCommand,.dialogBody #probe {margin-top:8px}
+#probe:empty,#modelHint:empty {display:none}
+#probe td {min-width:80px}
+#probe code {font-size:var(--xs)}
+.dialogBody label,.grid>*,.filters label {min-width:0}
+#catalogStatus {margin-top:6px}
+#backupList td:last-child {width:auto}
+#head .tabs a {scroll-margin:6px}
+#head .tabs a:focus-visible,.stageTitle:focus-visible {outline-offset:-2px}
+[aria-current=page] {box-shadow:inset 3px 0 var(--brand)}
+#scroll:focus-visible {outline:2px solid var(--brand);outline-offset:-2px}
+@media(max-width:1100px) {
+  .workspaceMode .tabs {gap:16px;flex-wrap:wrap;row-gap:0}
+  .workspaceMode .tabs a {font-size:var(--sm);padding:8px 0}
+  .filters {gap:8px}
+  .workspaceMode #config .table:has(.avatar) table,.workspaceMode #config .table:has(.avatar) tbody {display:block}
+  .workspaceMode #config .table:has(.avatar) thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .workspaceMode #config .table:has(.avatar) tr {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:12px;gap:6px 16px;border-bottom:var(--border)}
+  .workspaceMode #config .table:has(.avatar) td {min-width:0;border:0;padding:0;width:auto}
+  .workspaceMode #config .table:has(.avatar) td:last-child {grid-column:2;grid-row:1;justify-self:end}
+  .workspaceMode #config .table:has(.avatar) td:not(:first-child,:last-child)::before {content:attr(data-label);display:block;color:var(--muted);font-size:var(--xs)}
+}
+@media(max-width:719px) {
+  .filters label:not(.check) {flex:1 1 135px}
+  .filters label {justify-content:flex-start}
+  .workspaceMode .headline {flex-wrap:wrap}
+  .workspaceMode .headline h1 {white-space:normal}
+  .workspaceMode .headline .muted {max-width:100%}
+  .workspaceMode .headline .btn,.workspaceMode .headline .primary {font-size:var(--xs);padding:6px 8px}
+  .workspaceMode nav.tabs {gap:0 12px}
+  .actions {flex-wrap:wrap}
+  dialog footer {gap:6px}
+  .cmd code {min-width:100%}
+  .stageTitle {gap:6px}
+  .doc .md :is(h1,h2,h3,h4,h5,h6) {scroll-margin-top:80px}
+  .eventFoot {gap:8px 12px}
+  dl {grid-template-columns:96px minmax(0,1fr)}
+}
