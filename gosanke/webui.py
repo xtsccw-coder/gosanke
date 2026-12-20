@@ -305,6 +305,7 @@ def topic_view(t: Topic) -> dict:
         "critique": bool(cfg.get("critique", True)), "labor_enabled": bool(_obj(cfg.get("labor")).get("enabled")),
         "counters": {"total": _num(counters.get("total")), "members": counts},
         "usage": reports.usage(st),
+        "performance": reports.performance(st),
         "absent": _obj(st.get("absent")), "members": members, "pending_human": pending,
         "tasks": tasks, "plan": st.get("plan") if isinstance(st.get("plan"), dict) else None, "plans": plans,
         "results": results, "labor": _dicts(st.get("labor")), "warnings": _dicts(st.get("warnings")),

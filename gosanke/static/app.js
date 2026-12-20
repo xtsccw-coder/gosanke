@@ -625,6 +625,24 @@
       <code id="reportBody">${esc(data.path)}</code>`,
       button("copyReport",L("复制路径","Copy path"),"btn")+gap+button("cancel",T("close"),"primary"));
   }
+  function performanceDialog(v) {
+    const rows=asArr(v.performance);
+    const stats=rows.map(s=>{
+      const rate=s.completed?`${s.returned} / ${s.completed} (${Math.round(100*s.returned/s.completed)}%)`:"—";
+      const cost=s.priced?`$${s.usd.toFixed(6)} · ${s.priced}/${s.attempts}`:"—";
+      return `<section class="statMember"><h3>${esc(memName(s.member))}</h3>
+        <dl>${[[L("成功返回","Successful responses"),rate],
+          [L("平均耗时","Average duration"),s.average_ms==null?"—":(s.average_ms/1000).toFixed(2)+" s"],
+          [L("重试 / 补交","Retries / repairs"),s.retries+" / "+s.fixes],
+          [L("已报告用量","Reported tokens"),s.tokens?s.tokens.toLocaleString()+" tokens":"—"],
+          [L("美元小计 · 报价覆盖","USD subtotal · coverage"),cost],
+          [L("无结果记录","No recorded outcome"),s.attempts-s.completed]]
+          .map(([k,x])=>`<dt>${k}</dt><dd>${esc(x)}</dd>`).join("")}</dl></section>`;
+    }).join("");
+    showDialog(L("本次讨论的成员表现","Member performance for this topic"),
+      `<small>${L("按每次实际尝试统计，包含重试和补交。成功只表示接口正常返回。耗时含工具等待。旧版和进行中的调用可能缺少记录，缺失项不当作失败或零费用。","Includes retries and repairs. Success means the adapter returned a response. Timing includes tool waits. Missing data in older or active calls does not count as failure or zero cost.")}</small>
+      ${stats||empty(L("还没有调用记录。","No attempts yet."))}`);
+  }
   function overview(v) {
     const {members:counts,total}=v.counters;
     const heading=(label,n)=>`<h3>${label}${gap}${muted(n)}</h3>`;
@@ -646,7 +664,8 @@
     const record=(title,items,render)=>`<section>${heading(title,items.length)}${items.length?items.slice().reverse().map(x=>`<div class="record">${render(x)}</div>`).join(""):muted(L("暂无记录","No records"))}</section>`;
     $("#rail").innerHTML=`<header class="row"><h2>${L("运行概况","Overview")}</h2>${gap}${ib("overview","close",T("close"))}</header>
       <section>${heading(T("budget"),total+" / "+v.max_calls)}<div class="meter">${bar}</div>
-      ${usageSummary(v)}<small>${L("按模型计次，兼任角色共享额度","Dual roles share one call limit per model.")}</small></section>
+      ${usageSummary(v)}<small>${L("按模型计次，兼任角色共享额度","Dual roles share one call limit per model.")}</small>
+      ${button("performance",L("查看成员表现","Member performance"),"link")}</section>
       ${groups}
       ${v.tasks.length?`<section>${heading(T("tasks"),done+" / "+v.tasks.length)}${v.tasks.map(t=>`<div class="runTask">${link("task",t.id+" · "+t.title,t.id)}${muted(TM("task_status",t.status))}</div>`).join("")}</section>`:""}
       ${v.warnings.length?record(T("warnings"),v.warnings,x=>`<small>${esc(mdhm(str(x.time)))}</small>${inline(x.text)}`):""}
@@ -2320,6 +2339,7 @@
         $("#max_calls").value=roundCalls()*Number(value);
         return changeConfig($("#max_calls"));
       case "reportPreview": return previewReport(v);
+      case "performance": dismiss(); return performanceDialog(v);
       case "reportSave": return saveReport(v,value);
       case "copyReport":
         await navigator.clipboard.writeText($("#reportBody").textContent);

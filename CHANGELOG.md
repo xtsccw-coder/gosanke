@@ -1,3 +1,9 @@
+# gosanke v0.5.3 · 按议题查看成员表现
+
+运行概况和报告显示成员成功返回次数、平均耗时、用量与已报价费用。旧版和未完成的调用按未知处理，不参与成功率计算。
+
+The overview and Markdown report show responses, durations and reported usage per participant. Missing outcomes do not count as failures.
+
 # gosanke v0.5.2 · 讨论预设与个人预算预警
 
 新建议题可选快速讨论、标准讨论或全面互评。预设保留名单和预算，切到只讨论并取消立即启动。预览会标明每人的预计调用次数及个人上限。

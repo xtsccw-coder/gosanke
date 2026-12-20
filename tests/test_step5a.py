@@ -161,6 +161,23 @@ class Workbench(unittest.TestCase):
         self.assertEqual(state, t.load_state())
         self.assertNotIn("保留意见", self.audit.read_text(encoding="utf8"))
 
+    def test_member_performance_has_known_denominators_and_no_raw_fields(self):
+        t = self.topic()
+        state = t.load_state()
+        state["call_attempts"] = [
+            dict(member="claude", returned=False, elapsed_ms=3000, file=SECRET, meter=dict(usd=0, tokens=7)),
+            dict(member="claude", returned=True, elapsed_ms=1000, retry=1, meter=dict(usd=0.1)),
+            dict(member="claude", fix=1), dict(member="codex", meter=dict(tokens=6)), None]
+        t.save_state(state)
+        a, b = webui.topic_view(t)["performance"]
+        self.assertEqual((a["returned"], a["completed"], a["attempts"], a["average_ms"]), (1, 2, 3, 2000))
+        self.assertEqual((a["tokens"], a["priced"], a["usd"], a["retries"], a["fixes"]), (7, 2, 0.1, 1, 1))
+        self.assertEqual((b["completed"], b["average_ms"], b["priced"]), (0, None, 0))
+        report = reports.markdown(state, self.cfg)
+        self.assertIn("返回成功 1/2", report)
+        self.assertNotIn(SECRET, str(a) + report)
+        self.assertEqual(reports.performance({}), [])
+
     def test_usage_counts_only_numbers_and_keeps_missing_cost_unknown(self):
         self.assertEqual(reports.meter(dict(total_cost_usd=0, usage=dict(input_tokens=5, output_tokens=4))),
                          dict(usd=0, tokens=9))
