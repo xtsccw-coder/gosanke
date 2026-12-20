@@ -1,3 +1,9 @@
+# gosanke v0.5.2 · 讨论预设与个人预算预警
+
+新建议题可选快速讨论、标准讨论或全面互评。预设保留名单和预算，切到只讨论并取消立即启动。预览会标明每人的预计调用次数及个人上限。
+
+Quick, standard and full review presets preserve the roster and caps. Preview estimates each participant’s calls and highlights insufficient limits.
+
 # gosanke v0.5.1 · 更新检查与限流恢复
 
 区分 GitHub 限流、访问被拒、服务异常和离线。收到恢复时间后会显示本地时间，并在此之前暂停重复请求。可复制发布页网址手动下载。

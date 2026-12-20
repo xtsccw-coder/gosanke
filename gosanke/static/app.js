@@ -1858,8 +1858,33 @@
     if (keys) history.replaceState(null,"","#settings/connections");
     await route(true);
   }
+  const formats=()=>[
+    ["quick",L("快速讨论","Quick"),L("跳过互评，保留表决","Skip critiques, keep voting")],
+    ["standard",L("标准讨论","Standard"),L("按人数自动安排互评","Choose reviewers by team size")],
+    ["full",L("全面互评","Full review"),L("每人评其他所有提案","Review every other proposal")]
+  ];
+  function formatPicker() {
+    const n=activeIds("brains").length;
+    return `<h3>${L("选择讨论方式","Discussion format")}</h3><div class="formatChoices">${formats().map(([id,title,description])=>{
+      const on=draft.mode==="discuss"&&(id==="quick"?!draft.critique:draft.critique&&
+        (id==="full"?draft.critique_peers==="all":draft.critique_peers==null));
+      const calls=(id==="quick"?2:3)*n+1;
+      return `<button type="button" data-act="format" ${attr(id)} aria-pressed="${on}">
+        <strong>${title}</strong>${n>=2?tag(L(`约 ${calls} 次`,`~${calls} calls`)):""}<small>${description}</small></button>`;
+    }).join("")}</div><small>${L("选用后只讨论，保留成员和预算。全面互评会增加阅读量，可能提高费用。","Presets switch to discussion only and keep your team and limits. Full review may cost more tokens.")}</small>`;
+  }
+  function chooseFormat(id) {
+    if (!creating()||!formats().some(x=>x[0]===id)) return;
+    draft.mode="discuss";
+    draft.critique=id!=="quick";
+    draft.critique_peers=id==="full"?"all":null;
+    form.start=false;
+    $("#launch").checked=false;
+    refreshConfig();
+    $(`[data-act=format][data-value="${id}"]`)?.focus({preventScroll:true});
+  }
   function newConfig() {
-    return teamBar()+defaultsForm()+details(sections().roles,rolesForm(),"roles")+details(sections().models,modelsTable(),"models");
+    return teamBar()+`<div id="formatPicker">${formatPicker()}</div>`+defaultsForm()+details(sections().roles,rolesForm(),"roles")+details(sections().models,modelsTable(),"models");
   }
   function newPage() {
     $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${newLabel()}</h1>${gap}${muted(L("填写议题  /  预览  /  确认","Compose  /  Preview  /  Confirm"))}</div>`;
@@ -1888,7 +1913,8 @@
     const summary=[[T("project"),p.project_dir],[L("运行模式","Mode"),TM("mode",p.mode)+" · "+(p.mode==="work"?TM("policy",p.policy):"—")],
       [T("budget"),p.max_calls],[L("一轮协商含收尾","Discussion and wrap-up"),L(`预计 ${p.discussion_calls} 次调用`,`About ${p.discussion_calls} calls`)],
       [L("每次请求","Per request"),L(`最多重试 ${p.call_retries} 次，格式补交 ${p.invalid_json_retries} 次`,`Up to ${p.call_retries} retries and ${p.invalid_json_retries} format repairs`)],
-      [T("step_critique"),p.critique?L("开启","On"):L("关闭","Off")],
+      [T("step_critique"),!p.critique?L("关闭","Off"):p.critique_peers==="all"?L("全面互评","Full review"):
+        p.critique_peers?L(`每人评 ${p.critique_peers} 份`,`${p.critique_peers} per reviewer`):L("自动","Automatic")],
       ...["brains","workers","executors"].map(k=>[roleLabel(k),p[k].map(rosterName).join(", ")||"—"]),
       [L("任务审查人","Task reviewers"),p.reviewers.map(nameOf).join(", ")||"—"],
       [T("chair"),nameOf(p.chair)],[L("收尾核验人","Final verifier"),nameOf(p.finalizer)]];
@@ -1896,6 +1922,10 @@
       <dl>${summary.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
       <small>${L("按可用大脑全员参与估算。修订、重试、力工求助和任务执行另计。","Assumes all available brains participate. Revisions, retries, worker assistance and execution add calls.")}</small>
       ${p.discussion_calls>p.max_calls?`<p class="warn">${L("预计调用量超过本次上限，议题可能中途暂停。","The estimate exceeds your call limit. The topic may pause partway through.")}</p>`:""}
+      <h3>${L("每位成员预计调用次数","Expected calls per brain")}</h3>
+      ${p.call_plan.map(item=>`<div class="row">${esc(rosterName(item.member))}${gap}${item.limit!=null&&item.expected>item.limit?
+        `<span class="warn">${L("个人上限不足","Below estimate")}</span>`:""}
+        <b>${item.expected} / ${item.limit??L("不限","unlimited")}</b></div>`).join("")}
       ${details(L("本次覆盖","Topic overrides"),pretty(request.overrides))}${details(L("议题书","Brief"),md(request.brief_text))}
       <h3>${L("等价命令 · PowerShell","Equivalent PowerShell command")}</h3>
       ${cmdRow(["",p.cli_command])}<small>${L("命令中使用的 议题.md 需包含同样的议题书。","Save the same brief in 议题.md before using this command.")}</small>
@@ -2220,6 +2250,7 @@
       normalizeRoles(); refreshConfig();
     } else if (k==="critique_peers") {
       draft[k]=el.value===""?null:el.value==="all"?"all":Number(el.value);
+      if (creating()) $("#formatPicker").innerHTML=formatPicker();
     } else if (["call_retries","invalid_json_retries"].includes(k)) {
       draft[k]=Number(el.value);
     } else if (["mode","policy","chair","finalizer","team_name","critique","max_calls","max_parallel"].includes(k)) {
@@ -2284,6 +2315,7 @@
   async function action(el) {
     const act=el.dataset.act, value=el.dataset.value, v=S.view;
     switch (act) {
+      case "format": return chooseFormat(value);
       case "roundLimit":
         $("#max_calls").value=roundCalls()*Number(value);
         return changeConfig($("#max_calls"));

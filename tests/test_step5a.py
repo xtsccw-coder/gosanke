@@ -97,6 +97,18 @@ class Workbench(unittest.TestCase):
     def draft(self, **updates):
         return dict(title="本地议题", project_dir=str(self.project), brief_text=BRIEF, **updates)
 
+    def test_discussion_preview_plans_each_brain_and_independent_wrap_up(self):
+        for critique, peers, expected in [(False, None, 5), (True, None, 7), (True, "all", 7)]:
+            over = dict(mode="discuss", brains=["claude", "codex"], chair="claude", finalizer="codex",
+                        critique=critique, critique_peers=peers, models={"codex": {"max_calls": 2}})
+            p = self.post("topics/preview", self.draft(overrides=over))
+            self.assertEqual(p["critique_peers"], peers)
+            self.assertEqual(sum(x["expected"] for x in p["call_plan"]), p["discussion_calls"])
+            self.assertEqual(p["discussion_calls"], expected)
+            self.assertEqual(p["call_plan"][1], dict(member="codex", limit=2, expected=3+int(critique)))
+            self.assertFalse(p["start"])
+        self.assertFalse(self.local.exists())
+
     def test_retry_controls_preview_freeze_and_validate(self):
         info = self.get("settings")
         over = dict(call_retries=0, invalid_json_retries=2, max_calls=7)
