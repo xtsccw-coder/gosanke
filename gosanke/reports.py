@@ -48,6 +48,29 @@ def usage(state):
                 legacy=legacy)
 
 
+def performance(state):
+    """Per-topic adapter results only. Old or interrupted attempts have no outcome."""
+    rows = state.get("call_attempts")
+    groups = {}
+    for item in rows if isinstance(rows, list) else []:
+        r = _obj(item)
+        mid = r.get("member")
+        if not isinstance(mid, str) or not mid:
+            continue
+        groups.setdefault(mid, []).append(r)
+    stats = []
+    for mid, calls in groups.items():
+        known = [r for r in calls if type(r.get("returned")) is bool]
+        times = [r["elapsed_ms"] for r in known if type(r.get("elapsed_ms")) is int and
+                 0 <= r["elapsed_ms"] < 2**53]
+        totals = usage(dict(call_attempts=calls))
+        stats.append(dict(member=mid, attempts=len(calls), completed=len(known),
+                          returned=sum(r["returned"] for r in known),
+                          average_ms=round(sum(times) / len(times)) if times else None,
+                          **totals))
+    return stats
+
+
 def _text(value):
     if not isinstance(value, str):
         return ""
@@ -123,6 +146,18 @@ def markdown(state, cfg, *, demo=False):
         lines.append(f"- {total - u['priced']} 次没有费用数据，实际费用以服务商账单为准。")
     if u["legacy"]:
         lines.append("- 旧记录只能汇总留存的回复，统计可能不完整。")
+    scores = [s for s in performance(state) if s["completed"]]
+    if scores and not demo:
+        lines.extend(["", "## 成员表现", "", "仅统计有结果的调用，包含重试和补交。返回成功不代表内容正确。", ""])
+        for s in scores:
+            parts = [name(s["member"]), f"返回成功 {s['returned']}/{s['completed']}"]
+            if s["average_ms"] is not None:
+                parts.append(f"平均耗时 {s['average_ms']/1000:.2f} 秒")
+            if s["tokens"]:
+                parts.append(f"{s['tokens']:,} tokens")
+            if s["priced"]:
+                parts.append(f"已报价 {s['priced']} 次，共 ${s['usd']:.6f} USD")
+            lines.append("- " + " · ".join(parts))
     return "\n".join(lines) + "\n"
 
 

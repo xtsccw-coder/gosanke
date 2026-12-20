@@ -320,9 +320,12 @@ class Orchestrator:
             return attempt
 
     def _metered_call(self, attempt: dict, member: Member, spec: CallSpec) -> CallResult:
+        started = time.monotonic()
         result = self._call_member(member, spec)
+        elapsed_ms = max(0, round((time.monotonic() - started) * 1000))
         with self.mutex:
             attempt["meter"] = reports.meter(result.usage)
+            attempt.update(returned=bool(result.ok), elapsed_ms=elapsed_ms)
             self.save()
         return result
 

@@ -115,6 +115,10 @@ class Offline(unittest.TestCase):
             self.assertEqual(len(self.srv.posts), expected)
             self.assertEqual(st["counters"]["total"], expected)
             usage = reports.usage(st)
+            stats = reports.performance(st)[0]
+            self.assertEqual(stats["completed"], min(budget, 2))
+            self.assertEqual(stats["returned"], int(budget > 1))
+            self.assertGreaterEqual(stats["average_ms"], 0)
             self.assertEqual(usage["retries"], int(budget > 1))
             self.assertEqual(usage["tokens"], (expected - 1) * 20)
             self.assertEqual(usage["priced"], 0)
