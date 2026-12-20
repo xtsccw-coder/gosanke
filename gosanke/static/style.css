@@ -225,6 +225,11 @@ td .avatar {flex:none}
 .pickTeam svg {vertical-align:middle;margin-right:5px}
 .pickTeam small {margin-top:3px}
 .grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:0 20px}
+.formatChoices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:10px;margin:10px 0}
+.formatChoices button {border:1px solid var(--edge);border-radius:var(--r);padding:13px;text-align:left}
+.formatChoices button[aria-pressed=true] {background:var(--select);border-color:var(--brand);color:var(--brand)}
+.formatChoices small {display:block;margin-top:5px}
+.formatChoices .tag {margin-left:8px}
 .roleChoices {grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
 label {display:block;font-size:var(--sm);font-weight:500;margin:14px 0 8px}
 input,select,textarea {display:block;width:100%;background:var(--surface);border:1px solid var(--edge);border-radius:var(--r);padding:8px 10px;min-height:36px;font-size:var(--sm);font-weight:400;min-width:0}

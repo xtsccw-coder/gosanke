@@ -108,6 +108,12 @@ def _prepare(cfg, title, project_dir, brief_text, overrides, fast):
                    invalid_json_retries=effective.get("invalid_json_retries", 1),
                    discussion_calls=reg.discussion_calls(effective.get("critique", True)))
     preview.update(static_risks(effective, reg))
+    # Each brain proposes, optionally critiques, then either synthesizes or votes.
+    preview["call_plan"] = [
+        dict(member=mid, expected=2 + int(bool(preview["critique"])) + int(mid == preview["finalizer"]),
+             limit=reg.models[mid].settings.get("max_calls")) for mid in available
+    ]
+    preview["critique_peers"] = effective.get("critique_peers") if preview["critique"] else None
     return preview, over
 
 
