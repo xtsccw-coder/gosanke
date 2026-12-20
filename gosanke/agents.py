@@ -18,7 +18,8 @@ from . import magpie, transports
 from .config import PROMPTS, apply_overrides, per_kind
 from .registry import EFFORTS, ModelRegistry
 from .protocol import _top_level_objects
-from .winutil import NamedMutex, authenticode, dpapi_secret, expand, open_shortcut, port_open, run_process, usable_script
+from .winutil import (NamedMutex, authenticode, codex_store_paths, dpapi_secret, expand, open_shortcut,
+                      port_open, run_process, usable_script)
 
 
 _QUOTA = re.compile(r"usage[ _-]?limit|rate[ _-]?limit|quota|resource[ _-]?exhausted|too many requests|"
@@ -211,19 +212,23 @@ class CodexMember(Member):
         via = str(self.cfg.get("via") or "direct").strip().lower()
         return bool(via and via != "direct")
 
-    def find_exe(self) -> str:
+    def find_exe(self, *, allow_shell=True) -> str:
         """定位 codex 可执行文件：显式配置的现存路径 → PATH → Store 版按版本降序检查候选。"""
         self._last_find_error = ""
         configured = expand(self.cfg.get("exe") or "").strip()
-        if configured and os.path.exists(configured):
+        if configured and os.path.isfile(configured):
             return configured
-        if self._exe_cache and os.path.exists(self._exe_cache):
+        if self._exe_cache and os.path.isfile(self._exe_cache):
             return self._exe_cache
         found = shutil.which("codex") or shutil.which("codex.exe")
         if found:
             self._exe_cache = found
             return found
-        if os.name == "nt":
+        for candidate in codex_store_paths():
+            if os.path.isfile(candidate):
+                self._exe_cache = candidate
+                return candidate
+        if allow_shell and os.name == "nt":
             ps = ("Get-AppxPackage -Name 'OpenAI.Codex' | Sort-Object Version -Descending | "
                   "ForEach-Object { if ($_.InstallLocation) { Join-Path $_.InstallLocation 'app\\resources\\codex.exe' } }")
             try:
@@ -233,7 +238,7 @@ class CodexMember(Member):
                 return ""
             for line in (r.stdout or "").splitlines():
                 cand = line.strip()
-                if cand and os.path.exists(cand):
+                if cand and os.path.isfile(cand):
                     self._exe_cache = cand
                     return cand
         return ""

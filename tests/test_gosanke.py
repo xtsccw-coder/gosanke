@@ -3184,7 +3184,28 @@ class TestReleasePrep(Base):
             r = subprocess.run(cmd, capture_output=True, text=True, check=True)
             self.assertEqual(r.stdout.strip().splitlines()[-1], "0")
 
+    def test_codex_explicit_then_path_then_store_without_launch(self):
+        from gosanke.agents import CodexMember
+        explicit, path, store = [self.tmp / (m + ".exe") for m in ("custom", "cli", "store")]
+        for p in (explicit, path, store):
+            p.touch()
+        m = CodexMember("codex", dict(exe=str(explicit)))
+        with patch("gosanke.agents.shutil.which", return_value=str(path)) as which, \
+                patch("gosanke.agents.codex_store_paths", return_value=[str(store)]) as packages, \
+                patch("gosanke.agents.run_process", side_effect=AssertionError("unexpected shell")):
+            self.assertEqual(m.find_exe(allow_shell=False), str(explicit))
+            which.assert_not_called()
+            explicit.unlink()
+            self.assertEqual(m.find_exe(allow_shell=False), str(path))
+            packages.assert_not_called()
+            path.unlink()
+            which.return_value = None
+            self.assertEqual(m.find_exe(allow_shell=False), str(store))
+            store.unlink()
+            self.assertEqual(m.find_exe(allow_shell=False), "")
+
     def test_codex_find_exe_fallback_and_claude_priority(self):
+        self.enterContext(patch("gosanke.agents.codex_store_paths", return_value=[]))
         # M5 + L1：Store 探测 OSError 不崩且给出明确诊断；失效配置路径可回退；Claude 优先现存配置再 PATH 再固定回退
         from gosanke.agents import ClaudeMember, CodexMember
         from gosanke.winutil import ProcResult

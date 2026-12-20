@@ -15,10 +15,10 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from . import __version__, cli, config, magpie, materials, reports, services, updates, vault
-from .agents import AntigravityMember, CodexMember
+from .agents import AntigravityMember, ClaudeMember, CodexMember
 from .labor import LaborPool
 from .registry import KINDS, ModelRegistry
-from .winutil import expand, run_process
+from .winutil import expand, run_process, usable_script
 from .services import settings, teams
 from .topic import Topic, TopicLocked
 from .web_security import (PREVIEW_TTL, Conflict, Previews, RequestError, audit, check_audit, idempotency_key,
@@ -101,12 +101,15 @@ def _welcome(cfg, local_path):
         if (kind not in ("claude-cli", "codex-cli", "agy") or mc.get("enabled") is False
                 or mc.get("max_calls") == 0):
             continue
-        if kind == "agy":
-            found = Path(expand(mc.get("exe") or r"%LOCALAPPDATA%\agy\bin\agy.exe")).is_file()
+        if kind == "codex-cli":
+            member = CodexMember(mid, mc)
+            found = bool(member.find_exe(allow_shell=False))
+            if member.adapter() == "script":
+                found = found and usable_script(member.script())
+        elif kind == "agy":
+            found = Path(AntigravityMember(mid, mc).exe()).is_file()
         else:
-            exe = "claude" if kind == "claude-cli" else "codex"
-            found = (bool(mc.get("exe") and Path(expand(mc["exe"])).is_file()) or bool(shutil.which(exe))
-                     or kind == "claude-cli" and (Path.home() / ".local/bin/claude.exe").is_file())
+            found = Path(ClaudeMember(mid, mc).exe()).is_file()
         tools[mid] = bool(found)
     return dict(version=__version__, python=sys.version.split()[0], configured=configured,
                 magpie_listener=_magpie_listener(),

@@ -37,7 +37,8 @@
     <section><h2>四步完成一次讨论</h2><div class="steps"><div class="step"><b>01 · 写问题</b>写下目标、限制和验收条件。</div><div class="step"><b>02 · 选成员</b>核对模型、角色和预计调用次数。</div><div class="step"><b>03 · 看过程</b>查看提案、评审、表决和任务进展。</div><div class="step"><b>04 · 带走报告</b>复制或导出 Markdown，保留结论和待验证事项。</div></div></section>
     <section class="download"><div><h2>Windows 10 / 11</h2><p class="lead">安装版适合日常使用，便携版解压即用。两个版本都自带 Python，桌面窗口需要 WebView2。没有密钥也能看离线演示。</p><div class="actions"><a class="button primary" href="https://github.com/xtsccw-coder/gosanke/releases/latest/download/gosanke-setup-x64.msi">下载安装版</a><a class="button secondary" href="https://github.com/xtsccw-coder/gosanke/releases/latest/download/gosanke-windows-x64.zip">下载便携版</a></div></div><article class="card"><h3>先看效果</h3><p>免费演示使用预设回答，不读取你的配置，不调用真实模型，不新增历史议题。</p><p class="small">EXE 和 MSI 目前尚未数字签名。下载后可以使用发布页的 SHA256SUMS.txt 校验文件。</p></article></section>
     <section><h2>常见问题</h2>
-      <details><summary>没有 API 密钥，可以讨论自己的问题吗？</summary><p>可以搭配已登录的命令行工具，或使用本机 Ollama 中的文字模型。首次打开可选「从 Ollama 选两位 AI」。使用前确认模型实际运行位置，本机服务也可能转发到云端。</p></details>
+      <details><summary>没有 API 密钥，可以讨论自己的问题吗？</summary><p>可以搭配已登录的命令行工具，或使用本机 Ollama 中的文字模型。首次打开可选「从 Ollama 选型号」。使用前确认模型实际运行位置，本机服务也可能转发到云端。</p></details>
+      <details><summary>能让 Claude、Codex 和反重力一起讨论吗？</summary><p>可以。点「上手指南 → 用已安装的 AI 组队」，三款都找到时默认勾选三位。旧版只保存了两位时，点「重新检查这台电脑」，再把漏掉的成员加入讨论。更改只用于新议题。</p></details>
       <details><summary>两位 AI 开一次会，要调用多少次？</summary><p>快速讨论通常 5 次，标准讨论和全面互评通常 7 次。修订和重试会增加调用。预览里可看每位成员的估算，次数上限无法保证账单金额。</p></details>
       <details><summary>能接着上一次问吗？</summary><p>打开已完成且有收尾摘要的议题，点「接着问」。先编辑摘要，再写新问题。新草稿不会自动运行，也不继承旧任务的授权。</p></details>
       <details><summary>更新提示 GitHub 限流，怎么办？</summary><p>等提示的时间过后重试，或者从<a href="https://github.com/xtsccw-coder/gosanke/releases/latest">正式发布页</a>下载。手动升级时先备份个人设置，将便携版解压到新目录。</p></details>

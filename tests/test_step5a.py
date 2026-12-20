@@ -275,6 +275,48 @@ class Workbench(unittest.TestCase):
         self.assertNotIn(SECRET, str(info))
         self.assertFalse(self.local.exists())
 
+    def test_welcome_and_runner_find_store_codex_with_no_path_or_shell(self):
+        from gosanke.agents import CodexMember
+        store = self.tmp / "Microsoft Store" / "app" / "resources" / "codex.exe"
+        store.parent.mkdir(parents=True)
+        store.touch()
+        for mid in ("claude", "antigravity"):
+            tool = self.tmp / (mid + ".exe")
+            tool.touch()
+            self.cfg["models"][mid]["exe"] = str(tool)
+        with patch("gosanke.agents.shutil.which", return_value=None), \
+                patch("gosanke.agents.codex_store_paths", return_value=[str(self.tmp/"missing"), str(store)]), \
+                patch("gosanke.agents.run_process", side_effect=AssertionError("no command")):
+            info = self.post("welcome", {})
+            self.assertEqual(info["tools"], dict(claude=True, codex=True, antigravity=True))
+            self.assertNotIn(str(self.tmp), str(info))
+            self.assertEqual(CodexMember("codex", {}).find_exe(), str(store))
+            self.cfg["models"]["codex"].update(adapter="script", task_script=str(self.tmp/"missing.ps1"))
+            self.assertFalse(self.post("welcome", {})["tools"]["codex"])
+            (self.tmp/"missing.ps1").touch()
+            self.assertTrue(self.post("welcome", {})["tools"]["codex"])
+            store.unlink()
+            self.assertFalse(self.post("welcome", {})["tools"]["codex"])
+        self.assertFalse(self.local.exists())
+
+    def test_restore_third_brain_preserves_chair_workers_and_existing_topics(self):
+        self.cfg.update(brains=["claude", "antigravity"], chair="antigravity", chair_fallback=["claude"],
+                        workers=["codex"], mode="discuss")
+        self.cfg["labor"]["enabled"] = True
+        existing = self.topic()
+        before = existing.path("config.snapshot.json").read_bytes()
+        revision = self.get("settings")["base_revision"]
+        ids = ["claude", "antigravity", "codex"]
+        p = self.post("settings/preview", dict(base_revision=revision, changes=dict(brains=ids)))
+        self.post("settings/save", dict(base_revision=revision, preview_id=p["preview_id"]), "restore-codex")
+        settings = self.get("settings")["settings"]
+        self.assertEqual(settings["brains"], ids)
+        self.assertEqual(settings["workers"], ["codex"])
+        self.assertEqual(settings["chair"], "antigravity")
+        self.assertEqual(settings["mode"], "discuss")
+        self.assertEqual(existing.path("config.snapshot.json").read_bytes(), before)
+        self.assertEqual(self.post("topics/preview", self.draft())["discussion_calls"], 10)
+
     def test_first_use_pair_cannot_overwrite_a_changed_file(self):
         info = self.post("welcome", {})
         changes = dict(mode="discuss", brains=["claude", "codex"], chair="claude",
