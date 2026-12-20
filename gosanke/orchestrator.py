@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import magpie, materials, reports, snapshot
-from .agents import CallResult, CallSpec, Member, make_members
+from .agents import CallResult, CallSpec, ClaudeMember, CodexMember, Member, make_members
 from .config import config_changes, config_summary, per_kind
 from .labor import LaborMember, LaborPool
 from .protocol import (PHASE_INFO, TASK_ID, bullet, can_execute, can_review, canonical_id, extract_json,
@@ -325,6 +325,8 @@ class Orchestrator:
         elapsed_ms = max(0, round((time.monotonic() - started) * 1000))
         with self.mutex:
             attempt["meter"] = reports.meter(result.usage)
+            attempt["identity"] = reports.identity(self.registry.models[attempt["member"]].settings,
+                                                   spec.phase, result.usage)
             attempt.update(returned=bool(result.ok), elapsed_ms=elapsed_ms)
             self.save()
         return result
@@ -366,6 +368,13 @@ class Orchestrator:
     def _stdout_delivery(self, m, phase, task_id=None):
         mc = self.registry.models[m].settings
         interface = mc["interface"]
+        runner = self.runners.get(m)
+        if isinstance(runner, CodexMember) and runner.adapter() == "exec":
+            kind = PHASE_INFO.get(phase, {}).get("kind", "assist")
+            return runner.setting("sandbox", kind) == "read-only"
+        if isinstance(runner, ClaudeMember):
+            task = self.st["tasks"].get(task_id)
+            return not (phase == "execute" and task and task_kind(task) == "write")
         if interface == "openai-api" or interface == "anthropic-api" and mc.get("driver") != "claude-code":
             return True
         if interface not in ("magpie", "anthropic-api"):
@@ -380,7 +389,8 @@ class Orchestrator:
         others = [self.disp(x) for x in (ctx.get("round_members") or self.available()) if x != m]
         links = "" if phase == "propose" else (f"- 账本（到目前为止的完整时间线）：{self.t.ledger_file}\n"
                                                 f"- 议题目录（所有发言、计划、执行记录都在这里）：{self.t.dir}\n")
-        head = render("header", team_name=self.team_name, member_display=self.disp(m), others="、".join(others) or "（暂无）",
+        head = render("header", team_name=self.team_name, member_display=self.disp(m), member_id=m,
+                      others="、".join(others) or "（暂无）",
                       chair_display=self.disp(ctx.get("round_chair") or
                                               (self.plan_author() if phase == "vote" else self.chair())),
                       topic_links="" if text_only else links, project_dir="不可访问" if text_only else self.project,
@@ -391,6 +401,8 @@ class Orchestrator:
         labor_help = (render("labor_requests", labor_list="\n".join(
             f"- {mid}：{'text、read' if 'read' in self.registry.models[mid].capabilities else 'text'}"
             for mid in workers)) if phase in ("propose", "critique") and workers else "")
+        settings = reports.identity_text(reports.identity(self.registry.models[m].settings, phase))
+        head += f"\n- 本阶段请求参数：{settings}。成员 ID 只用于调度，不是型号。未记录的参数请勿猜测。\n"
         common = render("common", labor_help=labor_help)
         body = render(template, **ctx)
         if phase == "execute" and m in self.registry.workers and m not in self.registry.brains:
@@ -398,8 +410,10 @@ class Orchestrator:
         stdout = self._stdout_delivery(m, phase, ctx.get("task_id"))
         deliver = render("deliver_stdout" if stdout else "deliver", output_file=out_file)
         prompt = "\n\n".join([head, common, body, deliver])
-        if text_only:
-            return materials.inline(prompt, self.t, self.st, self.registry, m, phase, ctx, reserved_chars=reserved_chars)
+        if text_only or (stdout and isinstance(self.runners.get(m), CodexMember) and
+                         phase in ("propose", "critique", "synthesize", "vote", "finalize")):
+            return materials.inline(prompt, self.t, self.st, self.registry, m, phase, ctx,
+                                    reserved_chars=reserved_chars, local_read=not text_only)
         return prompt
 
     def parse(self, phase: str, text: str, member: str | None = None, peers: list | None = None) -> tuple[dict | None, list, list]:
@@ -435,6 +449,8 @@ class Orchestrator:
                 "summary": (data or {}).get("summary", ""), "data": data, "warnings": warnings or [], "error": error,
                 **(extra or {}),
             }
+            rec["identity"] = reports.identity({} if rec.get("reused") else self.registry.models[m].settings,
+                                                phase, rec.get("usage"))
             self.st["results"][key] = rec
             if not ok:
                 failed = self.st.setdefault("failed_attempts", [])
@@ -533,6 +549,12 @@ class Orchestrator:
         with self.readonly_check(f"{self.disp(m)} · {PHASE_INFO[phase]['name']}", guard_project):
             return self._invoke(m, phase, key, ctx, out_rel, template, active=active)
 
+    def _record_blocked(self, key, member, phase, data, path, elapsed, extra):
+        reason = " ".join(materials.redact(data["summary"]).split())[:240]
+        error = f"{PHASE_INFO[phase]['name']}受阻，未计入：{reason}"
+        self.mark_absent(member, error)
+        self.record(key, member, phase, False, data, path, elapsed, error=error, extra=extra)
+
     def _invoke(self, m: str, phase: str, key: str, ctx: dict, out_rel: str, template: str | None = None,
                 active: dict | None = None) -> dict | None:
         """调用成员 m 完成一个阶段，返回规范化后的 JSON。失败返回 None（调用失败的成员已标缺席）。"""
@@ -556,6 +578,8 @@ class Orchestrator:
         if not text_only and not done and phase in ("propose", "critique", "vote", "review") and final.exists():
             data, errors, warns = self.parse(phase, final.read_text(encoding="utf-8", errors="replace"), m, peers)
             if data is not None and not errors:
+                if phase in ("propose", "vote") and data.get("status") == "blocked":
+                    return self._record_blocked(key, m, phase, data, final, 0, {"reused": True})
                 self.record(key, m, phase, True, data, final, 0, warns, extra={"reused": True})
                 self.log(f"{self.disp(m)} · {PHASE_INFO[phase]['name']}：复用已有发言 {final.name}")
                 return data
@@ -752,8 +776,15 @@ class Orchestrator:
                         extra={"bad_json": True, "usage": result.usage})
             self.log(f"{self.disp(m)} · {PHASE_INFO[phase]['name']}：失败（JSON 不合格，补交用尽）")
             return None
-        # 正式结果只在协议校验成功后发布。
-        if stdout:
+        if phase in ("propose", "vote") and data.get("status") == "blocked":
+            return self._record_blocked(key, m, phase, data, out_file, elapsed,
+                                        {"usage": result.usage, "raw": result.raw_file})
+        # The host supplies attribution after validation. The unmodified attempt is retained.
+        if phase == "propose":
+            details = reports.identity_text(reports.identity(self.registry.models[m].settings, phase, result.usage))
+            text = out_file.read_text(encoding="utf-8", errors="replace")
+            self._publish_text(final, f"> 提案 · {self.disp(m)} · {details}\n\n{text}")
+        elif stdout:
             self._publish_text(final, out_file.read_text(encoding="utf-8"))
         else:
             shutil.copyfile(out_file, final)
@@ -896,7 +927,8 @@ class Orchestrator:
             if d.get("vote"):
                 vote_text = {"agree": "同意", "amend": "修改后同意", "dissent": "反对"}.get(d["vote"], d["vote"])
                 extra = f" **{vote_text}**"
-            return (f"- **{self.disp(m)}**{extra}（{r['elapsed']}s）[发言]({self.t.rel(self.t.path(r['file']))})："
+            details = reports.identity_text(reports.result_identity(self.cfg, r))
+            return (f"- **{self.disp(m)}**{extra}（{r['elapsed']}s）[发言]({self.t.rel(self.t.path(r['file']))}) · {details}："
                     f"{d.get('summary', '')}")
         why = (r or {}).get("error") or self.st["absent"].get(m, "没有有效发言")
         return f"- **{self.disp(m)}**：没有有效发言（{why[:200]}）"
@@ -1341,7 +1373,7 @@ class Orchestrator:
         return "、".join(f"{m}（{self.disp(m)}）" for m in members) or "无"
 
     def participation_block(self) -> str:
-        lines = ["实际参与核对的成员（调度器记录）"]
+        lines = ["实际参与核对的成员（调度器记录）。列举提案时请保留具体型号、思考强度和来源，勿用成员 ID 充当型号。"]
         if self.st.get("critique_uncovered"):
             lines.append("- 未被独立交评覆盖的方案：" + self.member_list(self.st["critique_uncovered"]))
         stages = [("propose:", "提案"), ("critique:", "交叉评审")]
@@ -1354,7 +1386,11 @@ class Orchestrator:
             if prefix == "critique:" and not participants and not self.cfg.get("critique", True):
                 lines.append("- 交叉评审：已跳过")
                 continue
-            lines.append(f"- {label}：" + self.member_list(sorted(participants)))
+            descriptions = []
+            for _, rec in sorted(self.results_of(prefix), key=lambda pair: pair[1]["member"]):
+                details = reports.identity_text(reports.result_identity(self.cfg, rec))
+                descriptions.append(f"{self.disp(rec['member'])} · {details}")
+            lines.append(f"- {label}：" + "、".join(descriptions or ["无"]))
             exempt: set[str] = set()
             if prefix.startswith("vote:r"):
                 rev_num = int(prefix[6:-1])
@@ -1442,16 +1478,8 @@ class Orchestrator:
 
     def model_roster(self) -> str:
         reg, counts = self.registry, self.st["counters"]
-        lines = ["|规范 ID|显示名|角色|接口|配置型号 / 已解析型号|文|读|写|命令|执行强度|已用|上限|剩余|可领执行任务|状态备注|",
+        lines = ["|规范 ID|显示名|角色|接口|配置型号 / 已解析型号|文|读|写|命令|本阶段强度|已用|上限|剩余|可领执行任务|状态备注|",
                  "|" + "---|" * 15]
-        resolved = {}
-        for rec in self.st["results"].values():
-            model = (rec.get("usage") or {}).get("model")
-            if model:
-                resolved[rec["member"]] = model
-        for req in self.st["labor"]:
-            if req.get("model"):
-                resolved[req["worker"]] = req["model"]
         for mid in reg.participants:
             entry = reg.models[mid]
             mc = entry.settings
@@ -1464,11 +1492,13 @@ class Orchestrator:
                       "驱动不可用" if mid not in self.runners else "可用")
             if mc.get("note"):
                 status += "，" + str(mc["note"])
-            model = per_kind(mc.get("model"), "execute" if mid not in reg.brains else "deliberate", "默认")
-            if isinstance(self.cfg["models"].get(mid, {}).get("model"), dict):
-                model = json.dumps(self.cfg["models"][mid]["model"], ensure_ascii=False)
-            row = [mid, mc.get("display", mid), role, entry.interface, f"{model} / {resolved.get(mid, '未知')}",
-                   *caps, per_kind(mc.get("effort"), "execute", "默认"), used, "不限" if limit is None else limit,
+            stage = "propose" if mid in reg.brains else "execute"
+            proposed = self.st["results"].get(f"propose:{mid}", {})
+            info = reports.result_identity(self.cfg, proposed) if proposed.get("ok") else reports.identity(mc, stage)
+            model = per_kind(mc.get("model"), PHASE_INFO[stage]["kind"], "") or "默认"
+            chosen = info["model"] if info["model_source"] in ("reported", "selected") else "未知"
+            row = [mid, mc.get("display", mid), role, entry.interface, f"{model} / {chosen}",
+                   *caps, info["effort"] or "未记录", used, "不限" if limit is None else limit,
                    remaining, "是" if mid in reg.executors and self.usable(mid) else "否", status]
             lines.append("|" + "|".join(str(v).replace("|", "｜").replace("\n", " ") for v in row) + "|")
         total, limit = counts["total"], self.st["max_calls"]

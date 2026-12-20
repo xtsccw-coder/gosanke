@@ -5,19 +5,17 @@ import zlib
 
 STATIC = Path(__file__).resolve().parents[1] / "gosanke" / "static"
 SIZES = (16, 24, 32, 48, 64, 128, 256)
-# 深色底、浅色细边，两条折线和一条直线在同一点汇入箭头。
-RECTS = [(1, 15, "93B8CF"), (3, 13, "10243B")]
+# Three slanted speech marks in the same palette as the workbench.
+RECTS = [(1, 15, "80B7A7"), (2, 14, "104B43")]
 POLYGONS = [
-    ("43E3BB", [(9, 12), (19, 12), (36, 29), (36, 35), (19, 52), (9, 52),
-                (9, 45), (16, 45), (29, 32), (16, 19), (9, 19)]),
-    ("43E3BB", [(9, 28.5), (32, 28.5), (32, 35.5), (9, 35.5)]),
-    ("F6FCFF", [(24, 32), (31, 25), (34.5, 28.5), (44, 28.5), (37, 21), (42, 16),
-                (58, 32), (42, 48), (37, 43), (44, 35.5), (34.5, 35.5), (31, 39)]),
+    ("F8F4DE", [(12, 15), (29, 15), (29, 29), (19, 39), (23, 29), (12, 29)]),
+    ("91DEC1", [(34, 15), (51, 15), (51, 29), (41, 39), (45, 29), (34, 29)]),
+    ("F6AE78", [(12, 43), (48, 43), (42, 49), (12, 49)]),
 ]
 
 
 def svg():
-    lines = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">', '  <title>汇流执行</title>']
+    lines = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">', '  <title>gosanke · 讨论</title>']
     for x, r, color in RECTS:
         size = 64 - x * 2
         lines.append(f'  <rect x="{x}" y="{x}" width="{size}" height="{size}" rx="{r}" fill="#{color}"/>')

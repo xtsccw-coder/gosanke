@@ -146,6 +146,74 @@ class Base(unittest.TestCase):
         return {m: FakeMember(m, mode, behaviors.get(m)) for m in ("claude", "codex", "antigravity")}
 
 
+class TestDiscussionStatus(Base):
+    @staticmethod
+    def blocked(member, spec):
+        return CallResult(True, text=json.dumps({"status": "blocked", "summary": "材料缺失", "vote": "agree"}))
+
+    def test_proposal_identifies_model_in_file_ledger_and_chair_prompt(self):
+        def propose(member, spec):
+            write_output(spec.output_file, {"summary":"试点", "approach":"先选两位"})
+            return CallResult(True, usage={"reported_model":"claude-opus-5-5"})
+        t = self.make_topic("discuss")
+        members = self.trio("discuss", claude={"propose":propose})
+        o = self.orch(t, members)
+        self.assertEqual(o.run(), "done")
+        for text in (t.path("发言", "propose_claude.md").read_text(encoding="utf8"),
+                     t.ledger_file.read_text(encoding="utf8"), members["claude"].phase_calls("finalize")[0].prompt):
+            self.assertIn("型号 claude-opus-5-5（工具记录）", text)
+            self.assertIn("思考强度 high（配置）", text)
+        self.assertEqual(o.st["results"]["propose:claude"]["identity"]["model"], "claude-opus-5-5")
+
+    def test_two_blocked_pause_and_revive_only_missing(self):
+        from gosanke import services
+        t = self.make_topic("discuss")
+        members = self.trio("discuss", claude={"propose": self.blocked}, codex={"propose": self.blocked})
+        o = self.orch(t, members)
+        self.assertEqual(o.run(), "await_human")
+        self.assertEqual(o._submitted(), ["antigravity"])
+        self.assertEqual(o.st["pending_human"]["kind"], "members")
+        self.assertEqual(o.st["counters"]["total"], 3)
+        self.assertFalse(o.st["results"]["propose:codex"]["ok"])
+        self.assertTrue(t.path(o.st["results"]["propose:codex"]["file"]).is_file())
+        services.decide(t, "revive", member_id="codex")
+        members["codex"].behavior.clear()
+        self.assertEqual(self.orch(t, members).run(), "done")
+        self.assertEqual(len(members["antigravity"].phase_calls("propose")), 1)
+        self.assertEqual(len(members["codex"].phase_calls("propose")), 2)
+
+    def test_one_blocked_proposal_excluded_from_review(self):
+        t = self.make_topic("discuss")
+        members = self.trio("discuss", codex={"propose": self.blocked})
+        o = self.orch(t, members)
+        self.assertEqual(o.run(), "done")
+        self.assertNotIn("codex", o._submitted())
+        self.assertFalse(members["codex"].phase_calls("critique"))
+        self.assertFalse(any("codex" in peers for peers in o.st["critique_assignments"].values()))
+
+    def test_blocked_vote_never_counted_as_agreement(self):
+        t = self.make_topic("discuss")
+        members = self.trio("discuss", codex={"vote": self.blocked}, antigravity={"vote": self.blocked})
+        o = self.orch(t, members)
+        self.assertEqual(o.run(), "await_human")
+        self.assertEqual(o.st["pending_human"]["resume"], "vote")
+        self.assertEqual(o.results_of("vote:"), [])
+        self.assertFalse(members["claude"].phase_calls("finalize"))
+
+    def test_legacy_file_with_blocked_status_is_not_reused_as_valid(self):
+        t = self.make_topic("discuss")
+        write_output(t.path("发言", "propose_codex.md"), dict(status="blocked", summary="无法核验"))
+        o = self.orch(t, self.trio("discuss"))
+        self.assertEqual(o.run(), "done")
+        self.assertNotIn("codex", o._submitted())
+        self.assertTrue(o.st["results"]["propose:codex"]["reused"])
+
+    def test_proposal_with_limitations_does_not_need_ready_flag(self):
+        d, errors, _ = normalize("propose", dict(summary="未读本机文件", approach="根据已提供的材料提出方案"))
+        self.assertFalse(errors)
+        self.assertNotEqual(d.get("status"), "blocked")
+
+
 class TestCli(unittest.TestCase):
     def test_default_chair_is_antigravity_and_set_list(self):
         import argparse
@@ -2700,7 +2768,7 @@ class TestThirdBatch(Base):
         self.assertIn("兜底", report)
         for text in (ms["claude"].phase_calls("synthesize")[0].prompt,
                      ms["claude"].phase_calls("finalize")[0].prompt, report):
-            for phrase in ("留痕摘要", "缺席未核项：codex", "模拟失败", "提案：antigravity", "claude（claude）", "交叉评审："):
+            for phrase in ("留痕摘要", "缺席未核项：codex", "模拟失败", "提案：antigravity", "claude · 型号 未记录 · 思考强度 high（配置）", "交叉评审："):
                 self.assertIn(phrase, text)
         self.assertIn("第 1 版表决：antigravity", report)
         o = self.orch(self.make_topic(policy="auto"), self.trio())

@@ -11,10 +11,10 @@
 </head>
 <body>
 <div id="app">
-  <aside id="sidebar">
+  <aside id="sidebar" aria-label="议题导航">
     <header id="brand"></header>
     <div id="tools"></div>
-    <nav id="topics"></nav>
+    <nav id="topics" aria-label="议题列表"></nav>
     <footer id="foot"></footer>
   </aside>
   <main>
@@ -23,10 +23,10 @@
       <div id="banner"></div>
       <div id="view"></div>
     </section>
-    <button id="latest" data-act="latest" hidden></button>
+    <button id="latest" type="button" data-act="latest" hidden></button>
   </main>
   <div id="veil" data-act="dismiss" hidden></div>
-  <aside id="rail"></aside>
+  <aside id="rail" aria-label="运行概况"></aside>
   <aside id="detail" hidden>
     <div id="grip" role="separator" aria-orientation="vertical" tabindex="0"></div>
     <header id="detailTop"></header>
@@ -34,6 +34,6 @@
   </aside>
 </div>
 <dialog id="modal"></dialog>
-<div id="toast" role="status" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

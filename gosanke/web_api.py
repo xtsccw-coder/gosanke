@@ -276,14 +276,14 @@ def _connection(cfg, mid, action):
                 names.extend(x for x in mc.get("model_labels", {}).values() if isinstance(x, str))
             return dict(models=directory if live else list(dict.fromkeys(m for m in names if m)),
                         source="live" if live else "configured")
-        ok, _ = cli._doctor_check(mid, mc, LaborPool(cfg), False, models=directory)
+        ok, diagnostic = cli._doctor_check(mid, mc, LaborPool(cfg), False, models=directory)
     except magpie.GatewayError:
         if action == "refresh":
             if mc["interface"] == "magpie":
                 raise RequestError(502, "无法连接本地代理，未能刷新模型目录") from None
             raise RequestError(502, "服务商目录不可用，仍可手动填写型号") from None
         # 空目录阻止 pick: 再次联网，静态型号仍按当前策略评估风险。
-        directory, ok = [], False
+        directory, ok, diagnostic = [], False, ""
     risks = []
     for name in names:
         if directory is not None and name.startswith("pick:"):
@@ -292,6 +292,8 @@ def _connection(cfg, mid, action):
             risks.extend(magpie.assess(mc, name, magpie.policy(cfg)))
     # doctor 的原始诊断可能包含账号、路径或第三方输出。
     evidence = {"claude-cli": "auth", "codex-cli": "tool", "agy": "signature", "magpie": "catalog"}.get(mc["interface"], "local")
+    if mc["interface"] == "agy" and not ok and diagnostic.startswith("无法完成签名检查"):
+        evidence = "signature_unavailable"
     if mc["interface"] == "codex-cli" and mc.get("adapter", "exec") == "script":
         evidence = "script"
     elif mc["interface"] == "codex-cli" and ok:

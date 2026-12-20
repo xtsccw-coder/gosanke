@@ -185,6 +185,85 @@ class Workbench(unittest.TestCase):
         self.assertEqual(state, t.load_state())
         self.assertNotIn("保留意见", self.audit.read_text(encoding="utf8"))
 
+    def test_conclusion_and_report_use_final_evidence_and_keep_duplicate_followup(self):
+        t = self.topic()
+        state = t.load_state()
+        data = dict(to_verify=["检查库存", "检查库存"], followups=["检查库存"],
+                    verified_by="评审乙", open_disagreements=[dict(point="先试点", decision="保留", why="成本低",
+                                                                  raw=SECRET), "异议 <img> api_key=private-credential-canary"])
+        state.update(phase="done", outcome="success", absent={"codex": SECRET},
+                     plan=dict(to_verify=["草案旧项"]), results=dict(
+                         a=dict(phase="propose", member="claude", ok=True),
+                         b=dict(phase="propose", member="codex", ok=False, data=dict(status="blocked")),
+                         c=dict(phase="vote", member="claude", ok=True, data=dict(vote="agree", checked=[])),
+                         finalize=dict(phase="finalize", ok=True, summary="先试点", data=data)))
+        t.save_state(state)
+        info = webui.topic_view(t)["conclusion"]
+        self.assertEqual(info["proposals"], 1)
+        self.assertEqual(info["unchecked"], ["claude"])
+        self.assertEqual(info["blocked"], ["codex"])
+        self.assertEqual(info["to_verify"], ["检查库存"])
+        body = reports.markdown(state, self.cfg)
+        self.assertEqual(body.count("检查库存"), 2)
+        for phrase in ("待验证", "后续建议", "核对与参与", "评审乙", "保留", "成本低", "同意（未说明核对内容）"):
+            self.assertIn(phrase, body)
+        for private in ("草案旧项", SECRET, "<img>", "private-credential-canary"):
+            self.assertNotIn(private, body)
+
+    def test_proposal_model_and_effort_per_phase_and_source(self):
+        mc = dict(interface="codex-cli", model={"deliberate": "proposal-a", "execute": "worker-b"},
+                  effort={"deliberate": "high", "execute": "low"})
+        self.assertEqual(reports.identity(mc, "execute")["effort"], "low")
+        self.assertEqual(reports.identity(mc, "propose")["model"], "proposal-a")
+        info = reports.identity(mc, "propose", dict(reported_model="model-c", reported_effort="xhigh"))
+        self.assertEqual(info, dict(model="model-c", effort="xhigh", model_source="reported", effort_source="reported"))
+        self.assertEqual(reports.identity(dict(interface="agy", model="gemini-4-neon-high"), "propose")["effort"], "high")
+        self.assertEqual(reports.identity(dict(interface="agy", model_labels={"low":"Gemini Neon (Low)"},
+                                               effort="low"), "propose")["model"], "Gemini Neon (Low)")
+        info = reports.identity(dict(interface="magpie", model="pick:abc", access="text", effort="high"),
+                                "propose", dict(resolved_model="route/provider-a"))
+        self.assertEqual((info["model"], info["effort"], info["model_source"]), ("route/provider-a", "", "selected"))
+        self.assertFalse(reports.identity(dict(model="codex"), "propose")["model"])
+        self.assertFalse(reports.identity(dict(model="pick:abc"), "propose")["model"])
+        self.assertFalse(reports.identity(dict(model="https://invalid?token=abc"), "propose")["model"])
+
+    def test_saved_identity_wins_over_later_edits_and_no_fake_model_on_reuse(self):
+        t = self.topic()
+        state = t.load_state()
+        row = dict(phase="propose", member="claude", ok=True, summary="试点",
+                   identity=dict(model="claude-opus-5-5", effort="high", model_source="reported", effort_source="configured"))
+        state.update(phase="done", results={"propose:claude":row,
+                     "finalize":dict(phase="finalize", ok=True, summary="通过", data=dict(verified_by=["提案：claude（Claude）"]))})
+        t.save_state(state)
+        self.assertEqual(webui.topic_view(t)["results"][0]["identity"], row["identity"])
+        report = reports.markdown(state, dict(models={"claude":dict(model="changed-later")}))
+        for word in ("claude-opus-5-5", "思考强度 high", "工具记录"):
+            self.assertIn(word, report)
+        for word in ("changed-later", "claude（Claude）"):
+            self.assertNotIn(word, report)
+        self.assertEqual(reports.result_identity(self.cfg, {"member":"claude", "phase":"propose", "reused":True})["effort"], "")
+
+    def test_signature_unavailable_never_sends_raw_diagnostics(self):
+        from gosanke import web_api
+        with patch("gosanke.cli._doctor_check", return_value=(False, "无法完成签名检查 " + SECRET)):
+            response = web_api._connection(self.cfg, "antigravity", "check")
+        self.assertEqual(response["evidence"], "signature_unavailable")
+        self.assertNotIn(SECRET, str(response))
+        self.assertFalse(response["ok"])
+
+    def test_conclusion_fallback_and_old_records(self):
+        state = dict(phase="done", outcome="success", plan=dict(to_verify="检查库存",
+                     open_disagreements=[None, {"point":"分歧", "raw":SECRET}]),
+                     results=dict(finalize=dict(ok=False, summary="无效收尾", data=dict(to_verify=["错误项"]))))
+        report = reports.markdown(state, self.cfg)
+        self.assertIn("收尾未确认", report)
+        self.assertIn("待验证（草案）", report)
+        self.assertIn("分歧", report)
+        for value in ("错误项", "无效收尾", SECRET):
+            self.assertNotIn(value, report)
+        state["results"]["finalize"] = dict(ok=True, summary="最终版", data=dict(to_verify=[]))
+        self.assertEqual(reports.conclusion(state)["to_verify"], [])
+
     def test_member_performance_has_known_denominators_and_no_raw_fields(self):
         t = self.topic()
         state = t.load_state()

@@ -10,83 +10,83 @@
     zh: {
       app_name: "AI 讨论助手 · gosanke", search: "搜索议题",
 
-      conn_ok: "实时同步中", conn_lost: "连接中断，重试中…",
-      tab_talk: "讨论", tab_plan: "计划", tab_ledger: "账本", tab_log: "运行日志", tab_brief: "议题原文", tab_result: "结论", tab_overview: "概况",
-      st_running: "运行中", st_waiting: "等待主人", st_done: "已完结", st_idle: "未在运行", st_cancelled: "已取消",
+      conn_ok: "实时同步中", conn_lost: "连接中断，正在重连…",
+      tab_talk: "讨论", tab_plan: "计划", tab_ledger: "账本", tab_log: "日志", tab_brief: "问题原文", tab_result: "结论", tab_overview: "概况",
+      st_running: "讨论中", st_waiting: "等待决定", st_done: "已结束", st_idle: "未运行", st_cancelled: "已取消",
 
-      step_propose: "各自出方案", step_critique: "交叉评审", step_synthesize: "主席综合", step_vote: "表决",
-      step_approve: "主人批准", step_execute: "执行与审查", step_finalize: "收尾总结", step_done: "完结",
+      step_propose: "独立提案", step_critique: "交叉评审", step_synthesize: "主持人汇总", step_vote: "成员表决",
+      step_approve: "等待批准", step_execute: "执行与审查", step_finalize: "收尾总结", step_done: "完结",
       skipped: "已跳过", auto: "自动",
-      sec_propose: "各自出方案", sec_propose_sub: "盲写：成员之间看不到彼此的方案",
-      sec_critique: "交叉评审", sec_critique_sub: "读完彼此的方案，互相挑错，修正自己",
-      sec_synth: "主席综合", sec_synth_sub: "主席拟出计划，其余成员表决",
-      sec_task: "执行", sec_finalize: "收尾总结", sec_finalize_sub: "主席核验并写结论",
-      sec_live: "正在进行", sec_live_sub: "调用还没返回，返回后会出现在上面", sec_other: "其他",
+      sec_propose: "独立提案", sec_propose_sub: "先独立作答，再看其他成员的提案",
+      sec_critique: "交叉评审", sec_critique_sub: "阅读彼此方案、互相挑错并修正自己",
+      sec_synth: "主持人汇总", sec_synth_sub: "主持人整合计划，其余成员表决",
+      sec_task: "执行任务", sec_finalize: "收尾总结", sec_finalize_sub: "主持人核验结果并撰写结论",
+      sec_live: "正在进行", sec_live_sub: "等待模型返回，完成后显示在上方", sec_other: "其他",
       version: (n) => `第 ${n} 版`, attempt: (n) => `第 ${n} 次`,
-      ph_propose: "出方案", ph_critique: "评审", ph_synthesize: "综合", ph_vote: "表决",
+      ph_propose: "提案", ph_critique: "评审", ph_synthesize: "综合", ph_vote: "表决",
       ph_execute: "执行", ph_review: "审查", ph_finalize: "收尾",
 
-      fixing: "JSON 不合格，正在补交",
-      chair: "主席", reused: "复用", failed: "调用失败",
+      fixing: "输出格式异常，正在补交",
+      chair: "主持人", reused: "复用", failed: "调用失败",
       act_data: "结构化", act_text: "原文", act_prompt: "提示词", act_raw: "原始输出", act_diff: "改动 diff", act_exec: "执行汇报", act_review: "审查意见",
       v_agree: "同意", v_amend: "修改后同意", v_dissent: "反对",
-      asks: "向主人提问", labor_req: (n) => `请求力工 ${n} 项`, concerns: "顾虑", agrees: "认同", missing: "遗漏",
-      amendments: "修改意见", dissent: "异议", changed: "改动文件", issues: "问题", no_issues: "没有发现问题",
+      asks: "向你提问", labor_req: (n) => `请求助手 ${n} 项`, concerns: "顾虑", agrees: "认同", missing: "遗漏",
+      amendments: "修改意见", dissent: "异议", changed: "改动文件", issues: "问题", no_issues: "未发现问题",
 
-      tasks_n: (n) => `任务 ${n} 个`,
-      human: "主人", replied: "已回复",
+      tasks_n: (n) => `${n} 个任务`,
+      human: "你", replied: "已回复",
       action: { approve: "批准", skip: "跳过", reject: "打回", answer: "回答" },
-      kind: { local_review: "本地核验", approve_plan: "批准计划", questions: "回答主席的问题", escalation: "裁决分歧", members: "成员不足", budget: "调用次数到预算上限", approve_task: "批准任务开工", task_blocked: "任务卡住", human_task: "主人亲自做的任务", scope_violation: "越界改动暂停" },
-      r_approve: "批准", r_reject: "打回修订", r_answer: "回答", r_chair: "按主席计划", r_counter: "采纳反提案（按选项字母）", r_ruling: "自己裁决",
-      r_retry: "处理好之后重试", r_budget: "追加调用次数", r_cancel: "放弃议题", r_start: "开工", r_skip: "跳过这个任务", r_guide: "给指示后重试", r_done: "做完后", r_resume: "续跑",
-      r_continue: "确认改动并继续", r_scope_guide: "给指示处理或重做",
-      ph_opinion: "意见", ph_answer: "你的回答", ph_ruling: "裁决内容", ph_guide: "指示", ph_note: "说明", ph_labor: "查资料",
-      render_fallback: "格式异常，只显示摘要", bad_records: (n) => `有 ${n} 条记录格式损坏，已跳过`, topic_fail: "这个议题读取失败",
-      lab_done: "完成", lab_skipped: "未派发", lab_running: "进行中", lab_lost: "中断，未收到结果",
-      tail_only: "文件太长，只显示最新的一部分。",
+      kind: { local_review: "本地核验", approve_plan: "批准计划", questions: "回答主持人提问", escalation: "裁决分歧", members: "可用成员不足", budget: "已达调用预算上限", approve_task: "批准任务开始执行", task_blocked: "任务受阻", human_task: "需你完成的任务", scope_violation: "越界改动已暂停" },
+      r_approve: "批准", r_reject: "打回修订", r_answer: "回答", r_chair: "采纳主持人方案", r_counter: "采纳反提案（按选项字母）", r_ruling: "自定义裁决",
+      r_retry: "处理后重试", r_budget: "追加调用次数", r_cancel: "取消议题", r_start: "开始执行", r_skip: "跳过任务", r_guide: "补充说明后重试", r_done: "完成后继续", r_resume: "继续运行",
+      r_continue: "确认改动并继续", r_scope_guide: "给出指示处理或重做",
+      ph_opinion: "修改意见", ph_answer: "你的回答", ph_ruling: "裁决内容", ph_guide: "补充说明", ph_note: "说明", ph_labor: "查资料",
+      render_fallback: "格式异常，仅显示摘要", bad_records: (n) => `已跳过 ${n} 条格式损坏的记录`, topic_fail: "读取该议题失败",
+      lab_done: "完成", lab_skipped: "未派发", lab_running: "进行中", lab_lost: "已中断，未收到结果",
+      tail_only: "文件较长，仅展示最新部分。",
 
       see_plan: "查看计划",
       copy: "复制", copied: "已复制到剪贴板",
-      idle_title: "调度器没有在运行",
-      members: "成员", budget: "调用预算", tasks: "任务", warnings: "警告", labor: "力工", project: "项目目录",
-      m_idle: "待命", m_absent: "缺席", m_off: "未参加", m_done: "已结束",
+      idle_title: "讨论已暂停",
+      members: "成员", budget: "调用预算", tasks: "任务", warnings: "警告", labor: "助手", project: "项目目录",
+      m_idle: "待命", m_absent: "缺席", m_off: "未参与", m_done: "已结束",
 
-      plan_none: "还没有计划。主席综合之后会出现在这里。", plan_ver: (n) => `第 ${n} 版计划`, current: "当前",
+      plan_none: "尚无计划，主持人汇总后会显示在这里。", plan_ver: (n) => `第 ${n} 版计划`, current: "当前",
       owner: "负责", reviewer: "审查", depends: "依赖", files: "文件", acceptance: "验收标准", instructions: "说明",
-      open_dis: "未决分歧", questions: "向主人提问", changes: "相比上一版", action_items: "行动项",
+      open_dis: "未决分歧", questions: "向你提问", changes: "相比上一版", action_items: "行动项",
       goal: "目标", conclusion: "结论", rationale: "理由",
-      loading: "加载中…", empty: "（空）", load_fail: "加载失败", truncated: "文件太长，只显示了一部分。",
-      close: "关闭", no_file: "没有这个文件",
-      talk_empty: "成员们还没有发言。", attempts: (n) => `尝试 ${n} 次`,
+      loading: "加载中…", empty: "（空）", load_fail: "加载失败", truncated: "文件较长，仅展示部分内容。",
+      close: "关闭", no_file: "未找到该文件",
+      talk_empty: "成员尚未发言。", attempts: (n) => `尝试 ${n} 次`,
 
-      task_status: { pending: "待做", reviewing: "待审查", rework: "待返工", done: "完成", skipped: "跳过", failed: "失败", blocked: "卡住" },
+      task_status: { pending: "待办", reviewing: "待审查", rework: "待返工", done: "完成", skipped: "跳过", failed: "失败", blocked: "受阻" },
       outcome: { success: "完成", partial: "部分完成", failed: "失败" },
-      mode: { work: "协商加执行", discuss: "只协商出结论" },
-      policy: { plan: "计划需主人批准", auto: "全程自主", strict: "逐个任务批准" },
-      verdict: { pass: "通过", fail: "不通过", rework: "要返工" },
+      mode: { work: "讨论并执行", discuss: "仅讨论" },
+      policy: { plan: "计划需你批准", auto: "全程自主", strict: "逐个任务批准" },
+      verdict: { pass: "通过", fail: "不通过", rework: "需返工" },
 
 
     },
     en: {
       app_name: "gosanke · AI discussion assistant", search: "Search topics",
 
-      conn_ok: "Live", conn_lost: "Disconnected, retrying…",
-      tab_talk: "Discussion", tab_plan: "Plan", tab_ledger: "Ledger", tab_log: "Run log", tab_brief: "Brief", tab_result: "Conclusion", tab_overview: "Overview",
-      st_running: "Running", st_waiting: "Waiting for you", st_done: "Finished", st_idle: "Not running", st_cancelled: "Cancelled",
+      conn_ok: "Live", conn_lost: "Reconnecting…",
+      tab_talk: "Discussion", tab_plan: "Plan", tab_ledger: "Ledger", tab_log: "Log", tab_brief: "Brief", tab_result: "Conclusion", tab_overview: "Overview",
+      st_running: "Running", st_waiting: "Needs decision", st_done: "Finished", st_idle: "Paused", st_cancelled: "Cancelled",
 
       step_propose: "Proposals", step_critique: "Cross-review", step_synthesize: "Synthesis", step_vote: "Vote",
       step_approve: "Your approval", step_execute: "Execute & review", step_finalize: "Wrap-up", step_done: "Done",
       skipped: "skipped", auto: "auto",
-      sec_propose: "Independent proposals", sec_propose_sub: "Blind: members cannot see each other's drafts",
-      sec_critique: "Cross-review", sec_critique_sub: "Each member critiques the others and revises its own view",
-      sec_synth: "Chair synthesis", sec_synth_sub: "The chair drafts a plan; the others vote",
-      sec_task: "Task", sec_finalize: "Wrap-up", sec_finalize_sub: "The chair verifies and writes the conclusion",
-      sec_live: "In progress", sec_live_sub: "Waiting for these calls to return", sec_other: "Other",
+      sec_propose: "Independent proposals", sec_propose_sub: "Blind drafts: members cannot see each other",
+      sec_critique: "Cross-review", sec_critique_sub: "Read each other's drafts, flag flaws and revise",
+      sec_synth: "Chair synthesis", sec_synth_sub: "Chair drafts a plan; others vote",
+      sec_task: "Task", sec_finalize: "Wrap-up", sec_finalize_sub: "Chair verifies and writes the conclusion",
+      sec_live: "In progress", sec_live_sub: "Waiting for replies to arrive", sec_other: "Other",
       version: (n) => `v${n}`, attempt: (n) => `attempt ${n}`,
       ph_propose: "Proposal", ph_critique: "Cross-review", ph_synthesize: "Synthesis", ph_vote: "Vote",
       ph_execute: "Execution", ph_review: "Task review", ph_finalize: "Wrap-up",
 
-      fixing: "Invalid JSON, resubmitting",
+      fixing: "Invalid format, resubmitting",
       chair: "Chair", reused: "reused", failed: "Call failed",
       act_data: "Structured", act_text: "Text", act_prompt: "Prompt", act_raw: "Raw output", act_diff: "Diff", act_exec: "Report", act_review: "Review",
       v_agree: "Agree", v_amend: "Agree with changes", v_dissent: "Dissent",
@@ -98,7 +98,7 @@
       action: { approve: "Approved", skip: "Skipped", reject: "Sent back", answer: "Answered" },
       kind: { local_review: "Local verification", approve_plan: "Approve the plan", questions: "Answer the chair", escalation: "Settle a disagreement", members: "Not enough members", budget: "Call budget reached", approve_task: "Approve a task", task_blocked: "Task blocked", human_task: "Your own task", scope_violation: "Paused on scope violation" },
       r_approve: "Approve", r_reject: "Send back", r_answer: "Answer", r_chair: "Go with the chair", r_counter: "Take the counter-proposal (by letter)", r_ruling: "Your own ruling",
-      r_retry: "Retry once fixed", r_budget: "Add calls", r_cancel: "Give up", r_start: "Start", r_skip: "Skip this task", r_guide: "Retry with guidance", r_done: "When done", r_resume: "Resume",
+      r_retry: "Retry once fixed", r_budget: "Add calls", r_cancel: "Cancel topic", r_start: "Start", r_skip: "Skip this task", r_guide: "Retry with guidance", r_done: "When done", r_resume: "Resume",
       r_continue: "Approve changes and continue", r_scope_guide: "Reply with guidance",
       ph_opinion: "feedback", ph_answer: "your answer", ph_ruling: "your ruling", ph_guide: "guidance", ph_note: "note", ph_labor: "research",
       render_fallback: "Malformed; summary only", bad_records: (n) => `${n} malformed record${n === 1 ? "" : "s"} skipped`, topic_fail: "Failed to read this topic",
@@ -107,7 +107,7 @@
 
       see_plan: "View plan",
       copy: "Copy", copied: "Copied",
-      idle_title: "The scheduler is not running",
+      idle_title: "Discussion paused",
       members: "Members", budget: "Call budget", tasks: "Tasks", warnings: "Warnings", labor: "Workers", project: "Project",
       m_idle: "Idle", m_absent: "Absent", m_off: "Not in this topic", m_done: "Done",
 
@@ -117,7 +117,7 @@
       goal: "Goal", conclusion: "Conclusion", rationale: "Rationale",
       loading: "Loading…", empty: "(empty)", load_fail: "Failed to load", truncated: "File is long; showing part of it.",
       close: "Close", no_file: "File not found",
-      talk_empty: "No one has spoken yet.", attempts: (n) => `${n} attempt${n === 1 ? "" : "s"}`,
+      talk_empty: "No responses yet.", attempts: (n) => `${n} attempt${n === 1 ? "" : "s"}`,
 
       task_status: { pending: "To do", reviewing: "In review", rework: "Rework", done: "Done", skipped: "Skipped", failed: "Failed", blocked: "Blocked" },
       outcome: { success: "Success", partial: "Partial", failed: "Failed" },
@@ -129,7 +129,7 @@
     },
   };
   const FIELDS = {
-    zh: { summary: "摘要", understanding: "理解", approach: "方案", risks: "风险", tasks: "任务", questions_for_user: "向主人提问", labor_requests: "力工请求", reviews: "评审", of: "评审对象", agree: "认同", concerns: "顾虑", missing: "遗漏", point: "要点", failure_mode: "失败模式", severity: "严重度", self_revision: "自我修订", goal: "目标", open_disagreements: "未决分歧", changes_from_previous: "相比上一版", vote: "表决", amendments: "修改意见", dissent: "异议", counter_proposal: "反提案", status: "状态", changed_files: "改动文件", verification: "自测", needs_human: "需要主人", verdict: "审查结论", issues: "问题", verified: "已核实", outcome: "结局", followups: "后续事项", conclusion: "结论", rationale: "理由", action_items: "行动项", id: "编号", title: "标题", owner: "负责人", reviewer: "审查人", files: "文件", depends: "依赖", instructions: "说明", acceptance: "验收标准", kind: "类型", worker: "力工", prompt: "任务", why: "理由", fix: "建议修法", evidence: "证据", file: "文件", line: "行", text: "内容", question: "问题", options: "选项", recommendation: "建议", decided: "已决定", to_verify: "待核验", verified_by: "核验依据" },
+    zh: { summary: "摘要", understanding: "理解", approach: "方案", risks: "风险", tasks: "任务", questions_for_user: "向你提问", labor_requests: "助手请求", reviews: "评审", of: "评审对象", agree: "认同", concerns: "顾虑", missing: "遗漏", point: "要点", failure_mode: "失败模式", severity: "严重度", self_revision: "自我修订", goal: "目标", open_disagreements: "未决分歧", changes_from_previous: "相比上一版", vote: "表决", amendments: "修改意见", dissent: "异议", counter_proposal: "反提案", status: "状态", changed_files: "改动文件", verification: "自测", needs_human: "需要你介入", verdict: "审查结论", issues: "问题", verified: "已核实", outcome: "结局", followups: "后续事项", conclusion: "结论", rationale: "理由", action_items: "行动项", id: "编号", title: "标题", owner: "负责人", reviewer: "审查人", files: "文件", depends: "依赖", instructions: "说明", acceptance: "验收标准", kind: "类型", worker: "助手", prompt: "任务", why: "理由", fix: "建议修法", evidence: "证据", file: "文件", line: "行", text: "内容", question: "问题", options: "选项", recommendation: "建议", decided: "已决定", to_verify: "待核验", verified_by: "核验依据" },
     en: {},
   };
   let lang = (localStorage.getItem("gs.lang") === "en" ? "en" : localStorage.getItem("gs.lang") === "zh" ? "zh" : "") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en");
@@ -165,8 +165,18 @@
     const el = $("#toast"); el.textContent = msg; el.hidden = false;
     clearTimeout(toast.t); toast.t = setTimeout(() => (el.hidden = true), 3800);
   }
-  function codeBlock(code) { return `<pre><code>${esc(code)}</code></pre>`; }
-  function md(src, depth = 0) {
+  function codeBlock(code,language,atConclusionEnd) {
+    const block=`<pre><code>${esc(code)}</code></pre>`;
+    if (atConclusionEnd && /^json$/i.test(language)) {
+      try {
+        const data=JSON.parse(code);
+        if (typeof data?.summary==="string" && ["success","partial","failed"].includes(data.outcome))
+          return details(L("机器可读数据（JSON）","Machine-readable data (JSON)"),block,"final-json");
+      } catch { /* Keep unrecognized or incomplete examples visible. */ }
+    }
+    return block;
+  }
+  function md(src, depth = 0, conclusion = false) {
     if (depth > 8) return esc(src);
     const lines = String(src ?? "").replace(/\r\n?/g, "\n").split("\n");
     const out = []; let para = []; let i = 0;
@@ -178,7 +188,13 @@
         flush();
         const mark = fence[1]; const buf = []; i++;
         while (i < lines.length && !(lines[i].trim().startsWith(mark[0].repeat(mark.length)) && /^\s*[`~]+\s*$/.test(lines[i]))) { buf.push(lines[i]); i++; }
-        i++; out.push(codeBlock(buf.join("\n"), fence[2])); continue;
+        const closed=i<lines.length;
+        i++;
+        let tail=i;
+        if (conclusion) while (tail<lines.length && !lines[tail].trim()) tail++;
+        const last=conclusion && closed && (tail===lines.length ||
+          /^(?:# 结论（调度器兜底汇总，主持人未提交有效结果）|\*\*调度器核对\*\*：)/.test(lines[tail]));
+        out.push(codeBlock(buf.join("\n"), fence[2], last)); continue;
       }
       if (!l.trim()) { flush(); i++; continue; }
       const h = l.match(/^(#{1,6})\s+(.*)$/);
@@ -291,7 +307,7 @@
     if (k==="cancel") return L("取消议题","Cancel topic");
     if (k==="revive") return L("恢复缺席成员","Restore members");
     if (k==="start") return L("启动 / 续跑","Start / resume");
-    if (k==="approve"&&p.kind==="approve_task") return L("批准开工","Approve task");
+    if (k==="approve"&&p.kind==="approve_task") return L("批准开始执行","Approve task");
     if (k==="answer"&&p.kind==="escalation") return L("裁决分歧","Resolve dispute");
     if (k==="answer"&&p.kind==="budget") return T("r_budget");
     if (k==="answer"&&p.kind==="members") return T("r_retry");
@@ -369,7 +385,7 @@
     if (which === "log") return `${note}<pre class="doc-pre">${esc(text)}</pre>`;
     const doc=document.createElement("div");
     doc.className="md";
-    doc.innerHTML=md(text);
+    doc.innerHTML=md(text,0,which==="result"&&!d.truncated);
     const headings=$$("h1,h2,h3,h4,h5,h6",doc);
     const nav=headings.length?`<nav class="chapters">${select("chapters",L("章节","Sections"),"",
       Object.fromEntries([["",L("跳转到章节","Jump to section")],...headings.map((h,i)=>["h"+i,h.textContent])]))}
@@ -478,6 +494,12 @@
   }
   exchange = bootstrap().catch(() => { token = null; });
   const icons = {
+    play:"M8 5v14l11-7Z",scan:"M20 10a8 8 0 1 0-1.4 6.5M20 4v6h-6",
+    key:"M15 13a5.5 5.5 0 1 0-4-4L3 17v4h4v-3h3l5-5ZM17 7h.1",
+    layers:"m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5",
+    shield:"m12 2 8 3v6c0 6-5 9-8 11-3-2-8-5-8-11V5ZM8 11l3 3 5-5",
+    info:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5m0-9v.5",
+    computer:"M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1ZM12 16v4m-5 0h10",
     add:"M12 5v14M5 12h14", left:"M3 4h18v16H3zM9 4v16", right:"M3 4h18v16H3zM15 4v16",
     settings:"M9.5 3l.6-1h3.8l.8 2.7 2.3 1.4 2.8-.5 1.9 3.4-2 2v2l2 2-1.9 3.4-2.8-.5-2.3 1.4-.8 2.7h-3.8l-.8-2.7L7 17.9l-2.8.5L2.3 15l2-2v-2l-2-2 1.9-3.4 2.8.5 2.3-1.4zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0",
     search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6", close:"M6 6l12 12M6 18L18 6",
@@ -498,28 +520,33 @@
   const link = (act,label,value) => button(act,label,"link",attr(value));
   const muted = s => `<span class="muted">${esc(s)}</span>`;
   const empty = s => `<div class="empty">${esc(s)}</div>`;
-  const tag = s => `<span class="tag">${esc(s)}</span>`;
+  const tag = (s, cls = "") => `<span class="tag${cls ? " " + esc(cls) : ""}">${esc(s)}</span>`;
   const row = html => `<div class="row">${html}</div>`;
   const gap = '<span class="gap"></span>';
   const sidebarButton = () => ib("sidebar","left",L("议题列表","Topics"));
   const settingsLabel = () => L("设置","Settings");
-  const newLabel = () => L("写一个新问题","New topic");
-  const roleLabel = k => k === "executors" ? L("可领执行任务","Eligible executors") : k === "brains" ? L("大脑","Brains") : T("labor");
+  const newLabel = () => L("新建讨论","New discussion");
+  const roleLabel = k => k === "executors" ? L("可领执行任务","Eligible executors") : k === "brains" ? L("讨论成员","Participants") : T("labor");
   const no = () => L("取消","Cancel");
   const back = () => L("返回修改","Back to edit");
   const details = (label,html,id="") => `<details data-fold="${esc(id)}"><summary>${esc(label)}</summary>${html}</details>`;
   const file = (v,path,tail=0) => api(`/api/file?name=${enc(v.name)}&path=${enc(path)}&tail=${tail}`);
   const memName = id => id === "human" ? T("human") : S.view?.roster.find(m=>m.id===id)?.display || str(id);
   const identityColors=new Map([["claude",0],["codex",1],["antigravity",2]]);
-  function avatar(id, name=memName(id)) {
+  function seatSlot(id) {
     let hash = 0;
     for (const c of str(id)) hash = (Math.imul(hash,31) + c.codePointAt(0)) >>> 0;
-    const slot = identityColors.get(id) ?? hash % 7;
-    const glyph = id==="codex" ? "X" : Array.from(str(name||id))[0]?.toUpperCase();
+    return identityColors.get(id) ?? hash % 7;
+  }
+  function avatar(id, name=memName(id)) {
+    const slot = seatSlot(id);
+    const glyph = id==="codex" ? "X" : id==="antigravity" ? "G" : Array.from(str(name||id))[0]?.toUpperCase();
     return `<span aria-hidden="true" class="avatar c${slot}">${esc(glyph)}</span>`;
   }
   function status(v) {
     if (v.phase === "cancelled") return ["stop","muted",T("st_cancelled")];
+    if (v.phase==="done" && (v.unconfirmed || (v.conclusion && !v.conclusion.summary)))
+      return ["wait","warn",L("收尾未确认","Wrap-up unconfirmed")];
     if (v.phase === "done") return v.outcome && v.outcome !== "success" ?
       ["wait","bad",TM("outcome",v.outcome)] : ["check","ok",L("已完成","Completed")];
     if (v.phase === "await_human") return ["wait","warn",L("待决定","Needs decision")];
@@ -527,9 +554,12 @@
   }
   function chrome() {
     document.documentElement.lang=L("zh-CN","en");
+    $("#sidebar").ariaLabel=L("议题导航","Topic navigation");
+    $("#topics").ariaLabel=L("议题列表","Topics");
+    $("#rail").ariaLabel=L("运行概况","Overview");
     $("#grip").setAttribute("aria-label",L("调整详情宽度","Resize details"));
     $("#detail").setAttribute("aria-label",L("详情","Details"));
-    $("#brand").innerHTML=`<img src="/static/icon.svg" alt="" width="28" height="28"><b>${L("AI 讨论助手","gosanke")}<small>${L("gosanke","AI discussion assistant")}</small></b>${gap}${sidebarButton()}`;
+    $("#brand").innerHTML=`<img src="/static/icon.svg" alt="" width="28" height="28"><b>gosanke<small>${L("AI 讨论助手","AI discussion assistant")}</small></b>${gap}${sidebarButton()}`;
     $("#tools").innerHTML=`<a class="primary" href="#new" title="${newLabel()}">${icon("add")}<span>${newLabel()}</span></a>
       <label class="search">${icon("search")}<input id="q" type="search" placeholder="${T("search")}" aria-label="${T("search")}" value="${esc(S.filter)}"></label>`;
     $("#foot").innerHTML=`<a href="#settings/models" title="${settingsLabel()}">${icon("settings")}<span>${settingsLabel()}</span></a>
@@ -567,7 +597,7 @@
       const [sym,cls,label]=status(t), active=S.page==="topic"&&t.name===S.current;
       return `<a class="topic ${active?"selected":""}" ${active?'aria-current="page"':""} href="#topic=${enc(t.name)}" title="${esc(t.name)}">
         <span class="${cls}">${icon(sym)}</span><div><b>${esc(t.title)}</b><small>${esc(mdhm(t.created))} · ${esc(label)}</small></div></a>`;
-    }).join("")+"</details>":"").join("")||empty(L("暂无匹配议题","No matching topics"));
+    }).join("")+"</details>":"").join("")||empty(S.filter?L("没找到相关讨论","No matching discussions"):L("讨论记录会出现在这里","Your discussions will appear here"));
   }
   document.addEventListener("toggle",e=>{
     const el=e.target;
@@ -585,23 +615,23 @@
     const [sym,cls,label]=status(v), steps=stepList(v);
     const current=v.phase==="cancelled"?-1:currentStep(v,steps);
     const duration=(parseTime(v.finished)-parseTime(v.created))/1000;
-    const flow=steps.map((s,i)=>`<button ${s.skip?"disabled":""} data-act="phase" ${attr(s.k)} class="${s.skip?"muted":current===i?"info":""}">${s.skip?"–":current>i?"✓":i+1} ${T("step_"+s.k)}${s.skip?" · "+(s.note||T("skipped")):""}</button>`).join("");
+    const flow=steps.map((s,i)=>`<button type="button" ${s.skip?"disabled":""} data-act="phase" ${attr(s.k)} class="${s.skip?"muted":current===i?"info":current>i?"is-done":""}">${s.skip?"–":current>i?"✓":i+1} ${T("step_"+s.k)}${s.skip?" · "+(s.note||T("skipped")):""}</button>`).join("");
     const state=`<span class="state ${cls}">${v.running?'<i class="spinner"></i>':icon(sym)}${esc(label)}</span>`;
     const meta=[v.running && steps[current] && T("step_"+steps[current].k),v.plan_version && T("version",v.plan_version),
       TM("mode",v.mode),v.mode==="work"&&TM("policy",v.policy),count(v.counters.total,"次调用","call"),duration>0 && L("历时 ","Elapsed ")+fmtClock(duration)].filter(Boolean);
     $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1 title="${esc(v.title)}">${esc(v.title)}</h1>${gap}
       ${state}${ib("overview","right",L("运行概况","Overview"))}</div>
-      <div class="meta"><span>${esc(meta.join("  ·  "))}</span>${button("flow",L("流程","Stages"),"link",`aria-expanded="${S.flow}"`,S.flow?"up":"down")}
-        ${button("reportPreview",L("导出报告","Export report"),"link","","brief")}
+      <div class="meta"><span class="metaFacts">${esc(meta.join(" · "))}</span><span class="metaTools">${button("flow",L("流程","Stages"),"link",`aria-expanded="${S.flow}"`,S.flow?"up":"down")}
+        ${button("reportPreview",L("导出报告","Export"),"link","","brief")}
         ${v.phase==="done"&&v.results.some(r=>r.key==="finalize"&&r.ok&&r.summary.trim())?
-          button("followUp",L("接着问","Follow up"),"link","","talk"):""}</div>
-      ${S.flow?`<nav class="flow">${flow}</nav>`:""}
-      <nav class="tabs">${tabs.map(k=>`<a class="${S.tab===k?"active":""}" href="${tabLink(v,k)}">${icon(k)}${T("tab_"+k)}</a>`).join("")}</nav>`;
+          button("followUp",L("继续追问","Follow up"),"link","","talk"):""}</span></div>
+      ${S.flow?`<nav class="flow" aria-label="${L("讨论流程","Stages")}">${flow}</nav>`:""}
+      <nav class="tabs">${tabs.map(k=>`<a class="${S.tab===k?"active":""}" href="${tabLink(v,k)}">${icon(k)}${k==="plan"&&v.mode==="discuss"?L("结论草案","Draft"):T("tab_"+k)}</a>`).join("")}</nav>`;
     document.title=v.title+" · gosanke";
   }
   function usageSummary(v) {
     const u=v.usage||{}, left=Math.max(0,v.max_calls-v.counters.total);
-    const note=[L(`还可调用 ${left} 次`,`${left} calls left`)];
+    const note=[L(`剩余 ${left} 次`,`${left} calls left`)];
     if (u.retries) note.push(L(`重试 ${u.retries} 次`,`Retries ${u.retries}`));
     if (u.fixes) note.push(L(`补交 ${u.fixes} 次`,`Repairs ${u.fixes}`));
     const missing=Math.max(0,v.counters.total-(u.priced||0));
@@ -616,11 +646,11 @@
     const seq=S.route;
     const data=await post("topics/follow-up",{name:v.name,state_revision:v.state_revision});
     if (seq!==S.route) return;
-    showDialog(L("接着上次的结论问","Follow up on the conclusion"),
-      `<small>${L("先删去不想分享的内容。新议题采用当前阵容，只讨论，不继承旧会话或项目权限。你需要重新选择项目目录。","Remove private details first. The new discussion uses your current team, without previous sessions or project permissions. Choose a folder again.")}</small>
-      <label>${L("带入的摘要（可编辑或清空）","Context to include (edit or clear)")}<textarea id="followContext" rows="6" maxlength="5000">${esc(data.excerpt)}</textarea></label>
-      <label>${L("这次想问什么？","What would you like to ask?")}<textarea id="followQuestion" rows="3" maxlength="10000" required></textarea></label>`,
-      button("cancel",no(),"btn")+gap+button("followDraft",L("生成草稿，不调用 AI","Prepare draft without calling AI"),"primary",attr(data.title)));
+    showDialog(L("接着上次结论继续问","Follow up on this conclusion"),
+      `<small>${L("请先删去不想发给 AI 的私密信息。新议题使用当前阵容且仅做讨论，不继承旧会话或项目权限，需要重新确认项目目录。","Remove private details first. The new discussion uses your current team in discussion-only mode, without prior sessions or permissions. Confirm the project folder again.")}</small>
+      <label>${L("带入上次摘要（可编辑或清空）","Context to carry over (edit or clear)")}<textarea id="followContext" rows="6" maxlength="5000">${esc(data.excerpt)}</textarea></label>
+      <label>${L("这次想追问什么？","What would you like to ask next?")}<textarea id="followQuestion" rows="3" maxlength="10000" required></textarea></label>`,
+      button("cancel",no(),"btn")+gap+button("followDraft",L("生成草稿（暂不调用 AI）","Prepare draft (no AI calls)"),"primary",attr(data.title)));
     $("#followQuestion").focus();
   }
   function followDraft(title) {
@@ -633,7 +663,7 @@
     const seq=S.route, data=await api("/api/v1/topics/"+enc(v.name)+"/report");
     if (seq!==S.route) return;
     showDialog(L("导出讨论报告","Export discussion report"),
-      `<small>${L("保存到议题文件夹。只含摘要和统计，分享前请检查是否有私人信息。","Saved in the topic folder. Review summaries and statistics for private information before sharing.")}</small>
+      `<small>${L("保存到议题文件夹。分享前请检查摘要、异议和核对记录里是否含有私人信息。","Saved in the topic folder. Check summaries, disagreements and verification notes for private information before sharing.")}</small>
       <pre id="reportBody" class="welcomeReport">${esc(data.markdown)}</pre>`,
       button("copyReport",L("复制全文","Copy text"),"btn")+gap+button("reportSave",L("保存 Markdown","Save Markdown"),"primary",attr(data.digest)));
   }
@@ -672,40 +702,69 @@
       const ids=names(k);
       return `<section>${heading(roleLabel(k),ids.length)}${ids.map(id=>{
         const m=roster.get(id)||{}, dual=names("brains").includes(id)&&names("workers").includes(id);
-        const detail=[m.interface,m.resolved_model||m.model,m.effort].filter(Boolean).join(" · ");
-        return `<div class="person">${avatar(id)}<div><div class="row"><b>${esc(memName(id))}</b>${id===v.chair?tag(T("chair")):""}${dual?tag(L("兼任","Dual")):""}${gap}
+        const proposal=v.results.find(r=>r.member===id && r.phase==="propose" && r.ok);
+        const detail=proposal?.identity?L("提案 · ","Proposal · ")+modelLine(proposal.identity):
+          [m.interface,m.resolved_model||m.model,m.effort].filter(Boolean).join(" · ");
+        return `<div class="person">${avatar(id)}<div><div class="row"><b>${esc(memName(id))}</b>${id===v.chair?tag(T("chair"),"tag-chair"):""}${dual?tag(L("兼任","Dual")):""}${gap}
           <span class="num">${Number(counts[id])||0}${m.max_calls!=null?muted(" / "+m.max_calls):""}</span></div>
-          <small title="${esc(id)}">${esc(detail)}</small>
+          <small class="personMeta" title="${esc(id)}">${esc(detail)}</small>
           ${Object.hasOwn(v.absent,id)?button("absence",T("m_absent")+" · "+L("查看原因","Details"),"link warn",attr(id),"wait"):m.enabled===false?muted(T("m_off")):""}</div></div>`;
-      }).join("") || muted(L("名单为空","No members"))}</section>`;
+      }).join("") || muted(L("未添加成员","No members"))}</section>`;
     }).join("");
     const done=v.tasks.filter(t=>t.status==="done").length;
-    const bar=Object.entries(counts).map(([id,n])=>`<i title="${esc(memName(id))} · ${Number(n)}" style="width:${Math.min(100,Math.max(0,100*n/(Number(v.max_calls)||1)))}%"></i>`).join("");
-    const record=(title,items,render)=>`<section>${heading(title,items.length)}${items.length?items.slice().reverse().map(x=>`<div class="record">${render(x)}</div>`).join(""):muted(L("暂无记录","No records"))}</section>`;
+    const budgetMax=Math.max(Number(v.max_calls)||0, Number(total)||0, 1);
+    let offset=0;
+    const segs=Object.entries(counts).map(([id,n])=>{
+      const countNum=Math.max(0,Number(n)||0);
+      if (!countNum || offset>=100) return "";
+      const w=Math.min(100-offset, (100*countNum)/budgetMax);
+      const x=offset;
+      offset+=w;
+      const gapAdj=offset<100&&w>0.8?w-0.45:w;
+      return `<rect class="meterSeg c${seatSlot(id)}" x="${x.toFixed(2)}" y="0" width="${gapAdj.toFixed(2)}" height="8"><title>${esc(memName(id))} · ${countNum}</title></rect>`;
+    }).join("");
+    const meterSvg=`<svg class="meterSvg" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="meterTrack" x="0" y="0" width="100" height="8"/>${segs}</svg>`;
+    const record=(title,items,render,cls="")=>`<section>${heading(title,items.length)}${items.length?items.slice().reverse().map(x=>`<div class="record${cls?" "+cls:""}">${render(x)}</div>`).join(""):muted(L("暂无记录","No records"))}</section>`;
     $("#rail").innerHTML=`<header class="row"><h2>${L("运行概况","Overview")}</h2>${gap}${ib("overview","close",T("close"))}</header>
-      <section>${heading(T("budget"),total+" / "+v.max_calls)}<div class="meter">${bar}</div>
-      ${usageSummary(v)}<small>${L("按模型计次，兼任角色共享额度","Dual roles share one call limit per model.")}</small>
+      <section>${heading(T("budget"),total+" / "+v.max_calls)}<div class="meter">${meterSvg}</div>
+      ${usageSummary(v)}<small>${L("按模型分别计次，兼任多角色共用额度。","Dual roles share one call limit per model.")}</small>
       ${button("performance",L("查看成员表现","Member performance"),"link")}</section>
       ${groups}
       ${v.tasks.length?`<section>${heading(T("tasks"),done+" / "+v.tasks.length)}${v.tasks.map(t=>`<div class="runTask">${link("task",t.id+" · "+t.title,t.id)}${muted(TM("task_status",t.status))}</div>`).join("")}</section>`:""}
-      ${v.warnings.length?record(T("warnings"),v.warnings,x=>`<small>${esc(mdhm(str(x.time)))}</small>${inline(x.text)}`):""}
-      ${record(L("力工请求记录","Worker requests"),v.labor,x=>`<small>${esc([x.worker||x.requester,laborState(x,v)].join(" · "))}</small>${inline(str(x.why||x.prompt).slice(0,180))}`)}
-      <section>${heading(T("project"),"")}<code>${esc(v.project_dir)}</code>${row(link("snapshot",L("查看议题快照","View topic snapshot")))}</section>`;
+      ${v.warnings.length?record(T("warnings"),v.warnings,x=>`<small>${esc(mdhm(str(x.time)))}</small>${inline(x.text)}`,"railWarn"):""}
+      ${record(L("协助记录","Worker requests"),v.labor,x=>`<small>${esc([x.worker||x.requester,laborState(x,v)].join(" · "))}</small>${inline(str(x.why||x.prompt).slice(0,180))}`)}
+      <section>${heading(T("project"),"")}<code class="railPath">${esc(v.project_dir)}</code>${row(link("snapshot",L("查看议题快照","View topic snapshot")))}</section>`;
+  }
+  function modelLine(info) {
+    if (!info) return "";
+    const source=s=>({reported:L("工具记录","CLI"),selected:L("实际选型","Selected"),configured:L("配置","Configured")})[s]||"";
+    const value=(v,s)=>v?(source(s)?L(v+"（"+source(s)+"）",v+" ("+source(s)+")"):v):L("未记录","Not recorded");
+    return L("型号 ","Model ")+value(info.model,info.model_source)+" · "+
+      L("思考强度 ","Reasoning effort ")+value(info.effort,info.effort_source);
   }
   function result(r) {
     const d=r.data||{}, id=r.member;
     const hasPlan=d.approach||d.conclusion;
-    const vote=["agree","amend","dissent"].includes(d.vote)?T("v_"+d.vote):str(d.vote);
-    const info=[vote,d.verdict&&TM("verdict",d.verdict),r.reused&&T("reused"),!r.ok&&T("failed")].filter(Boolean);
+    const vote=!r.ok?"":["agree","amend","dissent"].includes(d.vote)?T("v_"+d.vote):str(d.vote);
+    const voteTone=d.vote==="agree"?"tag-ok":d.vote==="amend"?"tag-warn":d.vote==="dissent"?"tag-bad":"";
+    const verdictTone=d.verdict==="pass"?"tag-ok":d.verdict==="rework"?"tag-warn":d.verdict==="fail"?"tag-bad":"";
+    const badges=[
+      vote&&tag(vote,voteTone),
+      d.verdict&&tag(TM("verdict",d.verdict),verdictTone),
+      r.reused&&tag(T("reused")),
+      !r.ok&&tag(T("failed"),"tag-bad")
+    ].filter(Boolean).join("");
     const summary=r.error||r.summary||d.summary||T("empty");
     const numbers=[["tasks",T("tasks")],["risks",F("risks")],["questions_for_user",L("待确认","Questions")],["issues",F("issues")],["changed_files",T("changed")]]
       .filter(([k])=>asArr(d[k]).length).map(([k,label])=>button("field",label+" "+asArr(d[k]).length,"link",attr(r.key)+` data-field="${k}"`)).join("");
-    const reviews=asArr(d.reviews).filter(x=>x&&typeof x==="object").map(x=>row(`<b>→ ${esc(memName(x.of))}</b>${muted([T("agrees")+" "+asArr(x.agree).length,T("concerns")+" "+asArr(x.concerns).length,T("missing")+" "+asArr(x.missing).length].join(" · "))}`)).join("");
-    const role=asArr(S.view.brains).includes(id)?L("大脑","Brain"):asArr(S.view.workers).includes(id)?L("力工","Worker"):"";
+    const reviewsList=asArr(d.reviews).filter(x=>x&&typeof x==="object").map(x=>`<div class="reviewLine"><b>→ ${esc(memName(x.of))}</b>${muted([T("agrees")+" "+asArr(x.agree).length,T("concerns")+" "+asArr(x.concerns).length,T("missing")+" "+asArr(x.missing).length].join(" · "))}</div>`).join("");
+    const reviews=reviewsList?`<div class="reviewList">${reviewsList}</div>`:"";
+    const role=asArr(S.view.brains).includes(id)?L("讨论成员","Participant"):asArr(S.view.workers).includes(id)?L("助手","Assistant"):"";
     return `<article class="event" data-key="${esc(r.key)}" data-phase="${esc(r.phase)}">${avatar(id)}
-      <div class="eventText"><div class="row"><b>${esc(memName(id))}</b>${id===S.view.chair?tag(T("chair")):""}
-        ${muted([role,phaseName(r.phase)].filter(Boolean).join(" · "))}${info.map(tag).join("")}${gap}
+      <div class="eventText"><div class="row"><b>${esc(memName(id))}</b>${id===S.view.chair?tag(T("chair"),"tag-chair"):""}
+        ${muted([role,phaseName(r.phase)].filter(Boolean).join(" · "))}${badges}${gap}
         <time>${esc(hms(r.time))} · ${fmtDur(r.elapsed)}</time></div>
+        ${r.identity?`<small class="modelLine">${esc(modelLine(r.identity))}</small>`:""}
         <div class="summary ${r.ok?"":"bad"}">${inline(str(summary))}</div>${reviews}
         ${r.warnings.map(w=>`<div class="warn">${esc(w)}</div>`).join("")}
         <div class="eventFoot">${numbers}${gap}${hasPlan?button("unfold",L("展开方案","Show proposal"),"link","", "down"):""}
@@ -744,8 +803,8 @@
       const votes=s.items.filter(it=>it.r?.phase==="vote").map(it=>it.r);
       const tally=votes.length?["agree","amend","dissent"].map(k=>T("v_"+k)+" "+votes.filter(r=>r.ok&&r.data?.vote===k).length).join(" · "):sub;
       return `<details class="stage" data-stage="${esc(s.id)}" ${foldedStages.has(s.id)?"":"open"}>
-        <summary class="stageTitle">${icon("down")}<span class="index">${String(i+1).padStart(2,"0")}</span><strong>${esc(title)}</strong>${muted(tally)}${gap}${tag(items.length)}</summary>
-        ${items.map(({r,h})=>r?safeResult(r):`<article class="event">${avatar("human")}<div>${row(`<b>${T("human")}</b>${tag(TM("action",str(h.action)))}${gap}${muted(hms(str(h.time)))}`)}<p>${inline(str(h.text||h.about))}</p></div></article>`).join("")}</details>`;
+        <summary class="stageTitle">${icon("down")}<span class="stageIndex">${String(i+1).padStart(2,"0")}</span><strong>${esc(title)}</strong>${muted(tally)}${gap}${tag(items.length)}</summary>
+        ${items.map(({r,h})=>r?safeResult(r):`<article class="event humanEvent">${avatar("human")}<div class="eventText">${row(`<b>${T("human")}</b>${tag(TM("action",str(h.action)),"tag-chair")}${gap}${muted(hms(str(h.time)))}`)}<p>${inline(str(h.text||h.about))}</p></div></article>`).join("")}</details>`;
     }).join("");
     return (v.bad_records?muted(T("bad_records",v.bad_records)):"")+timelineFilters(v,sections)+
       (html||empty(sections.length?L("没有符合条件的发言","No matching entries"):T("talk_empty")));
@@ -778,13 +837,14 @@
     const part=k=>isEmpty(p[k])?"":renderValue(p[k]);
     const extra=Object.fromEntries(Object.entries(p).filter(([k])=>!["summary","goal","tasks","approach","conclusion","risks","acceptance","changes_from_previous","action_items"].includes(k)));
     const changes=part("changes_from_previous");
-    return `<div class="plan">${row(`<h2>${T("plan_ver",path?ver(path):v.plan_version)}</h2>${gap}
-      <select id="versions" aria-label="${T("tab_plan")}">${v.plans.map(f=>option(ver(f)===v.plan_version?"":f,"v"+ver(f)+(ver(f)===v.plan_version?" · "+T("current"):""),path)).join("")}</select>`)}
-      ${path?muted(L("历史计划，不显示当前执行状态。","Historical plan. Current execution status is omitted.")):""}
+    const version=path?ver(path):v.plan_version, discuss=v.mode==="discuss";
+    return `<div class="plan">${row(`<h2>${discuss?L("结论草案 · 第 "+version+" 版","Draft v"+version):T("plan_ver",version)}</h2>${gap}
+      <select id="versions" aria-label="${discuss?L("结论草案","Draft"):T("tab_plan")}">${v.plans.map(f=>option(ver(f)===v.plan_version?"":f,"v"+ver(f)+(ver(f)===v.plan_version?" · "+T("current"):""),path)).join("")}</select>`)}
+      ${path?muted(discuss?L("历史草案","Previous draft"):L("历史计划，不显示当前执行状态。","Historical plan. Current execution status is omitted.")):""}
       ${block(L("决议摘要","Decision summary"),part("summary")+(changes?details(T("changes"),changes,"changes"):""))}
       ${block(T("goal"),part("goal"))}
       ${list.length?block(T("tasks"),taskTable(list,path,v)+list.filter(t=>path||!v.tasks.some(live=>live.id===t.id)).map(t=>details(t.id+" · "+t.title,renderData(t),t.id)).join("")):block(T("action_items"),part("action_items"))}
-      ${block(L("实施方案","Approach"),part("approach")||part("conclusion"))}
+      ${block(discuss?L("建议结论","Proposed conclusion"):L("实施方案","Approach"),part("approach")||part("conclusion"))}
       ${block(L("风险与验收","Risks and acceptance"),part("risks")+part("acceptance")+list.filter(t=>!isEmpty(t.acceptance)).map(t=>`<b>${esc(t.id)}</b>${renderValue(t.acceptance)}`).join(""))}
       ${isEmpty(extra)?"":details(L("依据与其他信息","Rationale and more"),renderData(extra),"more")}</div>`;
   }
@@ -797,13 +857,52 @@
     }
   }
   const resumeImpact = () => L("启动会消耗调用额度，执行任务时可能修改项目文件。","Starting uses the call budget and may change project files during execution.");
+  function conclusionCard(v) {
+    const c=v.conclusion;
+    if (!c || S.tab!=="talk") return "";
+    const names=ids=>esc(ids.map(id=>memName(id)).join(L("、",", ")));
+    const note=(ids,label)=>ids.length?`<div class="warn">${label} · ${names(ids)}</div>`:"";
+    const group=(key,label)=>{
+      const items=c[key];
+      if (!items.length) return "";
+      const source=c.draft.includes(key)?L("（草案）"," (draft)"):"";
+      const short=items[0].length>64?items[0].slice(0,64)+"…":items[0];
+      if (items.length===1&&short===items[0]) {
+        return `<div class="conclusionGroup"><span class="groupLabel">${label}${source}</span><span>${esc(short)}</span></div>`;
+      }
+      return `<details class="conclusionGroup" data-fold="conclusion-${key}"><summary><span class="groupLabel">${label}${source}</span><span class="groupPreview">${esc(short)}</span><small>${L("共 "+items.length+" 项",items.length+" items")}</small></summary>
+        <ul>${items.map(t=>`<li>${esc(t)}</li>`).join("")}</ul></details>`;
+    };
+    const proposals=v.results.filter(r=>r.phase==="propose" && r.ok && r.identity);
+    const authors=proposals.map(r=>`<div class="proposalRow"><div class="proposalWho">${avatar(r.member)}<b>${esc(memName(r.member))}</b></div><span class="proposalSpec">${esc(modelLine(r.identity))}</span></div>`).join("");
+    const ready=!!c.summary;
+    const title=ready?L("讨论结论","Conclusion"):L("收尾未确认","Wrap-up unconfirmed");
+    const summary=c.summary||L("没有收到有效的最终摘要。请结合讨论记录核对草案。","No valid wrap-up summary was received. Review the discussion and treat any draft as provisional.");
+    const [,tone,label]=status(v);
+    const alerts=[note(c.absent,L("缺席","Absent")),note(c.blocked,L("遇到阻碍","Reported a blocker")),note(c.unchecked,L("同意但未写核对依据","Agreed without describing checks"))].filter(Boolean).join("");
+    const groups=[group("open_disagreements",L("异议与取舍","Disagreements")),group("to_verify",L("待核验","To verify")),group("verified_by",L("核对记录","Verification"))].filter(Boolean).join("");
+    return `<section class="conclusionCard ${ready&&tone==="ok"?"":"incomplete"}">
+      <div class="conclusionHead"><span class="conclusionMark">${icon(ready&&tone==="ok"?"check":"wait")}</span><h2>${title}</h2>${ready&&tone!=="ok"?`<span class="conclusionStatus ${tone}">${esc(label)}</span>`:""}${gap}
+        <small>${L(`收到提案 ${c.proposals} 份`,`${c.proposals} proposals received`)}</small></div>
+      <div class="conclusionBody">
+        <p class="takeaway">${esc(summary.length>280?summary.slice(0,280)+"…":summary)}</p>
+        ${alerts?`<div class="conclusionAlerts">${alerts}</div>`:""}
+        ${groups?`<div class="conclusionDetails">${groups}</div>`:""}
+        ${authors?`<div class="proposalSection"><div class="proposalTitle">${L("提案成员与模型","Proposal authors and models")}</div><div class="proposalModels">${authors}</div></div>`:""}
+        <div class="conclusionFoot">${v.files.conclusion?`<a class="primary" href="${tabLink(v,"result")}">${L("阅读完整结论","Read conclusion")}</a>`:""}
+          ${button("reportPreview",L("导出报告","Export report"),"btn","","brief")}</div>
+      </div>
+    </section>`;
+  }
+
   function banner(v) {
     const p=v.pending_human;
-    if (["done","cancelled"].includes(v.phase)) return "";
-    if (v.running) return `<div class="live">${v.in_flight.map(x=>`<span>${esc(memName(x.member))} · ${esc(x.fixing?T("fixing"):phaseName(x.phase)||x.phase_name)} <time data-since="${esc(x.since)}"></time></span>`).join("")||L("调度器正在推进议题","Scheduler running")}</div>`;
+    if (v.phase==="done") return conclusionCard(v);
+    if (v.phase==="cancelled") return "";
+    if (v.running) return `<div class="live">${v.in_flight.map(x=>`<span>${esc(memName(x.member))} · ${esc(x.fixing?T("fixing"):phaseName(x.phase)||x.phase_name)} <time data-since="${esc(x.since)}"></time></span>`).join("")||L("正在推进讨论…","Discussion in progress…")}</div>`;
     const actions=["reject","skip","answer","approve"].filter(k=>v.pending_id&&v.actions.includes(k));
     const manage=["revive","cancel"].filter(k=>canManage(v,k));
-    const more=details(L("更多 · 复制命令","More · Copy commands"),
+    const more=details(L("复制等价命令","Copy CLI commands"),
       replyCmds(v,[...(p?actions:["start"]),...manage]).map(cmdRow).join(""),"commands");
     const controls=manage.map(k=>button("decide",decisionLabel(k,p),"link "+(k==="cancel"?"bad":""),attr(k))).join("");
     if (!p) return `<section class="notice">${row(`<b>${T("idle_title")}</b>${gap}${controls}${button("start",decisionLabel("start"),"primary")}`)}${more}</section>`;
@@ -854,7 +953,7 @@
         body+=`<p>${L("将清除全部缺席标记并重新检查人数。","Clear all absences and recheck the quorum.")}</p>`;
       } else {
         if (p.kind==="escalation") {
-          const choices={"":L("请选择","Choose a ruling"),A:v.mode==="work"?L("A · 采纳主席方案并进入执行","A · Accept chair plan and execute"):L("A · 采纳主席方案并收尾","A · Accept chair plan and finalize")};
+          const choices={"":L("请选择","Choose a ruling"),A:v.mode==="work"?L("A · 采纳主持人方案并进入执行","A · Accept chair plan and execute"):L("A · 采纳主持人方案并收尾","A · Accept chair plan and finalize")};
           for (const line of asArr(p.options)) {
             const match=/^([B-Z])\.\s*(.*)/.exec(str(line));
             if (match) choices[match[1]]=match[1]+" · "+match[2];
@@ -928,6 +1027,7 @@
     app.classList.add("inspecting");
     $$(".event").forEach(e=>e.classList.toggle("chosen",e.dataset.key===ref.key&&!!r));
     $("#detailTop").innerHTML=`<div class="row">${avatar(spec.member)}<h2>${esc(spec.title)}</h2>${gap}${nav}${ib("full","expand",L("切换全屏","Toggle full screen"))}${ib("close","close",T("close"))}</div>
+      ${r?.identity?`<small class="modelLine">${esc(modelLine(r.identity))}</small>`:""}
       <small>${esc(r?[r.time,fmtDur(r.elapsed),usageText(r.usage)].filter(Boolean).join(" · "):spec.sub)}</small>
       <nav class="tabs">${spec.tabs.map((t,i)=>button("file",t.label,i===index?"active":"",attr(i))).join("")}</nav>`;
     $('#detailTop [data-act="close"]').focus({preventScroll:true});
@@ -964,7 +1064,7 @@
     risk:L("风险与安全","Risk & security"),backups:L("配置备份","Backups"),appearance:L("外观与语言","Appearance"),
     updates:L("软件更新","Updates")
   });
-  const scope = () => L("全局默认用于新议题。本次覆盖仅用于正在创建的议题。已有议题沿用冻结快照，重新加载时会应用更严格的安全限制。","Defaults apply to new topics. Overrides affect only the topic being created. Existing snapshots retain their settings, subject to stricter safety rules on reload.");
+  const scope = () => L("改动只用于新讨论。已有讨论保留原设置，重新加载时会采用更严格的安全限制。","Defaults apply to new topics. Overrides affect only the topic being created. Existing snapshots retain their settings, subject to stricter safety rules on reload.");
   const modelLabel = () => L("模型","Model");
   const quotaLabel = () => L("调用额度","Call limit");
   const effortLabel = () => L("思考强度","Effort");
@@ -1018,29 +1118,29 @@
     const added=newDiscussionBrains();
     const fields=[L("名称","Name"),ifaceLabel(),modelLabel(),effortLabel(),quotaLabel(),L("角色","Roles"),""];
     const rows=Object.entries(draft.models).map(([id,m])=>{
-      const who=`<div class="row">${avatar(id,nameOf(id))}<div>${link("edit",nameOf(id),id)}${id!==nameOf(id)?muted(id):""}</div></div>`;
+      const who=`<div class="row">${avatar(id,nameOf(id))}<div>${link("edit",nameOf(id),id)}${id.toLowerCase()!==nameOf(id).toLowerCase()?muted(id):""}</div></div>`;
       const roles=["brains","workers"].filter(k=>draft[k].includes(id)).map(k=>tag(roleLabel(k))).join(" ");
-      return [who,esc(m.interface),esc(dict(m.model)?stagedLabel():m.model||"—"),
+      return [who,esc(m.interface),esc(dict(m.model)?stagedLabel():m.model||L("跟随工具","CLI default")),
         link("edit",dict(m.effort)?stagedLabel():effort(m.effort),id),esc(m.max_calls??"∞"),
         enabled(m)?roles||muted("—"):muted(L("已停用","Disabled")),
         row(ib("edit","edit",L("编辑","Edit"),attr(id))+(creating()||saved.read_only?"":ib("clone","copy",L("复制模型","Duplicate model"),attr(id))))];
     });
     return `<div class="row"><h2>${L("模型清单","Model registry")}</h2>${muted(rows.length)}${gap}
       ${creating()?"":button("add",L("添加模型","Add model"),"primary",saved.read_only?"disabled":"","add")}</div>${table(fields,rows)}
-      ${creating()?"":`<div class="row rosterHint"><span>${L("当前大脑","Current brains")} · ${esc(activeIds("brains").map(nameOf).join(", ")||"—")}</span>${gap}<a href="#settings/roles">${L("调整成员与分工","Adjust roles")} ${icon("next")}</a></div>`}
+      ${creating()?"":`<div class="row rosterHint"><span>${L("已选成员","Current brains")} · ${esc(activeIds("brains").map(nameOf).join(", ")||"—")}</span>${gap}<a href="#settings/roles">${L("调整成员与分工","Adjust roles")} ${icon("next")}</a></div>`}
       ${!creating()&&added.length>=2&&(!same(added,draft.brains)||draft.mode!=="discuss"||draft.workers.length)?
-        row(button("onlyNewBrains",L("只用新增大脑讨论","Discuss with new brains only"),"btn")+
+        row(button("onlyNewBrains",L("仅使用新成员","Discuss with new brains only"),"btn")+
         muted(L("先核对名单，再应用到草稿。","Check the roster before applying it."))):""}
-      <small>${L("点击名称或强度编辑。兼任两种角色的模型共用一份额度。","Select a name or effort to edit. Dual roles share one call limit.")}</small>`;
+      <small>${L("点击名称或思考强度即可编辑。兼任多个角色时共用调用额度。","Select a name or effort to edit. Dual roles share one call limit.")}</small>`;
   }
   const newDiscussionBrains = () => activeIds("brains").filter(id=>!Object.hasOwn(saved.settings.models,id));
   function onlyNewBrains(confirm) {
     const ids=newDiscussionBrains();
     if (creating()||ids.length<2) return;
     if (!confirm) {
-      showDialog(L("只用新增大脑讨论","Discuss with new brains only"),
+      showDialog(L("仅使用新成员","Discuss with new brains only"),
         `<p>${esc(ids.map(nameOf).join(", "))}</p><p>${T("chair")} · ${esc(nameOf(ids[0]))}</p>
-        <p>${L("草稿将切换为只讨论，清空力工名单，由主席收尾。原有模型仍保留在清单中。自选执行者和审查人只保留仍在场的成员。","Switch the draft to discussion only, clear workers and let the chair wrap up. Existing models stay registered. Custom executor and reviewer lists keep only remaining participants.")}</p>`,
+        <p>${L("草稿将切换为只讨论，清空助手名单，由主持人收尾。原有模型仍保留在清单中。自选执行者和审查人只保留仍在场的成员。","Switch the draft to discussion only, clear workers and let the chair wrap up. Existing models stay registered. Custom executor and reviewer lists keep only remaining participants.")}</p>`,
         button("cancel",no(),"btn")+gap+button("confirmBrains",L("应用到草稿","Apply to draft"),"primary"));
       return;
     }
@@ -1070,12 +1170,12 @@
     }).map(([id])=>id);
   }
   function teamDescription(roles) {
-    const names=ids=>ids.map(id=>nameOf(id)===id?id:`${nameOf(id)} (${id})`).join(", ")||"—";
+    const names=ids=>ids.map(id=>nameOf(id).toLowerCase()===id.toLowerCase()?nameOf(id):`${nameOf(id)} (${id})`).join(", ")||"—";
     return [[roleLabel("brains"),names(roles.brains)],[roleLabel("workers"),names(roles.workers)],
-      [T("chair"),nameOf(roles.chair)],[L("候补主席","Fallback chairs"),names(roles.chair_fallback)],
-      [L("收尾核验人","Final verifier"),roles.finalizer?nameOf(roles.finalizer):T("chair")],
+      [T("chair"),nameOf(roles.chair)],[L("候补主持人","Fallback chairs"),names(roles.chair_fallback)],
+      [L("最终核验人","Final verifier"),roles.finalizer?nameOf(roles.finalizer):T("chair")],
       [roleLabel("executors"),roles.executors===null?L("默认全体","All by default"):names(roles.executors)],
-      [L("审查人","Reviewers"),roles.reviewers==="brains"?L("全体大脑","All brains"):names(roles.reviewers)]]
+      [L("审查人","Reviewers"),roles.reviewers==="brains"?L("所有讨论成员","All brains"):names(roles.reviewers)]]
       .map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   }
   function teamBar() {
@@ -1089,7 +1189,7 @@
     if (!teams||teams.error) return `<div class="teamBar">${header}<small class="warn">${esc(teams?.error||T("loading"))}</small></div>`;
     const cards=teams.teams.map((team,i)=>{
       const r=team.roles, missing=unavailable(team), current=!missing.length&&matchesTeam(r);
-      const info=L(`${r.brains.length} 位大脑 · ${r.workers.length} 位力工`,`${r.brains.length} brains · ${r.workers.length} workers`);
+      const info=L(`${r.brains.length} 位讨论成员 · ${r.workers.length} 位助手`,`${r.brains.length} brains · ${r.workers.length} workers`);
       const title=missing.length?L("不可用，请检查成员","Unavailable members")+": "+missing.join(", "):
         L("套用到草稿","Apply to draft")+" · "+r.brains.map(nameOf).join(", ");
       return `<div class="teamCard${current?" current":""}">
@@ -1191,28 +1291,28 @@
     }).join("")}</div>`).join("");
     const order=d.chair_fallback||[];
     const remaining=brains.filter(id=>id!==d.chair&&!order.includes(id));
-    return `<small>${L("建议从 2～3 位大脑开始，力工按需添加。可以混用不同接口，也可以选同一服务的不同型号。","Start with 2–3 brains and add workers as needed. Mix interfaces or choose different models from one service.")}</small>
+    return `<small>${L("建议从 2～3 位讨论成员开始，助手按需添加。可以混用不同接口，也可以选同一服务的不同型号。","Start with 2–3 brains and add workers as needed. Mix interfaces or choose different models from one service.")}</small>
       <div class="grid roleChoices">${choices}</div>
-      ${check("laborEnabled",L("允许大脑在讨论时向力工求助","Allow brains to ask workers for help during discussion"),d.labor.enabled)}
-      <small>${L("求助会额外调用模型。关闭后，力工仍可按权限接手执行任务。","Assistance uses extra calls. Workers can still take eligible tasks when this is off.")}</small>
-      ${check("allExecutors",L("默认允许全体大脑和力工领执行任务","Allow all brains and workers by default"),d.executors==null)}
-      <small>${L("至少两名可用大脑。兼任共用额度。自选执行者时，工作模式至少需要一位可写成员。审查人另按审查名单确定。","At least two available brains. Dual roles share a budget. A custom list needs a writer in work mode. Reviewers are selected separately.")}</small>
-      ${check("allReviewers",L("默认由全体大脑审查任务","Use all brains as task reviewers by default"),d.reviewers==="brains")}
+      ${check("laborEnabled",L("允许讨论成员在讨论时向助手求助","Allow brains to ask workers for help during discussion"),d.labor.enabled)}
+      <small>${L("求助会额外调用模型。关闭后，助手仍可按权限接手执行任务。","Assistance uses extra calls. Workers can still take eligible tasks when this is off.")}</small>
+      ${check("allExecutors",L("允许讨论成员和助手执行任务","Allow all brains and workers by default"),d.executors==null)}
+      <small>${L("至少两名可用讨论成员。兼任共用额度。自选执行者时，工作模式至少需要一位可写成员。审查人另按审查名单确定。","At least two available brains. Dual roles share a budget. A custom list needs a writer in work mode. Reviewers are selected separately.")}</small>
+      ${check("allReviewers",L("默认由所有讨论成员审查任务","Use all brains as task reviewers by default"),d.reviewers==="brains")}
       ${Array.isArray(d.reviewers)?`<div class="row">${eligibleReviewers().map((id,i)=>
         check("reviewers"+i,nameOf(id),d.reviewers.includes(id),`data-role="reviewers" ${attr(id)}`)).join("")}</div>
-        <small>${L("可选大脑和有写权限的力工。任务执行者不能自审。","Choose brains or write-capable workers. Executors cannot review their own tasks.")}</small>`:""}
-      <div class="grid">${select("chair",T("chair"),d.chair,options)}${select("finalizer",L("收尾核验人","Final verifier"),d.finalizer,{"":T("chair"),...options})}</div>
-      <h3>${L("主席顺延","Chair succession")}</h3>
+        <small>${L("可选讨论成员和有写权限的助手。任务执行者不能自审。","Choose brains or write-capable workers. Executors cannot review their own tasks.")}</small>`:""}
+      <div class="grid">${select("chair",T("chair"),d.chair,options)}${select("finalizer",L("最终核验人","Final verifier"),d.finalizer,{"":T("chair"),...options})}</div>
+      <h3>${L("候补主持人顺序","Chair succession")}</h3>
       ${order.map((id,i)=>row(`${i+1}. ${esc(nameOf(id))}${gap}${ib("up","up",L("上移","Move up"),attr(i)+(i?"":" disabled"))}
       ${ib("down","down",L("下移","Move down"),attr(i)+(i===order.length-1?" disabled":""))}${ib("remove","close",L("移除","Remove"),attr(i))}`)).join("")}
       ${remaining.map(id=>button("fallback",nameOf(id),"btn",attr(id),"add")).join("")}
-      <small>${L("指定顺序用完后，按大脑名单顺延。","Remaining brains follow in roster order.")}</small>`;
+      <small>${L("指定顺序用完后，按讨论成员名单顺延。","Remaining brains follow in roster order.")}</small>`;
   }
   const roundCalls=()=>activeIds("brains").length*(draft.critique?3:2)+1;
   function budgetHint() {
     const n=roundCalls(), limit=draft.max_calls, count=activeIds("brains").length;
-    if (count<2) return muted(L("先选择至少两位可用大脑。","Choose at least two available brains."));
-    return `<div class="row"><b>${L(`${count} 位大脑，一轮含收尾预计 ${n} 次`,`${count} brains · about ${n} calls including wrap-up`)}</b>${gap}
+    if (count<2) return muted(L("先选择至少两位可用讨论成员。","Choose at least two available participants."));
+    return `<div class="row"><b>${L(`${count} 位成员，预计调用 ${n} 次`,`${count} brains · about ${n} calls including wrap-up`)}</b>${gap}
       ${link("roundLimit",L(`设为 ${n} 次`,`Set to ${n}`),1)}${link("roundLimit",L(`设为 ${2*n} 次`,`Set to ${2*n}`),2)}</div>
       ${limit&&limit<n?`<small class="warn">${L("按当前上限，可能在收尾前暂停。","This limit may pause the discussion before wrap-up.")}</small>`:""}
       <small>${L("重试、补交、求助和执行也占次数。用完会暂停，等你决定是否追加。每次价格可能不同。","Retries, repairs, worker requests and execution also count. At the limit the topic pauses for your decision. Prices per call vary.")}</small>`;
@@ -1226,7 +1326,7 @@
     const d=draft, discuss=d.mode==="discuss";
     const help=discuss?L("只协商，不执行任务。","Discussion only. No tasks will run."):
       d.policy==="auto"?L("达成共识后可直接修改文件，遇到异常仍会暂停。","Consensus can trigger file changes without approval. Exceptions can still pause execution."):
-      d.policy==="strict"?L("批准计划后，每个任务开工前也需确认。","Approve the plan and each task before execution."):
+      d.policy==="strict"?L("批准计划后，每个任务开始执行前也需确认。","Approve the plan and each task before execution."):
       L("批准计划后，执行者可以修改项目文件。","Executors may edit project files after plan approval.");
     return `<div class="grid">${select("mode",L("运行模式","Mode"),d.mode,I18N[lang].mode)}
       ${select("policy",L("审批策略","Approval"),d.policy,I18N[lang].policy,discuss?"disabled":"")}</div><small>${help}</small>
@@ -1237,7 +1337,7 @@
       <div class="grid">
       ${check("critique",T("step_critique"),d.critique)}${input("critique_peers",L("每人评审的方案数","Proposals per reviewer"),d.critique_peers,
         `pattern="all|[1-9][0-9]*" placeholder="${L("自动","Auto")}" ${d.critique?"":"disabled"}`)}</div>
-      ${d.critique?`<small>${L("留空为自动。最多 4 份方案时互评全部，5 份起每人默认评 2 份。也可填正整数或 all（全部）。","Leave blank for automatic review. Each brain reviews all other proposals for up to 4 submissions, then 2 each. Enter a positive number or all to override.")}</small>`:""}
+      ${d.critique?`<small>${L("留空为自动。不超过 4 份提案时，大家互相评审。超过 4 份时，每人默认评 2 份。也可填正整数或 all（全部）。","Leave blank for automatic review. Each brain reviews all other proposals for up to 4 submissions, then 2 each. Enter a positive number or all to override.")}</small>`:""}
       ${creating()?"":input("team_name",L("团队名称","Team name"),d.team_name)}`;
   }
   function settingsContent() {
@@ -1249,7 +1349,12 @@
       case "risk": return `<p>${L("公开默认规则对代理渠道发出警告。本机禁止规则优先，网页不能解除。","Public defaults warn about proxy routes. Local blocks take precedence and cannot be removed here.")}</p>
         <div class="grid"><div><h3>${T("warnings")}</h3>${pretty(draft.risk.warn)}</div><div><h3>${L("本机禁止","Local blocks")}</h3>${pretty(draft.risk.block)}</div></div>
         <small>${L("桌面版在独立 Windows 窗口填写密钥。网页只填变量名。脚本、可执行文件和密钥路径无法在网页中编辑。","Use the native Windows prompt for keys. Web forms accept variable names only. Scripts, executables and credential paths cannot be edited here.")}</small>`;
-      case "appearance": return row(button("theme",L("切换深浅主题","Switch theme"),"btn")+button("lang",L("English","简体中文"),"btn"));
+      case "appearance": return `<div class="grid"><div><h3>${L("颜色主题","Color theme")}</h3>
+        <small>${L("当前：","Current: ")}${theme()==="dark"?L("深色","Dark"):L("浅色","Light")}</small>
+        <div class="row">${button("theme",theme()==="dark"?L("切换为浅色主题","Switch to light theme"):L("切换为深色主题","Switch to dark theme"),"btn","",theme()==="dark"?"light":"dark")}</div></div>
+        <div><h3>${L("界面语言","Interface language")}</h3>
+        <small>${L("当前：简体中文","Current: English")}</small>
+        <div class="row">${button("lang",L("Switch to English","切换为简体中文"),"btn")}</div></div></div>`;
       default: return modelsTable();
     }
   }
@@ -1337,7 +1442,7 @@
     if (node) node.textContent=Object.keys(patch()).length?L("有未保存的修改","Unsaved changes"):L("已与本机设置同步","Up to date");
   }
   function checkRoles() {
-    if (activeIds("brains").length<2) throw Error(L("至少需要两名有可用额度的大脑。","At least two brains need available calls."));
+    if (activeIds("brains").length<2) throw Error(L("至少需要两名有可用额度的讨论成员。","At least two brains need available calls."));
   }
   function normalizeRoles() {
     const available=activeIds("brains");
@@ -1361,6 +1466,7 @@
     const y=scroll.scrollTop;
     const folds=$$("#config details[open]").map(x=>x.dataset.fold);
     $("#config").innerHTML=creating()?newConfig():settingsContent();
+    if (creating()) showCurrentMode();
     $$("#config details").forEach(x=>x.open=folds.includes(x.dataset.fold));
     scroll.scrollTop=y;
     dirty();
@@ -1393,6 +1499,7 @@
     return obj;
   }
   const remote = iface => ["magpie","openai-api","anthropic-api"].includes(iface);
+  const officialNotice=()=>L("使用 Antigravity 或 Claude Code 订阅时，请登录官方客户端。不要使用反向代理（反代）或向他人提供登录凭据。","For Antigravity or Claude Code subscriptions, sign in through the official client. Do not relay subscription requests through a reverse proxy or share login credentials with third parties.");
   const providers = () => ({
     "openai-api":["OpenAI API",L("Chat Completions 或兼容服务","Chat Completions or compatible services"),"https://api.openai.com/v1","OPENAI_API_KEY"],
     "anthropic-api":["Anthropic API",L("Messages 或兼容服务","Messages or compatible services"),"https://api.anthropic.com","ANTHROPIC_API_KEY"],
@@ -1416,6 +1523,7 @@
       ${copyId?"":button("mpOpen",L("从本机 magpie 目录选择一个或多个型号","Choose one or more local magpie models"),"btn mpOpen","","search")}
       ${copyId?"":button("ollamaOpen",L("从本机 Ollama 选择型号（无需密钥）","Choose Ollama models without an API key"),"btn mpOpen","","search")}
       <h3>${L("本机命令行","Local CLIs")}</h3><small>${L("需要安装并登录相应工具。可读写文件、运行命令，请使用可信项目。","Install and sign in to the tool. It may read and edit files and run commands. Use trusted projects only.")}</small>
+      <p>${officialNotice()}</p>
       ${choices(["claude-cli","codex-cli","agy"])}`,gap+button("cancel",no(),"btn"),true);
   }
   // The directory only lists routes. Each checked row becomes one independent, exact-model member.
@@ -1427,9 +1535,10 @@
     const previous=$("#mpList")&&modal.open&&edit?.ollama===ollama?new Map(mpSelection().map(e=>[e.m.model,e.roles])):new Map();
     const view=edit={ollama};
     showDialog(ollama?L("从本机 Ollama 选择型号","Choose Ollama models"):L("从本机 magpie 选择型号","Choose local magpie models"),
-      `<div id="mpForm"><p>${L("每行是一个独立成员。勾选大脑、力工或两者，可一次添加多个型号。","Each row is one member. Select Brain, Worker or both for one or more models.")}</p>
+      `<div id="mpForm"><p>${L("每行是一个独立成员。勾选讨论成员、助手或两者，可一次添加多个型号。","Each row is one member. Select Brain, Worker or both for one or more models.")}</p>
       <div class="row"><code>${esc(ollama?ollamaURL:providers().magpie[2])}</code>${gap}${link(ollama?"ollamaOpen":"mpOpen",L("重新读取","Reload"),"")}</div>
       <small>${ollama?ollamaNote():L("只读本机目录，不发送议题或密钥。自定义地址请用手动填写。","Reads the local catalog without topic data or personal keys. Enter custom endpoints manually.")}</small>
+      ${ollama?"":`<p>${officialNotice()}</p>`}
       <div id="mpBody" aria-live="polite">${T("loading")}</div></div><div id="mpReview" hidden></div>`,
       (ollama?"":button("mpManual",L("手动填写","Enter manually"),"link"))+gap+button("cancel",no(),"btn")+
       button("mpReview",L("下一步 · 核对","Next · Review"),"primary","disabled"));
@@ -1451,7 +1560,7 @@
       (m.base_url||view.url).replace(/\/+$/,"")===view.url).map(m=>m.model));
     $("#mpBody").innerHTML=`<div class="mpSearch">${icon("search")}<input type="search" id="mpSearch"
       aria-label="${L("搜索型号或线路","Search models or routes")}" placeholder="${L("搜索型号或线路","Search models or routes")}"></div>
-      <div class="mpLine mpHeader"><b id="mpCount"></b><b>${L("大脑","Brain")}</b><b>${L("力工","Worker")}</b></div>
+      <div class="mpLine mpHeader"><b id="mpCount"></b><b>${L("讨论","Discuss")}</b><b>${L("助手","Assistant")}</b></div>
       <div id="mpList">${view.rows.map(({model,blocked,risks},i)=>{
         const known=existing.has(model);
         const mark=blocked?L("本机禁止","Blocked"):known?L("已登记","Registered"):risks.length?L("风险提示","Warning"):"";
@@ -1459,7 +1568,7 @@
           aria-label="${esc(model+" · "+roleLabel(k))}" ${blocked||known?"disabled":previous.get(model)?.includes(k)?"checked":""}></label>`).join("");
         return `<div class="mpLine" data-index="${i}"><div><code>${esc(model)}</code> ${mark?`<span class="tag ${blocked?"bad":known?"":"warn"}">${mark}</span>`:""}</div>${boxes}</div>`;
       }).join("")}</div><p id="mpEmpty">${L("没有匹配的型号。可更换关键词或手动填写。","No matches. Change the search or enter a model manually.")}</p>
-      <small>${L("按完整型号固定线路。网页新增成员只处理文字。建议先用 2～3 位大脑，力工按需添加。","Uses exact route IDs. New members are text-only. Start with 2–3 brains and add workers as needed.")}</small>`;
+      <small>${L("按完整型号固定线路。网页新增成员只处理文字。建议先用 2～3 位讨论成员，助手按需添加。","Uses exact route IDs. New members are text-only. Start with 2–3 brains and add workers as needed.")}</small>`;
     view.footer=$("footer",modal).innerHTML;
     if (ollama&&!view.rows.length) $("#mpEmpty").textContent=L("未发现本机型号，请在 Ollama 中准备文字模型后重新读取。","No local models found. Install a text model in Ollama and reload.");
     filterMagpie();
@@ -1509,7 +1618,7 @@
         [id,esc(m.model),roles.map(roleLabel).join(" · ")]))}
       ${checks.map(c=>riskSummary(c)).join("")}
       <p>${L("每个型号单独记账。型号下线时不会自动改用其他线路。加入草稿后可分别修改名称和额度。","Each model has separate accounting. Unavailable routes never switch automatically. Edit names and limits in the draft.")}</p>
-      ${brains>3?`<p class="warn">${L(`含已有成员共 ${brains} 位大脑，建议先选 2～3 位。`,`${brains} brains including current members. Consider starting with 2–3.`)}</p>`:""}
+      ${brains>3?`<p class="warn">${L(`含已有成员共 ${brains} 位讨论成员，建议先选 2～3 位。`,`${brains} brains including current members. Consider starting with 2–3.`)}</p>`:""}
       ${entries.some(e=>e.roles.includes("workers"))&&!draft.labor.enabled?muted(L("讨论时求助当前关闭。可在“成员与分工”中开启。","Worker assistance is off. Enable it under Roles & chair.")):""}`;
     $("footer",modal).innerHTML=button("mpBack",L("上一步","Back"),"btn")+gap+button("cancel",no(),"btn")+
       button("mpApply",L("加入草稿","Add to draft"),"primary",blocked?"disabled":"");
@@ -1584,7 +1693,7 @@
       ${number("limit",L("单个议题最多调用（留空不限）","Calls per topic (blank for unlimited)"),source.max_calls,0)}
       ${wizard?`<h3>${L("参与方式","Participation")}</h3>`:""}
       ${row(check("enabled",L("启用","Enabled"),enabled(source))+["brains","workers"].map(k=>check("edit"+k,roleLabel(k),original&&draft[k].includes(id))).join(""))}
-      ${wizard?muted(L("大脑负责讨论，力工按需协助。可兼任，不选角色则只登记。","Brains deliberate. Workers help on request. Choose both or leave both unchecked to register only.")):""}
+      ${wizard?muted(L("讨论成员提案和表决，助手按需查资料或执行任务。可兼任，留空则只保存模型。","Brains deliberate. Workers help on request. Choose both or leave both unchecked to register only.")):""}
       ${input("note",L("备注","Note"),source.note)}
       ${persisted?`<small>${L("已保存的能力","Saved capabilities")} · ${esc(caps.models[id]?.capabilities.map(k=>L(({text:"文本",read:"读取",write:"写入",commands:"运行命令"})[k]||k,k)).join(" · ")||"—")}</small>`:""}
       ${legacy?muted(L("旧版内部 ID 不能直接编辑，请复制为新模型。","Legacy IDs are read-only. Duplicate to create a new model.")):""}
@@ -1623,12 +1732,12 @@
       <dl>${facts.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
       <div class="row">${data.capabilities.map(k=>tag(labels[k]||k)).join("")}</div>
       <small>${L("能力由接口配置决定。尚未连接服务，未验证登录、密钥或型号可用性。","Capabilities follow configuration. Sign-in, keys and model availability have not been checked.")}</small>
-      ${table([L("阶段","Stage"),modelLabel(),effortLabel()],data.stages.map(s=>[stages[s.stage],esc(s.model||L("工具默认","CLI default")),esc(effort(s.effort))]))}
+      ${table([L("阶段","Stage"),modelLabel(),effortLabel()],data.stages.map(s=>[stages[s.stage],esc(s.model||L("跟随工具","CLI default")),esc(effort(s.effort))]))}
       ${m.interface==="anthropic-api"&&m.effort&&data.stages.every(s=>!s.effort)?muted(L("此兼容地址默认不发送思考强度。","This compatible endpoint omits effort by default.")):""}
       ${data.stages.some(s=>s.model.startsWith("pick:"))?muted(L("关键词会在实际选型时重新匹配并核对风险。","Keyword selection and risk checks run again at call time.")):""}
       <h3>${L("加入后的开会名单","Brains after adding")}</h3><p>${esc([...heads].map(k=>k===id?m.display||id:nameOf(k)).join(", ")||"—")}</p>
       <small>${L("会保留已有成员。可在“成员与分工”中取消不使用的默认成员。","Existing members stay selected. Deselect unused defaults under Roles & chair.")}</small>
-      ${count>3?`<p class="warn">${L("建议先用 2～3 位大脑，人数越多，调用通常越多。","Start with 2–3 brains to keep call counts low.")}</p>`:""}
+      ${count>3?`<p class="warn">${L("建议先用 2～3 位讨论成员，人数越多，调用通常越多。","Start with 2–3 brains to keep call counts low.")}</p>`:""}
       ${m.max_calls===0?`<p class="warn">${L("个人调用上限为 0，这位成员不会参与。","The call limit is zero. This member cannot participate.")}</p>`:""}
       <p>${data.risk_blocks.length?L("请返回修改型号或接口，当前选择不能加入草稿。","Go back and change the model or interface to continue."):L("加入草稿不会启动模型。最后请点“预览并保存”。","Adding to the draft starts no model. Finish with Review & save.")}</p>`;
   }
@@ -1696,7 +1805,10 @@
     if (edit.wizard) toast(L("已加入草稿。可继续添加，或预览并保存。","Added to draft. Add another or review and save."));
   }
   function validate(node) {
-    for (const el of $$("input,select,textarea",node)) if (!el.reportValidity()) return false;
+    for (const el of $$("input,select,textarea",node)) if (!el.validity.valid && el.willValidate) {
+      for (let panel=el.closest("details");panel;panel=panel.parentElement?.closest("details")) panel.open=true;
+      el.reportValidity(); return false;
+    }
     return true;
   }
   // 每次工作台会话独立缓存。启动预览始终由服务端重新查询，不信任浏览器目录。
@@ -1713,7 +1825,7 @@
     const source=cache?.source==="live"?L("在线目录","Live directory"):L("已配置型号","Configured models");
     $("#catalogStatus").textContent=[status,stale?L("缓存已超过 5 分钟，建议刷新","Cache over 5 minutes old. Refresh recommended."):"",cache?source+" · "+stamp:L("可手动填写，未联网验证。","Manual entry available. Not checked online.")].filter(Boolean).join(" · ");
     const agy=iface==="agy", proxy=iface==="magpie";
-    $("#modelHint").textContent=agy?L("保留已有完整标签，或填基名并选择强度。下方预览显示实际参数，不验证远端可用性。","Keep the full label or set a base model and effort. Preview shows local arguments, not remote availability."):
+    $("#modelHint").textContent=agy?L("运行 agy models 查看账号可用的型号。可填完整标签，或填基名并选择强度。通过 agy 选 Claude 时，使用的是 Antigravity 里的 Claude 模型。预览只核对参数。","Run agy models to list available models. Keep the full label or set a base model and effort. Choosing Claude here uses Claude within Antigravity. Preview checks arguments only."):
       proxy?L("建议填完整型号（含线路）。pick:deepseek,kimi 只会动态匹配一个型号。多人请从本机目录多选。","Prefer a full route ID. pick:deepseek,kimi dynamically chooses one model. Use the local catalog to add multiple members."):
       remote(iface)?L("填服务商提供的型号 ID。保存后，可重新编辑并刷新型号目录。","Enter a provider model ID. After saving, reopen the editor to refresh the catalog."):
       L("型号可留空，由已登录的命令行工具选择。","Leave blank to use the CLI default.");
@@ -1770,6 +1882,7 @@
       return [esc(m.display||id),esc(m.interface)+(api?`<small>${esc(m.base_url)}</small>`:""),esc(label),`<div class="row connectionActions">${actions.join("")}</div>`];
     });
     return `<p>${L("本机检查只看配置和密钥来源。查型号会向已保存的服务地址发送认证请求，不发送问题，也不生成回答。","Local checks inspect configuration and key availability. A catalog check authenticates with the saved provider without sending a question or generating an answer.")}</p>`+
+      (Object.values(saved.settings.models).some(m=>["agy","claude-cli","magpie"].includes(m.interface))?`<p>${officialNotice()}</p>`:"")+
       table([modelLabel(),ifaceLabel(),L("密钥来源","Key source"),L("操作","Actions")],rows)+
       `<small>${L("无法从型号名单判断余额、剩余额度或实际调用费用，请到服务商账户查看。","A catalog cannot establish remaining quota or cost. Check your provider account.")}</small>`;
   }
@@ -1818,6 +1931,7 @@
       codex_auth:res.ok?L("Codex 报告已登录。","Codex reports a signed-in session."):L("未能确认 Codex 登录状态。请在 Codex 中登录后重试。","Codex sign-in not confirmed. Sign in to Codex and try again."),
       tool:res.ok?L("Codex 可执行。尚未验证登录。","Codex runs. Sign-in not verified."):L("未能运行 Codex，请检查安装和路径。","Cannot run Codex. Check installation and path."),
       script:res.ok?L("已找到 Codex 和派活脚本。尚未验证登录。","Codex and task script found. Sign-in not verified."):L("请检查 Codex 与派活脚本路径。","Check Codex and task script paths."),
+      signature_unavailable:L("Windows 未能完成签名检查，已停止调用。请检查 Windows PowerShell 后重试。","Windows could not verify the signature. The tool was not run. Check Windows PowerShell and retry."),
       signature:res.ok?L("Antigravity 签名和版本检查通过。尚未验证登录。","Antigravity signature and version verified. Sign-in not verified."):L("请检查 Antigravity 安装、签名和版本。","Check the Antigravity installation, signature and version."),
       catalog:res.ok?L("magpie 返回了目录，默认型号匹配成功。","magpie returned a catalog and matched the default model."):L("请检查 magpie 服务、型号及本机限制。","Check magpie, selected model and local rules.")
     };
@@ -1891,7 +2005,7 @@
       data=await post("settings/preview",{base_revision:saved.base_revision,changes});
     } catch (e) {
       if (e.http===400 && Object.values(changes.models||{}).includes(null))
-        throw Error(L("无法预览删除。继承或受保护的模型只能停用，请检查角色和主席。","Deletion unavailable. Inherited or protected models can only be disabled. Check roles and chair."));
+        throw Error(L("无法预览删除。继承或受保护的模型只能停用，请检查角色和主持人。","Deletion unavailable. Inherited or protected models can only be disabled. Check roles and chair."));
       throw e;
     }
     if (seq!==S.route) return;
@@ -1913,8 +2027,8 @@
   }
   const formats=()=>[
     ["quick",L("快速讨论","Quick"),L("跳过互评，保留表决","Skip critiques, keep voting")],
-    ["standard",L("标准讨论","Standard"),L("按人数自动安排互评","Choose reviewers by team size")],
-    ["full",L("全面互评","Full review"),L("每人评其他所有提案","Review every other proposal")]
+    ["standard",L("标准讨论","Standard"),L("根据人数分配评审任务","Choose reviewers by team size")],
+    ["full",L("全面互评","Full review"),L("每人评审其余所有提案","Review every other proposal")]
   ];
   function formatPicker() {
     const n=activeIds("brains").length;
@@ -1924,7 +2038,7 @@
       const calls=(id==="quick"?2:3)*n+1;
       return `<button type="button" data-act="format" ${attr(id)} aria-pressed="${on}">
         <strong>${title}</strong>${n>=2?tag(L(`约 ${calls} 次`,`~${calls} calls`)):""}<small>${description}</small></button>`;
-    }).join("")}</div><small>${L("选用后只讨论，保留成员和预算。全面互评会增加阅读量，可能提高费用。","Presets switch to discussion only and keep your team and limits. Full review may cost more tokens.")}</small>`;
+    }).join("")}</div><small>${L("选择任一方式后只讨论，保留成员和预算。全面互评可能增加费用。","Presets switch to discussion only and keep your team and limits. Full review may cost more tokens.")}</small>`;
   }
   function chooseFormat(id) {
     if (!creating()||!formats().some(x=>x[0]===id)) return;
@@ -1936,28 +2050,49 @@
     refreshConfig();
     $(`[data-act=format][data-value="${id}"]`)?.focus({preventScroll:true});
   }
+  function lineup() {
+    const ids=activeIds("brains");
+    const member=id=>`<span class="seat">${avatar(id,nameOf(id))}<span>${esc(nameOf(id))}</span>${id===draft.chair?`<em>${T("chair")}</em>`:""}</span>`;
+    return `<div class="lineup"><div class="row"><h3>${L("参会成员","Participants")}</h3>${gap}
+       ${link("pickParticipants",L("调整成员","Edit team"),"")}</div>
+       <div class="seats">${ids.map(member).join("")||muted(L("还没有参会成员","No participants yet"))}</div>
+       <small>${ids.length<2?L("至少需要两位成员。","Select at least two participants."):L(`预计调用 ${roundCalls()} 次，重试和修订另计。`,`About ${roundCalls()} calls before retries and revisions.`)}</small></div>`;
+  }
   function newConfig() {
-    return teamBar()+`<div id="formatPicker">${formatPicker()}</div>`+defaultsForm()+details(sections().roles,rolesForm(),"roles")+details(sections().models,modelsTable(),"models");
+    return lineup()+`<div id="formatPicker">${formatPicker()}</div>
+      <div class="topicOptions">${details(sections().roles,rolesForm(),"roles")}
+      ${details(sections().models,modelsTable(),"models")}
+      ${details(L("运行、预算与重试","Mode, budget and retries"),defaultsForm(),"limits")}
+      ${saved.read_only?"":details(teamLabel(),teamBar(),"teams")}</div>`;
   }
   function newPage() {
-    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${newLabel()}</h1>${gap}${muted(L("填写议题  /  预览  /  确认","Compose  /  Preview  /  Confirm"))}</div>`;
+    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${newLabel()}</h1>${gap}<span class="stepTrail">${L("填写问题　／　预览　／　确认","Compose　/　Review　/　Confirm")}</span></div>`;
     $("#view").innerHTML=`<div class="compose">
-      <section class="box">${input("title",L("给问题起个标题","Topic title"),form.title,'required maxlength="200"')}
-        ${input("project_dir",T("project"),form.project_dir,'required list="projects" autocomplete="off"')}
-        <datalist id="projects">${projects.map(p=>option(p,p)).join("")}</datalist>
-        ${projects.length?select("recent",L("最近使用的目录","Recent directories"),form.project_dir,{"":L("选择最近目录","Choose a recent directory"),...Object.fromEntries(projects.map(p=>[p,p]))}):""}
-        ${row(muted(L("选择这次讨论对应的文件夹。第一次试用，可以新建一个空文件夹，复制它的完整路径到这里。","Choose a project folder. For a first test, create an empty folder and paste its full path here."))+gap+link("validate",L("验证目录","Validate path")))}
-        <label>${L("你想让 AI 帮你解决什么？","What should the AIs help with?")}<textarea id="brief_text" rows="7" required maxlength="120000" placeholder="${L("例如：周末想带家人去郊游，预算 500 元。请比较两种安排，再给我一份清单。","Describe goals, constraints and acceptance criteria")}">${esc(form.brief_text)}</textarea></label>
-        <label class="upload">${L("导入 Markdown 或文本","Import Markdown or text")}<input id="import" type="file" accept=".md,.txt"></label>
+      <section class="writing">
+        <label class="writingTitle">${L("讨论主题","Topic")}<input id="title" value="${esc(form.title)}" required maxlength="200" placeholder="${L("这次想聊什么？","What should we discuss?")}"></label>
+        <label class="writingPrompt">${L("问题与背景","Brief and context")}<textarea id="brief_text" rows="8" required maxlength="120000" placeholder="${L("比如，下个版本只能做两项改进。请比较各个方案的收益和开发成本，给出推荐顺序。","For example, we can only build two features. Compare their impact and effort and recommend what to do first.")}">${esc(form.brief_text)}</textarea></label>
+        <label class="upload">${icon("brief")}${L("导入 Markdown 或文本","Import Markdown or text")}<input id="import" type="file" accept=".md,.txt"></label>
+        <div class="projectField">
+          <div class="row"><label for="project_dir">${T("project")}</label>${gap}${link("validate",L("验证目录","Check folder"))}</div>
+          <input id="project_dir" value="${esc(form.project_dir)}" required list="projects" autocomplete="off" placeholder="${L("粘贴文件夹的完整路径","Paste the full folder path")}">
+          <datalist id="projects">${projects.map(p=>option(p,p)).join("")}</datalist>
+          ${projects.length?select("recent",L("最近的文件夹","Recent folders"),form.project_dir,{"":L("从最近使用中选择","Choose a recent folder"),...Object.fromEntries(projects.map(p=>[p,p]))}):""}
+          <small>${L("请只选可信目录。第一次试用，可以新建一个空文件夹。","Use a trusted folder. An empty folder works for a first try.")}</small>
+        </div>
       </section>
-      <section class="box"><h2>${L("这次讨论的设置","Settings for this topic")}</h2><small>${L("仅此议题生效，不修改全局默认。","Applies to this topic only. Defaults are unchanged.")}</small>
-        <div id="config">${newConfig()}</div></section>
-      <div class="row actions">${check("launch",L("确认后立即调用 AI（可能收费）","Start after confirmation (may incur charges)"),form.start)}${gap}${button("preview",L("先看看会发给谁","Review participants"),"primary","","next")}</div></div>`;
+      <section class="sessionPlan"><div id="config">${newConfig()}</div></section>
+      <div class="row actions">${check("launch",L("确认后立即开始，可能产生费用","Start after confirmation. Charges may apply."),form.start)}${gap}
+      <span class="modeNotice"></span>${button("preview",L("预览讨论","Review discussion"),"primary","","next")}</div></div>`;
+    showCurrentMode();
+  }
+  function showCurrentMode() {
+    const node=$(".modeNotice");
+    if (node) node.textContent=draft.mode==="discuss"?L("仅讨论","Discuss only"):draft.policy==="auto"?L("自动执行，可能修改文件","Auto-execute · may edit files"):L("批准后可修改文件","May edit files after approval");
   }
   async function reviewTopic() {
     if (!validate($("#view"))) return;
     checkRoles();
-    if (!form.title.trim()||!form.brief_text.trim()) throw Error(L("标题和议题书不能为空。","Enter a title and brief."));
+    if (!form.title.trim()||!form.brief_text.trim()) throw Error(L("请填写讨论主题和问题背景。","Enter a title and brief."));
     const seq=S.route, request={...form,overrides:patch(),settings_revision:saved.base_revision};
     const p=await post("topics/preview",request);
     if (seq!==S.route) return;
@@ -1970,18 +2105,18 @@
         p.critique_peers?L(`每人评 ${p.critique_peers} 份`,`${p.critique_peers} per reviewer`):L("自动","Automatic")],
       ...["brains","workers","executors"].map(k=>[roleLabel(k),p[k].map(rosterName).join(", ")||"—"]),
       [L("任务审查人","Task reviewers"),p.reviewers.map(nameOf).join(", ")||"—"],
-      [T("chair"),nameOf(p.chair)],[L("收尾核验人","Final verifier"),nameOf(p.finalizer)]];
+      [T("chair"),nameOf(p.chair)],[L("最终核验人","Final verifier"),nameOf(p.finalizer)]];
     showDialog(L("预览议题","Preview topic"),`<h2>${esc(p.title)}</h2>
       <dl>${summary.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
-      <small>${L("按可用大脑全员参与估算。修订、重试、力工求助和任务执行另计。","Assumes all available brains participate. Revisions, retries, worker assistance and execution add calls.")}</small>
+      <small>${L("按可用讨论成员全员参与估算。修订、重试、助手求助和任务执行另计。","Assumes all available brains participate. Revisions, retries, worker assistance and execution add calls.")}</small>
       ${p.discussion_calls>p.max_calls?`<p class="warn">${L("预计调用量超过本次上限，议题可能中途暂停。","The estimate exceeds your call limit. The topic may pause partway through.")}</p>`:""}
       <h3>${L("每位成员预计调用次数","Expected calls per brain")}</h3>
       ${p.call_plan.map(item=>`<div class="row">${esc(rosterName(item.member))}${gap}${item.limit!=null&&item.expected>item.limit?
         `<span class="warn">${L("个人上限不足","Below estimate")}</span>`:""}
         <b>${item.expected} / ${item.limit??L("不限","unlimited")}</b></div>`).join("")}
-      ${details(L("本次覆盖","Topic overrides"),pretty(request.overrides))}${details(L("议题书","Brief"),md(request.brief_text))}
+      ${details(L("本次调整","Topic overrides"),pretty(request.overrides))}${details(L("问题与背景","Brief"),md(request.brief_text))}
       <h3>${L("等价命令 · PowerShell","Equivalent PowerShell command")}</h3>
-      ${cmdRow(["",p.cli_command])}<small>${L("命令中使用的 议题.md 需包含同样的议题书。","Save the same brief in 议题.md before using this command.")}</small>
+      ${cmdRow(["",p.cli_command])}<small>${L("使用这条命令前，请把同一份问题和背景保存到 议题.md。","Save the same brief in 议题.md before using this command.")}</small>
       ${matchSummary(p)}${p.start&&p.matches?.some(m=>!m.model)?`<p class="bad">${L("选模不可用，请返回修改或仅创建。","No match. Edit the selection or create without starting.")}</p>`:""}
       ${riskSummary(p,true)}${p.requires_new_dir_confirmation?check("acceptDir",L("确认使用新目录","Confirm new directory")+" · "+p.project_dir,false):""}
       <p class="warn">${p.start?(p.mode==="discuss"?L("启动会消耗调用额度，不执行任务。","Starting uses calls. No tasks will run."):resumeImpact()):L("仅创建，不调用模型。","Create only. No models will be called.")}</p>`,
@@ -2080,6 +2215,61 @@
   }
   let firstUse, starterPreview;
   const trio=["claude","codex","antigravity"];
+  // Three interlocking line families. Vary the control points to draw each fold.
+  function roundtablePrint() {
+    const ribbon=(start,end,cls)=>{
+      const paths=Array.from({length:23},(_,i)=>{
+        const t=i/22, coords=start.map((x,j)=>+(x+(end[j]-x)*t).toFixed(2));
+        return `<path d="M${coords.slice(0,2)}C${coords.slice(2)}"/>`;
+      }).join("");
+      return `<g class="${cls}">${paths}</g>`;
+    };
+    return `<svg class="roundPrint" viewBox="0 0 442 246" aria-hidden="true" focusable="false">
+      <g class="registration" fill="none" stroke-width=".65">
+        <path d="M28 123H414M221 2V244" stroke-dasharray="2 5"/>
+        <circle cx="221" cy="123" r="104" stroke-dasharray="1 4"/>
+        <path d="M42 26h10m-5-5v10M390 26h10m-5-5v10M42 220h10m-5-5v10M390 220h10m-5-5v10"/>
+      </g>
+      <g fill="none" stroke-width="0.76" stroke-linecap="round">
+        ${ribbon([223,125,185,131,62,198,56,115,50,33,141,22,202,77,252,124,216,215,273,218],
+                 [223,125,161,204,111,176,111,114,111,47,210,33,232,109,247,150,188,226,273,218],"weaveGreen")}
+        ${ribbon([201,107,155,37,210,12,258,29,325,52,317,162,234,169,157,176,126,86,100,80],
+                 [201,107,192,63,258,41,292,80,347,140,253,201,203,145,161,104,127,54,100,80],"weaveDark")}
+        ${ribbon([164,151,190,226,287,234,359,170,410,125,377,46,306,70,219,101,216,218,128,179],
+                 [164,151,247,171,304,222,337,139,364,68,281,64,246,118,218,161,174,213,128,179],"weaveGold")}
+      </g>
+    </svg>`;
+  }
+  function welcomeVisual() {
+    const t1=L("独立提案","Draft"), s1=L("先各自作答","Blind proposals");
+    const t2=L("交叉评审","Cross-review"), s2=L("找出分歧","Critique & revise");
+    const t3=L("整理结论","Consensus"), s3=L("保留异议","Verified brief");
+    return `<div class="welcomeDiagram"><svg viewBox="0 0 360 220" role="img" aria-label="${esc(L("多位 AI 独立提案、交叉评审并汇流成结论的示意图","Diagram showing multiple AIs proposing independently, cross-reviewing and converging on a conclusion"))}">
+      <circle class="svgRing" cx="180" cy="96" r="52"/>
+      <circle class="svgRingInner" cx="180" cy="96" r="28"/>
+      <path class="svgFlow c0" d="M 60 44 C 104 44, 122 68, 154 78"/>
+      <path class="svgFlow c1" d="M 60 96 C 104 96, 126 96, 150 96"/>
+      <path class="svgFlow c2" d="M 60 148 C 104 148, 122 124, 154 114"/>
+      <path class="svgArc" d="M 166 62 A 38 38 0 0 1 208 82"/>
+      <path class="svgArc" d="M 208 110 A 38 38 0 0 1 166 130"/>
+      <path class="svgArc" d="M 152 116 A 38 38 0 0 1 152 76"/>
+      <path class="svgMerge" d="M 208 96 L 284 96"/>
+      <circle class="svgNode c0" cx="52" cy="44" r="11"/><circle class="svgNodeCore c0" cx="52" cy="44" r="4"/>
+      <circle class="svgNode c1" cx="52" cy="96" r="11"/><circle class="svgNodeCore c1" cx="52" cy="96" r="4"/>
+      <circle class="svgNode c2" cx="52" cy="148" r="11"/><circle class="svgNodeCore c2" cx="52" cy="148" r="4"/>
+      <circle class="svgCenter" cx="180" cy="96" r="13"/>
+      <circle class="svgNodeCore c1" cx="180" cy="96" r="4.5"/>
+      <circle class="svgSealOuter" cx="306" cy="96" r="20"/>
+      <circle class="svgSealCore" cx="306" cy="96" r="13"/>
+      <path class="svgSealCheck" d="M 300.5 96 L 304.5 100 L 312 92"/>
+      <text class="svgLabel" x="52" y="186" text-anchor="middle">${esc(t1)}</text>
+      <text class="svgSub" x="52" y="201" text-anchor="middle">${esc(s1)}</text>
+      <text class="svgLabel" x="180" y="186" text-anchor="middle">${esc(t2)}</text>
+      <text class="svgSub" x="180" y="201" text-anchor="middle">${esc(s2)}</text>
+      <text class="svgLabel" x="306" y="186" text-anchor="middle">${esc(t3)}</text>
+      <text class="svgSub" x="306" y="201" text-anchor="middle">${esc(s3)}</text>
+    </svg></div>`;
+  }
   function welcomePage(w) {
     firstUse=w;
     starterPreview=null;
@@ -2095,50 +2285,79 @@
       [L("Git（可选）","Git (optional)"),w.git?found:missing,w.git],
       ...Object.entries(w.tools).map(([id,ok])=>[names[w.tool_types[id]]||id,ok?found:missing,ok])
     ];
-    const help=L("我没有密钥，能用吗？","Can I use it without a key?");
     const fresh=!w.read_only&&!w.configured;
-    const localLink=`<a class="btn" href="#settings/roles">${L("选择参加讨论的 AI","Choose participants")} ${icon("next")}</a>`;
-    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${L("上手指南","Getting started")}</h1>${gap}${muted("gosanke "+w.version)}</div>`;
+    const localLink=`<a class="btn" href="#settings/roles">${L("调整成员","Adjust participants")} ${icon("next")}</a>`;
+    const glossary=[
+      [L("议题","Topic"),L("你想交给 AI 讨论的一个具体问题或方案评估任务。","A specific question or decision you ask the AIs to evaluate.")],
+      [L("讨论成员与主持人","Participants & chair"),L("讨论成员独立提案、相互评审并投票。主持人也会提案，最后负责汇总。两位成员就能开始。","Brains propose, critique and vote; the chair synthesizes and wraps up. Two brains are enough to start.")],
+      [L("助手","Assistants"),L("按需协助查资料或执行具体子任务的成员，可留空不配。","Optional helpers for research or concrete subtasks.")],
+      [L("讨论和执行有什么区别？","Discuss vs work mode"),L("仅讨论时，AI 只给建议。选「讨论并执行」前，请确认审批方式和文件权限。","Discussion mode returns a conclusion only. Enable work mode in Settings after checking permissions if you want file edits.")]
+    ];
+    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${L("上手指南","Getting started")}</h1>${gap}${tag("gosanke "+w.version)}</div>`;
     $("#view").innerHTML=`<div class="welcome">
-      <section class="intro box"><div class="row"><img src="/static/icon.svg" alt="" width="40" height="40">
-        <h2>${L("AI 讨论助手 · gosanke","gosanke · AI discussion assistant")}</h2></div>
-        <p>${L("把同一个问题交给几位 AI。它们会分别出主意，互相检查，再把建议和还没解决的问题整理给你。","Ask several AIs the same question. They propose answers independently, check each other’s ideas and summarize the advice and open questions.")}</p>
-        <div class="row">${button("welcomeDemo",L("看一次免费演示","Try a free demo"),"primary","","talk")}
-          ${muted(L("用书店改价的例子看完整讨论。无需账号、密钥或联网，不花额度。","See a bookstore example. No account, key, network or credits needed."))}</div></section>
-      <div class="row"><h2>${L("想讨论自己的问题？","Have a question of your own?")}</h2>${gap}${button("welcomeRefresh",L("重新检查这台电脑","Check this computer again"),"link")}</div>
-      ${w.configured?`<section class="box"><h3>${L("已保存的讨论成员","Saved participants")}</h3><p>${esc(w.brains.map(id=>w.member_names[id]||id).join(", ")||"—")}</p>
-        <div class="row"><a class="primary" href="#new">${newLabel()}</a>${localLink}</div>
+      <section class="welcomeHero">
+        <div class="welcomeLead">
+          <h2>${L("一个问题，<br>听听不同的答案。","One question.<br>Different perspectives.")}</h2>
+          <p class="welcomeSub">${L("让几位 AI 先各自回答，再互相评审。主持人会整理出结论，标明分歧和需要核实的地方。","Each AI proposes an answer and reviews the others. The chair sums up the decision and any disagreements.")}</p>
+          <div class="row welcomeStart">
+            ${w.configured?`<a class="primary" href="#new">${newLabel()} ${icon("next")}</a>`:fresh&&tools.length>=2?button("starterTeam",L("用已安装的 AI 组队","Use installed tools"),"primary",attr("local"),"add"):""}
+            ${button("welcomeDemo",L("看一次免费演示","Try the offline demo"),w.configured||fresh&&tools.length>=2?"btn":"primary","","play")}
+          </div>
+          <small>${L("演示在本机运行，无需账号，不消耗额度。","The demo runs locally without an account or credits.")}</small>
+        </div>
+        <div class="artPanel">${roundtablePrint()}</div>
+      </section>
+      <div class="welcomeSectionHead"><h2>${w.configured?L("我的讨论组","My team"):L("选择接入方式","Connect your models")}</h2>
+        ${button("welcomeRefresh",L("重新检测","Check again"),"link","","scan")}</div>
+
+      ${w.configured?`<section class="box welcomeReady"><h3>${L("已保存的成员","Saved participants")}</h3>
+        <div class="readyRoster">${w.brains.length?w.brains.map(id=>`<span class="readyChip">${avatar(id,w.member_names[id]||id)}${esc(w.member_names[id]||id)}</span>`).join(""):muted("—")}</div>
+        <div class="row"><a class="primary" href="#new">${icon("add")}${newLabel()}</a>${localLink}</div>
         ${!w.read_only&&additions.length?`<div class="row startRow">${additions.map(t=>
           button("addInstalled",L(`把 ${t.label} 加入讨论`,`Add ${t.label} to discussions`),"btn",attr(t.id),"add")).join("")}</div>`:""}</section>`:""}
-      <div class="welcomeOptions">
-        <section class="box"><h3>${help}</h3>
-          <p>${esc(installed?L("找到了 "+installed+"。请选择已登录的工具，建议先用 2～3 位。","Found "+installed+". Choose tools you’ve signed in to. Start with 2–3."):L("没找到常用的 AI 工具。可以先看免费演示，或从本机目录选模型。","No common AI tools found. Try the demo or select models from a local catalog."))}</p>
-          ${w.read_only?muted(L("只读模式，可以先体验演示。","Try the demo in read-only mode.")):`<div class="row">
-            ${fresh&&tools.length>=2?button("starterTeam",L("用已安装的 AI 组队","Use installed tools"),"primary",attr("local")):!w.configured&&tools.length?localLink:""}
-            ${fresh?button("starterTeam",L("从 magpie 选型号","Choose magpie models"),"btn",attr("magpie")):`<a href="#settings/models/magpie" class="btn">${L("从 magpie 选型号","Choose magpie models")}</a>`}
-            ${fresh?button("starterTeam",L("从 Ollama 选型号","Choose Ollama models"),"btn",attr("ollama")):`<a href="#settings/models/ollama" class="btn">${L("从 Ollama 选型号","Choose Ollama models")}</a>`}
-          </div>`}
-          <small>${w.magpie_listener?L("这台电脑可能开着 magpie。点上面的按钮，就能看看有哪些 AI 可选。","The usual magpie port is open. Click to check the local catalog."):L("magpie 是可选的本机工具，可以通过它选择不同的 AI。","magpie is an optional local tool that offers several AI models.")}</small></section>
-        <section class="box"><h3>${L("我有服务商给的密钥","I have an API key")}</h3>
-          <p>${L("API 密钥是 AI 服务商给你的专用密码。有密钥时，可以用同一家服务的两个型号，也可以混合使用不同服务。","An API key is a private credential from your AI provider. Use two models from one service or combine providers.")}</p>
-          ${w.read_only?muted(L("只读模式，无法添加模型。","Adding models is disabled in read-only mode.")):`<a href="#settings/models/add" class="btn">${L("添加自己的 AI","Add an AI")} ${icon("next")}</a>`}
-          <small>${L("桌面版可在保存模型后用 Windows 加密保存密钥。请勿把密钥粘贴进问题里。","On desktop, save the model first, then use Windows key storage. Never paste a key into a question.")}</small></section>
+
+      <div class="connectPaths">
+        <section>
+          <span class="pathIcon">${icon("computer")}</span>
+          <div><h3>${L("已安装的工具","Installed tools")}</h3>
+          <p>${esc(installed?L("已找到 "+installed+"。"+(tools.length===1?"再添加一个模型即可讨论。":"请先确认已登录。"),"Found "+installed+(tools.length===1?". Add a second model to start.":". Check that you’re signed in.")):L("未检测到常用工具。可以使用本地模型或 API。","No tools detected. Try a local model or an API."))}</p></div>
+          ${w.read_only?muted(L("只读模式","Read only")):fresh&&tools.length>=2?button("starterTeam",L("选择成员","Choose members"),"pathLink",attr("local"),"next"):tools.length<2&&!w.configured?`<a href="#settings/models/add" class="pathLink">${L("添加模型","Add model")} ${icon("next")}</a>`:localLink}
+        </section>
+        <section>
+          <span class="pathIcon">${icon("layers")}</span>
+          <div><h3>${L("本地模型目录","Local catalogs")}</h3>
+          <p>${w.magpie_listener?L("检测到 magpie 端口。连接后可按型号选择成员。","The magpie port is open. Connect to choose models."):L("从运行中的 Ollama 或 magpie 选择具体型号。","Choose exact models from a running Ollama or magpie service.")}</p></div>
+          ${w.read_only?"":`<div class="row">${["ollama","magpie"].map(id=>{
+            const label=id==="ollama"?"Ollama":"magpie";
+            return fresh?button("starterTeam",label,"pathLink",attr(id),"next"):`<a href="#settings/models/${id}" class="pathLink">${label} ${icon("next")}</a>`;
+          }).join("")}</div>`}
+        </section>
+        <section>
+          <span class="pathIcon">${icon("key")}</span>
+          <div><h3>${L("API 密钥","API keys")}</h3>
+          <p>${L("支持 OpenAI、Anthropic 和兼容接口，也可以混用。","Combine OpenAI, Anthropic and compatible providers.")}</p></div>
+          ${w.read_only?"":`<a href="#settings/models/add" class="pathLink">${L("添加模型","Add model")} ${icon("next")}</a>`}
+        </section>
       </div>
-      <p class="welcomeCost">${L("检查电脑和选择成员都不会调用 AI。启动真实讨论会把问题发给所选服务，可能扣额度或收费。请先确认已登录并有可用额度。","Checking your computer and choosing members uses no AI calls. Starting a real discussion sends your question to the selected services and may cost credits or money. Check your sign-in and quota first.")}</p>
-      <details class="box welcomeHelp"><summary>${L("第一次用？看看这些词是什么意思","What do these terms mean?")}</summary>
-        <p>${L("议题就是你想讨论的问题。大脑是参加讨论的 AI。主席负责把大家的建议整理成一份方案。力工按需帮忙，例如整理资料。第一次先用两位大脑就够了。","A topic is your question. Brains are the AIs discussing it. The chair combines their suggestions. Workers help with tasks such as organizing material. Two brains are enough to start.")}</p>
-        <p>${L("只讨论会给你结论。想让 AI 动手改项目，再到设置里选择工作模式，确认权限和审批方式。","Discussion mode gives you a conclusion. To let AI edit a project, choose work mode and check permissions and approvals first.")}</p>
-        <a href="#settings/roles">${L("查看成员与分工","View roles and members")}</a></details>
-      <details class="box welcomeHelp"><summary>${L("查看电脑检查结果","Technical checks")}</summary>
-        <div class="welcomeChecks">${checks.map(([label,value,ok])=>`<div><small>${label}</small><b class="${ok?"ok":"warn"}">${esc(value)}</b></div>`).join("")}</div>
-        <small>${L("仅检查程序路径、商店安装记录和本机端口。请到「设置 → 接口与连接」单独检查登录。","Only program paths, Store registrations and local ports are checked. See Settings → Connections to check sign-in.")}</small></details>
+      <div class="welcomeNotes">
+        <p>${icon("shield")}<span>${officialNotice()} ${L("请勿把密钥写进问题。","Keep keys out of your questions.")}</span></p>
+        <p>${icon("info")}<span>${L("检测和组队免费。开始讨论后，问题会发给所选服务，可能收费。建议先选 2～3 位。","Checks and setup are free. Starting a discussion sends your question to the selected services and may incur charges. Start with 2–3 participants.")}</span></p>
+      </div>
+
+      <details class="box welcomeHelp"><summary>${L("第一次用？一分钟看懂几个词","New here? Key terms at a glance")}</summary>
+        <div class="welcomeGlossary">${glossary.map(([k,desc])=>`<div class="glossaryItem"><b>${esc(k)}</b><span>${esc(desc)}</span></div>`).join("")}</div>
+        <a href="#settings/roles">${L("前往「成员与分工」查看配置","View roles and members")} ${icon("next")}</a></details>
+
+      <details class="box welcomeHelp"><summary>${L("查看本机检测结果","View local checks")}</summary>
+        <div class="welcomeChecks">${checks.map(([label,value,ok])=>`<div class="checkItem"><small>${esc(label)}</small><b class="${ok?"ok":"warn"}"><i class="checkDot"></i>${esc(value)}</b></div>`).join("")}</div>
+        <small>${L("此处仅检查程序路径、商店安装记录与本机端口。如需核对登录或接口认证，请前往「设置 → 接口与连接」。","Checks local paths, Store registrations and ports only. Verify sign-in or provider auth under Settings → Connections.")}</small></details>
     </div>`;
   }
   async function starterTeam(source) {
     const seq=S.route, info=firstUse;
     if (S.page!=="welcome"||info.configured||info.read_only) return;
     const ollama=source==="ollama", gateway=source==="magpie"||ollama;
-    showDialog(L("选择讨论成员","Choose participants"),`<p id="teamLoading" role="status">${T("loading")}</p>`);
+    showDialog(L("选择参会成员","Choose participants"),`<p id="teamLoading" role="status">${T("loading")}</p>`);
     const loading=$("#teamLoading");
     const active=()=>seq===S.route&&modal.open&&loading.isConnected;
     let data, catalog;
@@ -2179,16 +2398,17 @@
   function showStarter() {
     const {choices,picks,chair,gateway,ollama,hasTrio}=firstUse.selection;
     starterPreview=null;
-    showDialog(L("选择讨论成员","Choose participants"),
+    showDialog(L("选择参会成员","Choose participants"),
       `<p>${L("至少选 2 位，建议先用 2～3 位。主持人也参与讨论，负责整理结论。","Pick at least two. We recommend 2–3. The chair also participates and summarizes the discussion.")}</p>
-      ${hasTrio?`<div class="row">${button("starterTrio",L("选用御三家","Select the trio"),"btn")}${muted("Claude Code · Codex · Antigravity")}</div>`:""}
+      ${ollama?"":`<small>${officialNotice()}</small>`}
+      ${hasTrio?`<div class="row">${button("starterTrio",L("选中御三家","Select the trio"),"btn")}${muted("Claude Code · Codex · Antigravity")}</div>`:""}
       ${choices.length>6?input("starterSearch",L("搜索型号","Search models"),"",'type="search"'):""}
       <div id="starterChoices">${choices.map((c,i)=>check("starter"+i,c.label,picks.includes(i),`data-index="${i}"`)).join("")}</div>
       <div class="row" id="starterCount" aria-live="polite"></div>
       <label>${L("主持人","Chair")}<select id="starterChair"></select></label>
       ${ollama?`<p>${ollamaNote()}</p>`:""}
       <small>${gateway?L("这里只列出未触发风险提示的具体型号。请核对完整线路名，名单不代表可用额度。","Only exact model routes without risk flags are shown. The catalog does not confirm availability."):L("请只选自己已登录的工具。找到程序不代表已经登录或有可用额度。","Choose tools you’ve signed in to. Installation does not guarantee sign-in or credit.")}</small>`,
-      button("cancel",back(),"btn")+gap+button("teamReview",L("核对阵容","Review team"),"primary"));
+      button("cancel",back(),"btn")+gap+button("teamReview",L("确认成员","Review team"),"primary"));
     syncStarter(chair);
   }
   const selectedIndices=()=>$$("#starterChoices input:checked").map(el=>Number(el.dataset.index));
@@ -2201,7 +2421,7 @@
     $("#starterChair").disabled=!n;
     const calls=n*(state.critique?3:2)+1;
     $("#starterCount").textContent=n<2?L("至少选择两位成员","Choose at least two members"):
-      L(`已选 ${n} 位 · 一轮含收尾预计 ${calls} 次调用`,`${n} selected · about ${calls} calls including wrap-up`);
+      L(`已选 ${n} 位 · 整场预计 ${calls} 次调用`,`${n} selected · about ${calls} calls including wrap-up`);
     $("#starterCount").classList.toggle("warn",n<2||n>3);
     $('[data-act="teamReview"]').disabled=n<2;
   }
@@ -2227,11 +2447,11 @@
     if (!modal.open||!form.isConnected||Number(form.value)!==chair||!same(picks,selectedIndices())) return;
     state.chair=chair;
     starterPreview={base_revision:result.base_revision,preview_id:result.preview_id};
-    showDialog(L("确认讨论阵容","Confirm team"),`<p>${esc(selected.map(c=>c.label).join(" + "))}</p>
+    showDialog(L("确认参会成员","Confirm team"),`<p>${esc(selected.map(c=>c.label).join(" + "))}</p>
       <b>${L("主持人","Chair")} · ${esc(state.choices[chair].label)}</b>
       <p>${L("保存为默认讨论组，只讨论，不派任务。其他模型仍在清单中。保存不会启动 AI。","Save these participants for discussion only. Other models stay registered. Saving makes no model calls.")}</p>
       ${riskSummary(result,true)}${details(L("查看设置变化","View settings changes"),diffTable(result.changes))}`,
-      button("starterBack",back(),"btn")+gap+button("teamSave",L("保存并写问题","Save and write a question"),"primary",result.risk_blocks.length?"disabled":""));
+      button("starterBack",back(),"btn")+gap+button("teamSave",L("保存并提问","Save and write a question"),"primary",result.risk_blocks.length?"disabled":""));
   }
   async function addInstalled(id) {
     const info=firstUse, seq=S.route;
@@ -2247,7 +2467,7 @@
     starterPreview={base_revision:result.base_revision,preview_id:result.preview_id};
     showDialog(L("确认加入讨论","Confirm new participant"),
       `<h3>${esc(brains.map(label).join(" + "))}</h3>
-      <p>${L("只给今后的讨论增加一位成员，保留已有主持人、力工和运行模式。保存不会启动 AI，旧议题不受影响。","Adds a participant for future discussions. The chair, workers and mode stay unchanged. No calls are started and existing topics are unaffected.")}</p>
+      <p>${L("只给今后的讨论增加一位成员，保留已有主持人、助手和运行模式。保存不会启动 AI，旧议题不受影响。","Adds a participant for future discussions. The chair, workers and mode stay unchanged. No calls are started and existing topics are unaffected.")}</p>
       ${d.mode==="work"?`<p class="warn">${L("当前为工作模式，请核对执行者和审查人权限。","Work mode is active. Review executor and reviewer permissions.")}</p>`:""}
       ${riskSummary(result,true)}${details(L("查看设置变化","View changes"),diffTable(result.changes))}`,
       button("cancel",back(),"btn")+gap+button("teamSave",L("保存阵容","Save team"),"primary",result.risk_blocks.length?"disabled":""));
@@ -2268,7 +2488,7 @@
     const dialog=$(".dialogBody",modal);
     const result=await post("demo",{});
     if (seq!==S.route||!modal.open||!dialog.isConnected) return;
-    showDialog(L("离线演示完成","Offline demo complete"),`<pre class="welcomeReport">${esc(result.report.split("\n").slice(0,-1).join("\n"))}</pre>`,
+    showDialog(L("离线演示完成","Offline demo complete"),`${welcomeVisual()}<pre class="welcomeReport">${esc(result.report.split("\n").slice(0,-1).join("\n"))}</pre>`,
       button("sampleReport",L("查看示例报告","View sample report"),"btn")+gap+button("cancel",L("返回上手指南","Back to getting started"),"primary"));
     $("#modal [data-act=sampleReport]").onclick=()=>showDialog(L("示例报告","Sample report"),
       `<pre id="reportBody" class="welcomeReport">${esc(result.markdown)}</pre>`,
@@ -2440,6 +2660,11 @@
   async function action(el) {
     const act=el.dataset.act, value=el.dataset.value, v=S.view;
     switch (act) {
+      case "pickParticipants": {
+        const panel=$('#config details[data-fold="roles"]');
+        if (panel) { panel.open=true; panel.querySelector("summary").focus(); panel.scrollIntoView({block:"start"}); }
+        return;
+      }
       case "format": return chooseFormat(value);
       case "roundLimit":
         $("#max_calls").value=roundCalls()*Number(value);
@@ -2469,7 +2694,14 @@
         if (S.ref) {closeDetail();app.classList.remove("noRail");return;}
         return app.classList.toggle("noRail");
       case "dismiss": return dismiss();
-      case "theme": localStorage.setItem("gs.theme",theme()==="dark"?"light":"dark"); setTheme(); chrome(); $("#foot [data-act=theme]").focus(); return;
+      case "theme": {
+        const inConfig=!!el.closest("#config");
+        localStorage.setItem("gs.theme",theme()==="dark"?"light":"dark");
+        setTheme(); chrome();
+        if (S.page==="settings"&&S.tab==="appearance") refreshConfig();
+        (inConfig?$("#config [data-act=theme]"):$("#foot [data-act=theme]"))?.focus();
+        return;
+      }
       case "lang": lang=L("en","zh"); localStorage.setItem("gs.lang",lang); chrome();
         refreshUpdates().catch(()=>{});
         if (creating()) return newPage();

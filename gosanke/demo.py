@@ -33,7 +33,9 @@ class _DemoMember(Member):
                         checked=["两种方案互补"], residual_risk="还需验证缓存刷新失败时的行为。")
         elif spec.phase == "finalize":
             data = dict(summary="采用主动清除和 60 秒过期。上线前模拟一次消息丢失，检查旧价持续多久。",
-                        outcome="success", followups=["模拟清除消息丢失"])
+                        outcome="success", followups=["模拟清除消息丢失"], to_verify=["模拟清除消息丢失"],
+                        open_disagreements=["只靠消息清除缓存可能漏发，因此保留 60 秒过期机制。"],
+                        verified_by=["甲综合方案，乙核对两种策略是否互补。"])
         else:
             raise RuntimeError("离线演示出现意外阶段")
         return CallResult(True, text=json.dumps(data, ensure_ascii=False))

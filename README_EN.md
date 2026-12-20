@@ -10,7 +10,7 @@
 
 > **Try the offline demo** in Getting started. A bookstore needs new prices on its website within a minute. One simulated member suggests expiring cached prices. Another suggests clearing the cache on every price change. See how peer review handles a lost update.
 
-![The workbench showing independent proposals and peer review for the bookstore example](docs/assets/topic-en.png)
+![Offline bookstore example showing the conclusion, participants and pending checks](docs/assets/topic-en.png)
 
 *Captured with demo data in an isolated workspace. The sample discussion is in Chinese. The offline demo shows a report and leaves your history unchanged.*
 
@@ -42,7 +42,7 @@ The GitHub source archive excludes desktop binaries. The MSI and portable instru
 
 ### Ask your first question
 
-Choose **Use installed tools** to select two or more tools and a chair, **Choose magpie models** to read the local catalog on demand, or **Add an AI** for a provider key. Finding a program or a model name does not verify sign-in or credit. When Claude Code, Codex and Antigravity are detected, all three are preselected. The launcher checks Microsoft Store installations of Codex even outside PATH. Click **Review team → Save and write a question**. Saving starts no calls. For existing teams, select **Getting started → Check this computer again → Add Codex to discussions → Save team**. Existing topics retain their original roster. Check **Review participants** before starting. Starting a real discussion sends your question to the selected services and may incur charges.
+Choose **Use installed tools** to select two or more tools and a chair, **Local catalogs → magpie** to read the local catalog on demand, or **API keys → Add model** for a provider key. Finding a program or a model name does not verify sign-in or credit. When Claude Code, Codex and Antigravity are detected, all three are preselected. The launcher checks Microsoft Store installations of Codex even outside PATH. Click **Review team → Save and write a question**. Saving starts no calls. For existing teams, select **Getting started → Check again → Add Codex to discussions → Save team**. Existing topics retain their original roster. Check **Review discussion** before starting. Starting a real discussion sends your question to the selected services and may incur charges.
 
 The desktop window needs the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). For browser mode or the smaller `gosanke-source.zip` (local Python 3.12+), use `Start.cmd`. Keep the console open and press Ctrl+C to exit. Before uninstalling the MSI through Windows Settings, quit from the tray and let jobs finish. Personal settings, update copies and topics are retained.
 
@@ -55,7 +55,11 @@ In PowerShell, run `.\Start.cmd --check` in the extracted folder to check local 
 1. In **New topic**, set a call limit. Two brains with cross-review typically use seven calls including wrap-up. Choose seven or leave room for revisions with fourteen. When the limit is reached, the next call waits for your approval to add calls. Prices vary, so this limit cannot guarantee a maximum bill.
 2. Set **Automatic retries per request** and **Format repairs per reply** separately from 0 to 3. Both default to one. Standard discussion requests retry after a delay on connection refusal or HTTP 502, 503 or 504. Authentication failures, rate limits and client timeouts do not trigger automatic HTTP retries. A provider may have processed a failed request and may charge for another attempt. Connection failures do not automatically rerun execution tasks. A confirmed expired session may allow one extra fresh session. Every attempt counts.
 3. **Overview** shows remaining calls, retries, repairs and reported usage. Only calls with an explicit USD amount contribute to the subtotal. Check your provider for actual charges.
-4. Select **Export report** to preview a Chinese Markdown summary, copy it or save a new file in the topic folder. Unfinished topics are marked as interim reports. Raw prompts, logs and configuration are excluded. Check summaries for private information before sharing.
+4. Select **Export report** to preview a Chinese Markdown summary, copy it or save a new file in the topic folder. Unfinished topics are marked as interim reports. Raw prompts, logs and configuration are excluded. Check summaries and verification notes for private information before sharing.
+
+Each proposal identifies the model and reasoning effort separately from its author. The source distinguishes CLI metadata, a selected route and configured settings. Missing information is marked as not recorded. When Codex omits its model, gosanke checks local turn metadata for the matching session ID, workspace and call time. The report excludes raw session logs.
+
+Completed discussions show the outcome, disagreements, pending checks and participation at the top of the Discussion tab. Expand machine-readable data on the Conclusion tab if needed. Proposals and votes explicitly marked `blocked` do not count. Restore the affected member after resolving the cause. A proposal passing format checks does not guarantee its contents were verified. Old responses are not reclassified.
 
 Try **Getting started → Try a free demo → View sample report** to preview and copy a sample without a key or a new history entry.
 
@@ -155,9 +159,11 @@ Omit the field to allow all enabled brains and workers by default. Set it to `nu
 
 Use a single `effort` such as `"high"` or a stage map such as `{"deliberate":"high","execute":"medium","review":"xhigh","assist":"low"}`. The stages cover deliberation, execution, review and finalization, and temporary assistance. Lookup uses the stage, then `default`. Assistance also falls back to `deliberate`. The same structure works for `model`, `timeout_sec` and `sandbox`. Common levels are `low / medium / high / xhigh / max`. Check model support or leave effort empty. An HTTP 400 is reported without silently dropping fields and retrying.
 
+**Use official clients for subscriptions.** Sign in through Google Antigravity or Claude Code and follow the applicable service terms. Do not relay subscription requests through a reverse proxy or share login credentials with third parties. Run `agy models` to see available models. If Claude appears, you can use it within Antigravity. Choose `claude-cli` to run Anthropic’s Claude Code client.
+
 | `interface` | Capabilities and effort |
 |---|---|
-| `claude-cli` | Claude Code can read, edit and run commands. It receives `--effort` unless empty or `none`. |
+| `claude-cli` | Claude Code replies directly with built-in edit tools disabled in read-only stages. Set `readonly_no_shell=true` to also disable Bash. This does not provide OS-level isolation. Use trusted projects only. It receives `--effort` unless empty or `none`. |
 | `codex-cli` | Direct `codex exec` and resume use `model_reasoning_effort` and force `service_tier="default"`. Script mode passes `-Effort`. An execution sandbox of `read-only` prevents write assignments. |
 | `agy` | Google-signed CLI, serialized across processes. Keep a complete model label or use a base name and `effort`. Map levels with `model_labels` when necessary. Conflicting label suffixes and levels are rejected. |
 | `magpie` | `access="text"` uses HTTP without effort fields. New hand-written v2 entries default to `agent` and use `claude -p --bare --effort …` for tools. With `adapter="script"` use levels the script accepts. |
@@ -233,7 +239,7 @@ magpie is a gateway. Different routes can offer the same model, so check the ful
 | Second brain | `workbuddy/kimi-k3.1-pro` | Propose and review |
 | Optional worker | `raccoon/sn-qwen4-max` | Take assigned text tasks |
 
-![Selecting two brains and one worker in a sample magpie catalog](docs/assets/catalog-en.png)
+![Selecting two participants and one assistant in a sample magpie catalog](docs/assets/catalog-en.png)
 
 The screenshot shows a sample subset. Availability depends on your local catalog. **Each selected row becomes one member** with its own name and call limit. Dual roles share that limit. An unavailable exact ID fails without switching routes. The legacy `pick:deepseek,kimi` rule tries keywords in order to select **one** model. Select two separate rows for two participants.
 

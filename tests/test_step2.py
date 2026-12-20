@@ -510,7 +510,7 @@ class Step2(unittest.TestCase):
         self.assertEqual(o.run(), "done")
         prompt = self.members["b2"].calls_for("synthesize")[0].prompt
         for token in ("自选小组", "厂商账户订阅余额：未知", "力工池剩余", "总预算", "缺席",
-                      "|b1|显示-b1|兼任（大脑/力工）|claude-cli|model-b1 / 未知|是|是|是|是|high|2|10|8|",
+                      "|b1|显示-b1|兼任（大脑/力工）|claude-cli|model-b1 / 未知|是|是|是|是|未记录|2|10|8|",
                       "|w|显示-w|力工|"):
             self.assertIn(token, prompt)
         self.assertNotIn("$model_roster", prompt)

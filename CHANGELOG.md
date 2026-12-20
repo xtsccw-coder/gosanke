@@ -1,3 +1,9 @@
+# gosanke v0.5.7 · 开完会先看结论
+
+重新设计上手指南、讨论工作台和深色主题。新建讨论时可以同时查看问题、参会成员、主持人和预计调用次数。每份提案标明具体型号、思考强度和信息来源。已结束的讨论会显示结论、异议、待核验事项和参与情况。结论页可展开机器数据，报告保留核对记录和重复出现的待核验标记。明确报告受阻的提案与投票不计入结果。修复 PowerShell 模块冲突造成的验签误报，保留 Google 签名检查。Claude Code 在只读阶段禁用内置文件编辑工具，直接返回发言。只读 Codex 可接收随请求附上的议题材料。增加订阅应走官方客户端的提醒。
+
+Redesigned onboarding, discussion views and dark mode. The composer shows participants, chair and expected calls alongside your question. Proposals identify model, reasoning effort and source. Completed topics now show conclusions, disagreements, pending checks and participation. Reports retain verification notes. Explicitly blocked proposals and votes no longer count. Fix Windows signature checks, restrict Claude Code editing tools during discussion, include context for read-only Codex and remind subscribers to use official clients.
+
 # gosanke v0.5.6 · 找回商店版 Codex，首次组队支持多人
 
 修复从 Windows 桌面启动时漏掉 Microsoft Store 版 Codex 的问题。首次组队可多选并指定主持人，检测到御三家时预选三位。已保存的阵容也能单独加入漏选的本机工具，无需重置设置。

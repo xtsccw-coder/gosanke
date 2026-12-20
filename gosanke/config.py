@@ -298,6 +298,8 @@ def _defaults(cfg):
             raise ValueError(f"{mid}.inline_max_chars 必须是正整数")
         if any(k in mc for k in ("api_key", "token", "oauth_token", "password")):
             raise ValueError(f"{mid} 禁止明文密钥")
+        if interface == "claude-cli" and type(mc.get("readonly_no_shell", False)) is not bool:
+            raise ValueError(f"{mid}.readonly_no_shell 必须为布尔值")
         if interface == "magpie":
             mc.setdefault("adapter", "builtin")
             mc.setdefault("access", "agent")
