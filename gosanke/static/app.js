@@ -1414,31 +1414,40 @@
       `<h3>${L("文字接口","Text interfaces")}</h3><small>${L("可以讨论和写文本，不能直接修改项目。","Discuss and write text without changing project files.")}</small>
       ${choices(["openai-api","anthropic-api","magpie"])}
       ${copyId?"":button("mpOpen",L("从本机 magpie 目录选择一个或多个型号","Choose one or more local magpie models"),"btn mpOpen","","search")}
+      ${copyId?"":button("ollamaOpen",L("从本机 Ollama 选择型号（无需密钥）","Choose Ollama models without an API key"),"btn mpOpen","","search")}
       <h3>${L("本机命令行","Local CLIs")}</h3><small>${L("需要安装并登录相应工具。可读写文件、运行命令，请使用可信项目。","Install and sign in to the tool. It may read and edit files and run commands. Use trusted projects only.")}</small>
       ${choices(["claude-cli","codex-cli","agy"])}`,gap+button("cancel",no(),"btn"),true);
   }
   // The directory only lists routes. Each checked row becomes one independent, exact-model member.
-  async function openMagpie() {
-    const previous=$("#mpList")&&modal.open?new Map(mpSelection().map(e=>[e.m.model,e.roles])):new Map();
-    const view=edit={};
-    showDialog(L("从本机 magpie 选择型号","Choose local magpie models"),
+  const ollamaURL="http://127.0.0.1:11434/v1";
+  const ollamaNote=()=>L("只读取这台电脑的 Ollama 型号列表，不下载模型。已排除明确标为云端的条目。请在 Ollama 中确认实际运行位置，本机地址也可能转发到云端。","Reads the local Ollama library without downloading models. Known cloud entries are excluded. Check where each model runs. A local service can still forward requests to the cloud.");
+  const catalogMember=(model,ollama)=>({model,display:model,enabled:true,...(ollama?
+    {interface:"openai-api",allow_empty_key:true,base_url:ollamaURL}:{interface:"magpie",base_url:providers().magpie[2]})});
+  async function openMagpie(ollama=false) {
+    const previous=$("#mpList")&&modal.open&&edit?.ollama===ollama?new Map(mpSelection().map(e=>[e.m.model,e.roles])):new Map();
+    const view=edit={ollama};
+    showDialog(ollama?L("从本机 Ollama 选择型号","Choose Ollama models"):L("从本机 magpie 选择型号","Choose local magpie models"),
       `<div id="mpForm"><p>${L("每行是一个独立成员。勾选大脑、力工或两者，可一次添加多个型号。","Each row is one member. Select Brain, Worker or both for one or more models.")}</p>
-      <div class="row"><code>${esc(providers().magpie[2])}</code>${gap}${link("mpOpen",L("重新读取","Reload"),"")}</div>
-      <small>${L("只读本机目录，不发送议题或密钥。自定义地址请用手动填写。","Reads the local catalog without topic data or personal keys. Enter custom endpoints manually.")}</small>
+      <div class="row"><code>${esc(ollama?ollamaURL:providers().magpie[2])}</code>${gap}${link(ollama?"ollamaOpen":"mpOpen",L("重新读取","Reload"),"")}</div>
+      <small>${ollama?ollamaNote():L("只读本机目录，不发送议题或密钥。自定义地址请用手动填写。","Reads the local catalog without topic data or personal keys. Enter custom endpoints manually.")}</small>
       <div id="mpBody" aria-live="polite">${T("loading")}</div></div><div id="mpReview" hidden></div>`,
-      button("mpManual",L("手动填写","Enter manually"),"link")+gap+button("cancel",no(),"btn")+
+      (ollama?"":button("mpManual",L("手动填写","Enter manually"),"link"))+gap+button("cancel",no(),"btn")+
       button("mpReview",L("下一步 · 核对","Next · Review"),"primary","disabled"));
     let data;
-    try { data=await post("models/magpie",{}); }
+    try { data=await post(ollama?"models/ollama":"models/magpie",{}); }
     catch(e) {
       if (view!==edit||!modal.open||!$("#mpBody")) return;
       $("#mpBody").replaceChildren();
+      if (ollama) {
+        $("#mpBody").textContent=L("请先启动 Ollama，在本机准备好文字模型，再点「重新读取」。也可以返回上手指南看免费演示。","Start Ollama, install a text model and reload. You can also try the free demo.");
+        return;
+      }
       throw e;
     }
     if (view!==edit||!modal.open||!$("#mpBody")) return;
     view.url=data.base_url;
     view.rows=data.entries;
-    const existing=new Set(Object.values(draft.models).filter(m=>m.interface==="magpie"&&
+    const existing=new Set(Object.values(draft.models).filter(m=>m.interface===(ollama?"openai-api":"magpie")&&
       (m.base_url||view.url).replace(/\/+$/,"")===view.url).map(m=>m.model));
     $("#mpBody").innerHTML=`<div class="mpSearch">${icon("search")}<input type="search" id="mpSearch"
       aria-label="${L("搜索型号或线路","Search models or routes")}" placeholder="${L("搜索型号或线路","Search models or routes")}"></div>
@@ -1452,6 +1461,7 @@
       }).join("")}</div><p id="mpEmpty">${L("没有匹配的型号。可更换关键词或手动填写。","No matches. Change the search or enter a model manually.")}</p>
       <small>${L("按完整型号固定线路。网页新增成员只处理文字。建议先用 2～3 位大脑，力工按需添加。","Uses exact route IDs. New members are text-only. Start with 2–3 brains and add workers as needed.")}</small>`;
     view.footer=$("footer",modal).innerHTML;
+    if (ollama&&!view.rows.length) $("#mpEmpty").textContent=L("未发现本机型号，请在 Ollama 中准备文字模型后重新读取。","No local models found. Install a text model in Ollama and reload.");
     filterMagpie();
     $("#mpSearch").focus();
   }
@@ -1473,9 +1483,10 @@
     return $$("#mpList .mpLine").flatMap(row=>{
       const roles=$$("input:checked:enabled",row).map(el=>el.dataset.role);
       if (!roles.length) return [];
-      while (used.has("magpie"+n)) n++;
+      const prefix=edit.ollama?"ollama":"magpie";
+      while (used.has(prefix+n)) n++;
       const model=edit.rows[row.dataset.index].model;
-      return [{id:"magpie"+n++,roles,m:{interface:"magpie",model,display:model,enabled:true,base_url:edit.url}}];
+      return [{id:prefix+n++,roles,m:catalogMember(model,edit.ollama)}];
     });
   }
   async function reviewMagpie() {
@@ -1544,7 +1555,8 @@
     const title=original?L("编辑模型","Edit model")+" · "+nameOf(id):copy?L("复制模型","Duplicate model"):L("添加模型","Add model");
     const fixed=original?"disabled":"";
     const legacy=id.includes(":")&&!copy;
-    const locked=creating()||original&&!!(source.api_key_env||source.use_desktop_key);
+    const localOllama=source.allow_empty_key&&source.base_url===ollamaURL;
+    const locked=creating()||original&&!!(source.api_key_env||source.use_desktop_key||localOllama);
     const native=wizard&&saved.native_keys&&["openai-api","anthropic-api"].includes(iface);
     const body=`${wizard?wizardSteps(2)+`<div class="row"><h3>${provider[0]}</h3>${tag(iface)}</div>`:""}
       <div class="grid">${input("display",L("显示名称","Display name"),source.display,'placeholder="'+L("可选","Optional")+'"')}
@@ -1557,7 +1569,8 @@
       ${wizard&&remote(iface)?`<small>${iface==="openai-api"?L("通常以 /v1 结尾，程序会追加 /chat/completions。","Usually ends in /v1. The client appends /chat/completions."):L("只填基础地址，程序会追加 /v1/messages。","Enter the base URL. The client appends /v1/messages.")}</small>`:""}
       ${native?check("useDesktopKey",L("用 Windows 加密保存密钥（推荐）","Save with Windows encryption (recommended)"),true):""}
       <small id="keyGuide" ${native||source.use_desktop_key?"":"hidden"}>${L("先保存模型，再到“接口与连接”填写密钥。只在弹出的 Windows 窗口粘贴密钥。","Save the model first, then go to Connections. Paste the key only in the Windows prompt.")}</small>
-      <div id="envEntry" ${native||source.use_desktop_key?"hidden":""}>
+      ${localOllama?muted(ollamaNote()):""}
+      <div id="envEntry" ${native||source.use_desktop_key||localOllama?"hidden":""}>
       ${input("env",L("密钥环境变量名","Key environment variable"),wizard?(copy?"":provider[3]):source.api_key_env,`pattern="[A-Za-z_][A-Za-z0-9_]*" autocomplete="off" ${creating()||native||source.use_desktop_key?"disabled":""}`)}
       ${iface==="magpie"?muted(L("本机 magpie 默认可留空。网页新增的 magpie 仅处理文字。","Leave blank for default local magpie. New magpie entries are text-only.")):""}
       <small>${L("只填变量名，请勿输入密钥。已有密钥不能改绑地址。","Enter a variable name only. Existing keys cannot be redirected.")}</small></div></div>
@@ -1752,7 +1765,8 @@
         }
         if (!m.use_desktop_key||state==="stored") actions.push(button("verify",L("向服务商查型号","Check catalog"),"btn",attr(id)));
       }
-      const label=m.use_desktop_key?(labels[state]||L("请在桌面版管理","Manage on desktop")):m.api_key_env||labels[state]||"—";
+      const label=m.allow_empty_key&&!m.api_key_env&&!m.use_desktop_key&&state!=="external"?L("无需密钥","No key needed"):
+        m.use_desktop_key?(labels[state]||L("请在桌面版管理","Manage on desktop")):m.api_key_env||labels[state]||"—";
       return [esc(m.display||id),esc(m.interface)+(api?`<small>${esc(m.base_url)}</small>`:""),esc(label),`<div class="row connectionActions">${actions.join("")}</div>`];
     });
     return `<p>${L("本机检查只看配置和密钥来源。查型号会向已保存的服务地址发送认证请求，不发送问题，也不生成回答。","Local checks inspect configuration and key availability. A catalog check authenticates with the saved provider without sending a question or generating an answer.")}</p>`+
@@ -2097,6 +2111,7 @@
           ${w.read_only?muted(L("只读模式，可以先体验演示。","Try the demo in read-only mode.")):`<div class="row">
             ${fresh&&tools.length>=2?button("starterPair",L("用已安装的 AI 组队","Use installed tools"),"btn",attr("local")):!w.configured&&tools.length?localLink:""}
             ${fresh?button("starterPair",L("从 magpie 选两位 AI","Pick two from magpie"),w.magpie_listener?"primary":"btn",attr("magpie")):`<a href="#settings/models/magpie" class="btn">${L("从 magpie 选型号","Choose magpie models")}</a>`}
+            ${fresh?button("starterPair",L("从 Ollama 选两位 AI","Pick two from Ollama"),"btn",attr("ollama")):`<a href="#settings/models/ollama" class="btn">${L("从 Ollama 选型号","Choose Ollama models")}</a>`}
           </div>`}
           <small>${w.magpie_listener?L("这台电脑可能开着 magpie。点上面的按钮，就能看看有哪些 AI 可选。","The usual magpie port is open. Click to check the local catalog."):L("magpie 是可选的本机工具，可以通过它选择不同的 AI。","magpie is an optional local tool that offers several AI models.")}</small></section>
         <section class="box"><h3>${L("我有服务商给的密钥","I have an API key")}</h3>
@@ -2117,7 +2132,7 @@
   async function starterPair(source) {
     const seq=S.route, info=firstUse;
     if (S.page!=="welcome"||info.configured||info.read_only) return;
-    const gateway=source==="magpie";
+    const ollama=source==="ollama", gateway=source==="magpie"||ollama;
     showDialog(L("选两位 AI 讨论","Pick two AIs"),`<p id="pairLoading" role="status">${T("loading")}</p>`);
     const loading=$("#pairLoading");
     const active=()=>seq===S.route&&modal.open&&loading.isConnected;
@@ -2125,10 +2140,11 @@
     try {
       data=await api("/api/v1/settings");
       if (!active()) return;
-      if (gateway) catalog=await post("models/magpie",{});
+      if (gateway) catalog=await post(ollama?"models/ollama":"models/magpie",{});
     } catch(e) {
       if (!active()) return;
-      loading.textContent=gateway?L("没有读到 magpie 的型号。请先打开本机的 magpie，或返回试用离线演示。","No magpie models found. Open magpie, or go back to try the offline demo."):e.message;
+      loading.textContent=ollama?L("未读到本机 Ollama。请先启动 Ollama，或返回看免费演示。","Start Ollama or return to the free demo."):
+        gateway?L("没有读到 magpie 的型号。请先打开本机的 magpie，或返回试用离线演示。","No magpie models found. Open magpie, or go back to try the offline demo."):e.message;
       return;
     }
     if (!active()) return;
@@ -2139,7 +2155,8 @@
     const choices=gateway?catalog.entries.filter(x=>!x.blocked&&!x.risks.length&&!/^(auto|openai)\/|gemini|google|antigravity|vertex/i.test(x.model)).map(x=>({label:x.model})):
       Object.entries(info.tools).filter(([,ok])=>ok).map(([id])=>({id,label:providers()[info.tool_types[id]][0]}));
     if (choices.length<2) {
-      loading.textContent=L("还没找到两位合适的 AI。可以先免费体验，或者到设置里添加其他型号。","Fewer than two choices found. Try the free demo or add more models in Settings.");
+      loading.textContent=ollama?L("快速组队需要两个可用的文字型号。如果只有一个，可在「设置 → 模型与强度 → 添加模型」将它和其他 AI 搭配。","Two text models are needed here. Add a single model under Settings → Models & effort → Add model to pair it with another AI."):
+        L("还没找到两位合适的 AI。可以先免费体验，或者到设置里添加其他型号。","Fewer than two choices found. Try the free demo or add more models in Settings.");
       return;
     }
     const preferred=["workbuddy/deepseek-v4.1-flash","workbuddy/kimi-k3.1-pro"];
@@ -2147,10 +2164,11 @@
     const picks=order.slice(0,2);
     const options=Object.fromEntries([["",L("请选择","Choose a model")],...choices.map((c,i)=>[i,c.label])]);
     const picker=(id,title,i)=>select(id,title,picks[i]>=0?String(picks[i]):"",options);
-    firstUse.pair={choices,revision:data.base_revision,models:data.settings.models};
+    firstUse.pair={choices,revision:data.base_revision,models:data.settings.models,ollama};
     showDialog(L("选两位 AI 讨论","Pick two AIs"),`<p>${L("两位都会出主意，第一位负责整理结论。你可以在下面换人。","Both propose ideas. The first combines them into a conclusion. Change either choice below.")}</p>
       ${picker("pairA",L("第一位 · 主持讨论","First AI · Chair"),0)}
       ${picker("pairB",L("第二位 · 检查方案","Second AI · Reviewer"),1)}
+      ${ollama?`<p>${ollamaNote()}</p>`:""}
       <small>${gateway?L("这里只列出没有触发风险提示的具体型号。选择时请看完整线路名。只读了本机名单，还没有试用这些模型。","Only exact model routes without risk flags are shown. Listing a route does not verify that it works."):L("只选自己已登录的工具。已安装不代表账号有额度。","Choose tools you’ve signed in to. Installation does not guarantee credit.")}</small>`,
       button("cancel",back(),"btn")+gap+button("pairReview",L("核对这两位","Review pair"),"primary"));
   }
@@ -2162,9 +2180,10 @@
     let n=1;
     const ids=selected.map(c=>{
       if (c.id) return c.id;
-      while (used.has("magpie"+n)) n++;
-      const id="magpie"+n++;
-      models[id]={interface:"magpie",model:c.label,display:c.label,base_url:providers().magpie[2],enabled:true};
+      const prefix=state.ollama?"ollama":"magpie";
+      while (used.has(prefix+n)) n++;
+      const id=prefix+n++;
+      models[id]=catalogMember(c.label,state.ollama);
       return id;
     });
     const changes={brains:ids,workers:[],mode:"discuss",chair:ids[0],chair_fallback:[ids[1]],finalizer:"",labor:{enabled:false}};
@@ -2247,9 +2266,9 @@
         history.replaceState(null,"","#settings/models");
         chooseProvider();
       }
-      if (hash==="settings/models/magpie"&&!saved.read_only) {
+      if (["settings/models/magpie","settings/models/ollama"].includes(hash)&&!saved.read_only) {
         history.replaceState(null,"","#settings/models");
-        await openMagpie();
+        await openMagpie(hash.endsWith("/ollama"));
       }
       return;
     }
@@ -2444,6 +2463,7 @@
       case "renameTeam": case "saveTeam": case "confirmTeamDelete": return writeTeam(value,act);
       case "add": return chooseProvider();
       case "mpOpen": return openMagpie();
+      case "ollamaOpen": return openMagpie(true);
       case "mpManual": return editModel("",false,"magpie");
       case "mpReview": return reviewMagpie();
       case "mpBack":

@@ -226,7 +226,7 @@ td .avatar {flex:none}
 .pickTeam small {margin-top:3px}
 .grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:0 20px}
 .formatChoices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:10px;margin:10px 0}
-.formatChoices button {border:1px solid var(--edge);border-radius:var(--r);padding:13px;text-align:left}
+.formatChoices button {display:block;white-space:normal;border:1px solid var(--edge);border-radius:var(--r);padding:13px;text-align:left}
 .formatChoices button[aria-pressed=true] {background:var(--select);border-color:var(--brand);color:var(--brand)}
 .formatChoices small {display:block;margin-top:5px}
 .formatChoices .tag {margin-left:8px}
@@ -271,6 +271,7 @@ dialog>footer {border-top:var(--border)}
 .providerList code {grid-column:2;font-size:var(--xs)}
 .providerList svg {grid-column:3}
 .mpOpen {width:100%;white-space:normal;color:var(--brand);margin-top:-8px}
+.mpOpen+.mpOpen {margin-top:8px}
 .mpSearch {position:relative;margin:16px 0 10px}
 .mpSearch svg {position:absolute;left:12px;top:11px;color:var(--muted)}
 .mpSearch input {padding-left:36px}

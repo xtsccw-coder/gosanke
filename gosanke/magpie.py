@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from .winutil import expand
 
 DEFAULT_URL = "http://127.0.0.1:3425"
+OLLAMA_URL = "http://127.0.0.1:11434/v1"
 _GOOGLE = {"gemini", "google", "antigravity", "vertex"}
 _CREDENTIAL_URL = re.compile(
     r"""https?://(?:[^/\s"']*@|[^\s"']*?[?#&](?:[\w-]*(?:key|token|secret|password|signature)|auth)=)[^\s"']*""",
@@ -181,6 +182,30 @@ def _valid_id(model):
     return (isinstance(model, str) and 0 < len(model) <= 512 and model.isprintable()
             and not model.startswith(("-", "pick:")) and model == model.strip()
             and not any(x in model for x in ("://", "@", "?", "#", "\\")))
+
+
+def ollama_models() -> list[str]:
+    """Only GET the default local catalog. Do not inherit credentials or a system proxy."""
+    req = urllib.request.Request(OLLAMA_URL.removesuffix("/v1") + "/api/tags", headers={"Accept": "application/json"})
+    limit = 2 * 1024 * 1024
+    try:
+        with urlopen(req, timeout=5) as resp:
+            raw = resp.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError
+        rows = json.loads(raw)["models"]
+        if not isinstance(rows, list):
+            raise ValueError
+    except (OSError, HTTPException, ValueError, TypeError, KeyError, RecursionError):
+        raise GatewayError("未能读取本机 Ollama 型号，请先启动 Ollama") from None
+    names = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("remote_host") or row.get("remote_model"):
+            continue
+        name = row.get("name") or row.get("model")
+        if _valid_id(name) and not re.search(r"(?i)(?:^|[-:/])cloud(?:$|[-:/])", name):
+            names.append(name)
+    return list(dict.fromkeys(names))
 
 
 def list_models(mc) -> list[str]:

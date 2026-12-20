@@ -20,7 +20,21 @@ gosanke 采用 [MIT 许可证](LICENSE)。你可以使用、修改、商用和�
 
 ## 快速开始
 
-> **普通用户建议先看 [v0.5.0 发布页](https://github.com/xtsccw-coder/gosanke/releases/latest)**，直接下载 Windows 安装版。源码运行方式适合开发者和想自己构建的人。
+> **[下载 Windows 安装版](https://github.com/xtsccw-coder/gosanke/releases/latest/download/gosanke-setup-x64.msi)** · [免安装 ZIP](https://github.com/xtsccw-coder/gosanke/releases/latest/download/gosanke-windows-x64.zip) · [最新版说明与校验值](https://github.com/xtsccw-coder/gosanke/releases/latest)。两个版本都自带 Python。安装包和程序尚未数字签名。
+
+### 从本机 Ollama 选模型
+
+先启动 [Ollama](https://ollama.com/) 并准备好能按指令输出 JSON 的文字模型。首次使用可在「上手指南 → 从 Ollama 选两位 AI」快速组队。只有一个型号时，去「设置 → 模型与强度 → 添加模型 → 从本机 Ollama 选择型号」，和别的服务搭配。核对完整型号、角色和风险后再保存。
+
+点击读取时仅查询本机 `127.0.0.1:11434/api/tags`，不会下载模型或发送问题。向导使用 [OpenAI 兼容接口](https://docs.ollama.com/api/openai-compatibility) 的 `/v1/chat/completions`，无需 API 密钥。已过滤明确的云端标记，本机地址仍可能转发请求。涉及隐私时请先在 [Ollama](https://docs.ollama.com/cloud) 核对运行位置。内存吃紧时可将最大并发调到 1。
+
+### 讨论、复盘与追问
+
+新建议题时，「快速讨论」跳过互评，「标准讨论」自动分配评审，「全面互评」让每人阅读其余全部提案。四位以内标准模式已经是全员互评。三种方式都保留表决，切到只讨论，保留成员与预算，取消立即启动。预览中可核对每人的预计调用次数。
+
+「运行概况 → 查看成员表现」按本议题汇总返回成功次数、平均耗时、重试、补交和已报告的费用。返回成功只代表接口返回了结果，仍要检查内容。未记录的调用不纳入成功率。已完成且有有效收尾摘要的议题可点「接着问」，先删改摘要再生成新草稿。新议题使用当前阵容，须重新选目录，不沿用旧会话或任务授权。
+
+遇到 GitHub 限流时，「设置 → 软件更新」会尽可能显示可重试时间。也可以复制发布页地址手动下载。
 
 ### Windows 双击启动
 
