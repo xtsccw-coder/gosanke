@@ -29,7 +29,7 @@ _ACTION = re.compile(r"topics/([^/]+)/(start|approve|reject|answer|skip|revive|c
 _CONNECTION = re.compile(r"connections/([^/]+)/(check|refresh|verify)")
 _TEAM_WRITES = {"settings/teams/save", "settings/teams/delete"}
 _MUTATIONS = {"settings/save", "topics"} | _TEAM_WRITES
-_POST = _MUTATIONS | {"session/exchange", "credentials/manage", "updates", "welcome", "demo", "topics/follow-up", "settings/preview", "settings/backups", "settings/restore-preview", "models/validate",
+_POST = _MUTATIONS | {"session/exchange", "credentials/manage", "updates", "welcome", "demo", "topics/follow-up", "models/ollama", "settings/preview", "settings/backups", "settings/restore-preview", "models/validate",
                       "models/preview", "models/magpie", "projects/validate", "topics/preview", "settings/teams", "settings/teams/resolve"}
 
 
@@ -140,12 +140,15 @@ def _snapshot(topic, latest):
                 config_summary=config.config_summary(changes) if changes else "", scope="frozen_topic")
 
 
-def _magpie_directory(cfg):
+def _magpie_directory(cfg, *, ollama=False):
     """首次接入只允许读默认本机目录。不能由请求指定地址、凭据或启动程序。"""
-    mc = dict(interface="magpie", base_url=magpie.DEFAULT_URL, access="text")
+    mc = (dict(interface="openai-api", base_url=magpie.OLLAMA_URL, allow_empty_key=True) if ollama
+          else dict(interface="magpie", base_url=magpie.DEFAULT_URL, access="text"))
     try:
-        names = magpie.list_models(mc)
+        names = magpie.ollama_models() if ollama else magpie.list_models(mc)
     except magpie.GatewayError:
+        if ollama:
+            raise RequestError(502, "请先启动本机 Ollama，再读取型号") from None
         raise RequestError(502, "无法连接本地代理，未能刷新模型目录") from None
     risk = magpie.policy(cfg)
     rows = []
@@ -616,11 +619,11 @@ class Workbench:
                 raise RequestError(400, str(e)) from None
         if route == "models/preview":
             return _model_preview(self.config_snapshot(), data)
-        if route == "models/magpie":
+        if route in ("models/magpie", "models/ollama"):
             _only(data, set())
             if self.local_path is None:
                 raise RequestError(403, "隔离模式未指定本机配置文件")
-            return _magpie_directory(self.config_snapshot())
+            return _magpie_directory(self.config_snapshot(), ollama=route == "models/ollama")
         if route == "models/validate":
             fields = {"mid", "model", "base_revision"}
             _only(data, fields, fields)

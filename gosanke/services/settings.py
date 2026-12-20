@@ -46,6 +46,11 @@ def _strings(value):
 
 def _validate_model(old, mc, topic):
     _fields(mc, _TOPIC_MODEL if topic else _MODEL | {"use_desktop_key"})
+    if mc.get("allow_empty_key") or old.get("allow_empty_key") and old.get("base_url") == magpie.OLLAMA_URL:
+        merged = {**old, **mc}
+        if (merged.get("interface") != "openai-api" or merged.get("base_url") != magpie.OLLAMA_URL
+                or any(merged.get(k) for k in _CREDENTIALS | {"api_key_env", "use_desktop_key"})):
+            raise ValueError("免密向导只允许本机 Ollama 默认地址")
     if "use_desktop_key" in mc:
         if (mc["use_desktop_key"] is not True or old.get("interface", mc.get("interface")) not in
                 ("openai-api", "anthropic-api") or "api_key_env" in mc or old.get("api_key_dpapi")
@@ -196,7 +201,8 @@ def public_config(cfg):
                 row[field] = [v for v in value if isinstance(v, str)]
         if "base_url" in row:
             try:
-                row["base_url"] = magpie.route(mc)
+                row["base_url"] = (magpie.OLLAMA_URL if mc.get("allow_empty_key") and
+                                   mc["base_url"] == magpie.OLLAMA_URL else magpie.route(mc))
             except ValueError:
                 row.pop("base_url")
         out["models"][mid] = row
@@ -250,7 +256,7 @@ def preview_model(cfg, *, mid, model):
     if any(key.casefold() == mid.casefold() for key in cfg["models"]):
         raise RequestError(400, "模型 ID 已存在")
     _fields(model, {"interface", "display", "model", "effort", "base_url", "api_key_env", "use_desktop_key",
-                    "max_calls", "note", "enabled"})
+                    "max_calls", "note", "enabled", "allow_empty_key"})
     interface = model.get("interface")
     if interface not in INTERFACES or materials.redact(mid) != mid:
         raise ValueError("无效的接口或名称")
@@ -274,7 +280,7 @@ def preview_model(cfg, *, mid, model):
             raise RequestError(400, "只填基础地址，请去掉请求路径")
         if interface == "magpie":
             mc["access"] = "text"
-        elif not mc.get("api_key_env") and not mc.get("desktop_key"):
+        elif not mc.get("api_key_env") and not mc.get("desktop_key") and not mc.get("allow_empty_key"):
             raise RequestError(400, "请填写密钥环境变量名")
         _check_binding(cfg, mc)
         for kind in KINDS:

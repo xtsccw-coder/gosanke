@@ -20,7 +20,15 @@ gosanke is released under the [MIT License](LICENSE). You may use, modify, sell 
 
 ## Quick start
 
-> **New users should start with the [v0.5.0 release page](https://github.com/xtsccw-coder/gosanke/releases/latest)** and download the Windows installer. The source workflow below is for developers and users who want to build locally.
+> **[Windows installer](https://github.com/xtsccw-coder/gosanke/releases/latest/download/gosanke-setup-x64.msi)** · [Portable ZIP](https://github.com/xtsccw-coder/gosanke/releases/latest/download/gosanke-windows-x64.zip) · [Release notes and checksums](https://github.com/xtsccw-coder/gosanke/releases/latest). Both builds include Python. The MSI and executables are unsigned.
+
+### Ollama and discussion tools
+
+Start [Ollama](https://ollama.com/) and prepare two text models that can follow JSON instructions. Choose **Getting started → Pick two from Ollama**, or add one under **Settings → Models & effort → Add model** and pair it with another service. The opt-in catalog reads `127.0.0.1:11434/api/tags`. It downloads no models and sends no prompt. The wizard uses [OpenAI-compatible chat completions](https://docs.ollama.com/api/openai-compatibility) without an API key. Known cloud entries are filtered. Verify your [Ollama configuration](https://docs.ollama.com/cloud) before sharing sensitive data. A local endpoint can forward requests. Set parallel calls to one if memory is limited.
+
+Quick skips critiques. Standard reviews all other proposals for up to four submissions and two each for larger teams. Full review covers every other proposal. Presets retain voting, rosters and limits, switch to discussion only and clear auto-start. Preview estimates individual calls. **Overview → Member performance** shows response counts, timing and reported usage. Response success does not measure quality. Unknown outcomes are excluded. On completed topics with a valid final summary, **Follow up** lets you edit the excerpt and choose a new folder. The new draft uses the current team and inherits no prior sessions or approvals.
+
+**Settings → Software updates** shows GitHub rate limits and a retry time when available. You can also copy the release URL for a manual download.
 
 ### Start on Windows
 

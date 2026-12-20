@@ -1146,6 +1146,49 @@ lock.close()
             self.post("topics/preview", self.draft(), status=409)
         self.assertFalse(api.previews.items)
 
+    def test_ollama_catalog_is_opt_in_bounded_and_local(self):
+        import io
+        self.cfg["risk"]["block"].append("gemini")
+        rows = [{"name": "a:7b"}, {"name": "a:7b"}, {"model": "b:1b"}, {"name": "a:cloud"},
+                {"name": "other", "remote_host": "remote"}, {"name": "a:8b-cloud"}, None,
+                {"name": "vendor/gemini"}, {"name": "sk-private0123456789"}]
+        with patch.object(magpie, "urlopen", return_value=io.BytesIO(json.dumps(dict(models=rows)).encode())) as op:
+            self.post("models/ollama", {}, status=403, **{"X-Gosanke-Token": None})
+            self.post("models/ollama", {"url": "https://example.invalid"}, status=400)
+            op.assert_not_called()
+            result = self.post("models/ollama", {})
+            req = op.call_args.args[0]
+            self.assertEqual(req.full_url, "http://127.0.0.1:11434/api/tags")
+            self.assertIsNone(req.data)
+            self.assertFalse(req.has_header("Authorization"))
+            self.assertEqual([x["model"] for x in result["entries"]], ["a:7b", "b:1b", "vendor/gemini"])
+            self.assertTrue(result["entries"][-1]["blocked"])
+            for body in [b"x" * (2*1024*1024+1), b"{}", b"not json"]:
+                op.return_value = io.BytesIO(body)
+                self.post("models/ollama", {}, status=502)
+        self.assertFalse(self.local.exists())
+
+    def test_ollama_pair_preserves_no_key_and_exact_address(self):
+        revision = self.get("settings")["base_revision"]
+        model = dict(interface="openai-api", model="demo:8b", base_url=magpie.OLLAMA_URL, allow_empty_key=True)
+        def check(mc, status=200):
+            return self.post("models/validate", dict(base_revision=revision, mid="ollama1", model=mc), status=status)
+        self.assertEqual(check(model)["capabilities"], ["text"])
+        check(dict(model, base_url="https://example.invalid"), 400)
+        check(dict(model, api_key_env="TEST_KEY"), 400)
+        check(dict(model, interface="anthropic-api"), 400)
+        models = {"ollama1": model, "ollama2": dict(model, model="demo:3b")}
+        changes = dict(brains=list(models), chair="ollama1", chair_fallback=["ollama2"], models=models,
+                       mode="discuss", workers=[], labor={"enabled": False})
+        p = self.post("settings/preview", dict(base_revision=revision, changes=changes))
+        self.post("settings/save", dict(base_revision=revision, preview_id=p["preview_id"]), "local-ollama")
+        for mid in models:
+            mc = config.read_json(self.local)["models"][mid]
+            self.assertEqual(magpie.api_key(mc), "")
+            self.assertEqual(self.get("settings")["settings"]["models"][mid]["base_url"], magpie.OLLAMA_URL)
+            self.assertEqual(mc["model"], models[mid]["model"])
+        self.assertFalse(self.server.topics())
+
     def test_magpie_first_catalog_uses_only_default_local_gateway(self):
         self.cfg["risk"]["block"].append("gemini")
         names = ["route-a/alpha", "route-b/alpha", "route-a/alpha", "auto/beta", "vendor/gemini",

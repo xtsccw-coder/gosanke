@@ -1,3 +1,9 @@
+# gosanke v0.5.5 · 从本机 Ollama 选模型
+
+在上手指南选两个 Ollama 型号快速组队，或从设置里按具体型号混搭其他成员。向导按需读本机目录，无需密钥，不下载模型。请核对实际运行位置。v0.5.1 至 v0.5.4 是分步开发记录，全部改动随 v0.5.5 一次发布。
+
+Pick two Ollama models or mix individual models with existing members. Catalog access is opt-in and requires no API key. Check where your service runs models. This release includes all changes from the four development milestones below.
+
 # gosanke v0.5.4 · 接着上次的结论问
 
 完成的议题可摘取收尾摘要和后续建议，编辑或清空后再追问。新草稿只讨论，不自动启动，不沿用旧项目目录、会话和权限。
