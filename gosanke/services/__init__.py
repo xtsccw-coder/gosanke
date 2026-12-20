@@ -104,7 +104,8 @@ def _prepare(cfg, title, project_dir, brief_text, overrides, fast):
     preview = dict(title=title, project_dir=str(project), mode=mode, policy=policy, chair=chair,
                    finalizer=effective.get("finalizer") or chair, brains=list(reg.brains), workers=list(reg.workers),
                    executors=list(reg.executors), reviewers=list(reg.reviewers), max_calls=effective.get("max_calls", 40),
-                   critique=effective.get("critique", True),
+                   critique=effective.get("critique", True), call_retries=effective.get("call_retries", 1),
+                   invalid_json_retries=effective.get("invalid_json_retries", 1),
                    discussion_calls=reg.discussion_calls(effective.get("critique", True)))
     preview.update(static_risks(effective, reg))
     return preview, over

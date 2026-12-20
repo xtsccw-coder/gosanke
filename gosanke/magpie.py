@@ -27,6 +27,12 @@ _CREDENTIAL_URL = re.compile(
 class GatewayError(ValueError):
     """只含可公开的错误，不透传请求、响应正文或底层异常。"""
 
+    def __init__(self, message, *, http_status=None, credential=False, connection_refused=False):
+        super().__init__(message)
+        self.http_status = http_status
+        self.credential = credential
+        self.retryable = not credential and (connection_refused or http_status in (502, 503, 504))
+
 
 def base_url(mc: Mapping) -> str:
     raw = mc.get("base_url", DEFAULT_URL)
@@ -89,15 +95,21 @@ def validate_sources(mc: Mapping) -> None:
     if any(k.lower().replace("-", "_") in ("api_key", "apikey", "x_api_key", "token", "auth_token",
                                            "oauth_token", "password", "authorization", "secret") for k in mc):
         raise GatewayError("禁止明文密钥")
-    if mc.get("api_key_env") and mc.get("api_key_dpapi"):
+    if sum(bool(mc.get(k)) for k in ("api_key_env", "api_key_dpapi", "desktop_key")) > 1:
         raise GatewayError("必须指定唯一的密钥来源")
+    if "desktop_key" in mc:
+        from .vault import binding
+        binding(mc)
 
 
 def api_key(mc: Mapping) -> str:
     validate_sources(mc)
     interface = mc.get("interface", mc.get("kind", "magpie"))
     try:
-        if mc.get("api_key_env"):
+        if mc.get("desktop_key"):
+            from .vault import read
+            key = read(mc)
+        elif mc.get("api_key_env"):
             key = os.environ.get(mc["api_key_env"], "")
         elif mc.get("api_key_dpapi"):
             key = dpapi_secret(mc["api_key_dpapi"])
@@ -111,7 +123,7 @@ def api_key(mc: Mapping) -> str:
             return key
     except (OSError, TypeError, ValueError, AttributeError, ET.ParseError):
         pass
-    raise GatewayError("无法读取 API 密钥，请检查 api_key_env 或 api_key_dpapi")
+    raise GatewayError("无法读取 API 密钥，请检查密钥来源或重新在桌面版保存", credential=True)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -130,7 +142,7 @@ def _request(mc, path, *, timeout, body=None, extra_headers=None, version="2023-
         raise GatewayError("缺少 OpenAI 兼容接口地址")
     url = base_url(mc) + path
     key = api_key(mc)
-    explicit = mc.get("api_key_env") or mc.get("api_key_dpapi")
+    explicit = mc.get("api_key_env") or mc.get("api_key_dpapi") or mc.get("desktop_key")
     if explicit and body:
         if isinstance(body.get("system"), str):
             body["system"] = redact(body["system"], key)
@@ -156,7 +168,11 @@ def _request(mc, path, *, timeout, body=None, extra_headers=None, version="2023-
                 "thinking / output_config / thinking_mode")
             raise GatewayError(f"HTTP 400：请检查模型支持的参数并调整 {params}、max_tokens 等配置，未删参重试") from None
         reason = "，拒绝重定向" if 300 <= exc.code < 400 else ""
-        raise GatewayError(f"代理请求失败（HTTP {exc.code}{reason}）") from None
+        raise GatewayError(f"代理请求失败（HTTP {exc.code}{reason}）", http_status=exc.code) from None
+    except (urllib.error.URLError, ConnectionRefusedError) as exc:
+        # 超时或回复中断时可能已经计费，只有明确拒接才自动重发。
+        refused = isinstance(getattr(exc, "reason", exc), ConnectionRefusedError)
+        raise GatewayError("代理连接失败或响应格式错误", connection_refused=refused) from None
     except (OSError, HTTPException, ValueError, TypeError, RecursionError):
         raise GatewayError("代理连接失败或响应格式错误") from None
 
@@ -178,11 +194,25 @@ def list_models(mc) -> list[str]:
             and not (key and key in m)]
 
 
-def generate(mc, model, prompt, timeout, *, openai=False) -> str:
+def reported_usage(data, key):
+    """Only explicitly reported USD amounts and numeric token counters. No provider strings."""
+    raw = data.get("usage")
+    raw = raw if isinstance(raw, dict) else {}
+    values = {k: n for k, n in raw.items() if re.fullmatch(r"[a-z_]*tokens", k)
+              and type(n) is int and 0 <= n < 2**53 and not (key and key in k)}
+    cost = raw.get("total_cost_usd", data.get("total_cost_usd"))
+    if type(cost) in (int, float) and 0 <= cost < 10**12:
+        values["total_cost_usd"] = cost
+    return values
+
+
+def generate(mc, model, prompt, timeout, *, openai=False, usage=None) -> str:
     body = {"model": model, "messages": [{"role": "user", "content": prompt}]}
     if not openai:
         body["max_tokens"] = mc.get("max_tokens", 16000)
     data, key = _request(mc, "/chat/completions" if openai else "/v1/messages", timeout=timeout, body=body)
+    if usage is not None:
+        usage.update(reported_usage(data, key))
     try:
         if openai:
             text = data["choices"][0]["message"]["content"]

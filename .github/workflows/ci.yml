@@ -38,6 +38,8 @@ jobs:
         run: |
           python -B -X utf8 tools/build_portable.py
           if ($LASTEXITCODE -ne 0) { throw "portable package failed" }
+          python -B -X utf8 tools/build_msi.py
+          if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed" }
           python -B -X utf8 tools/check_portable_update.py dist\gosanke-windows-x64.zip
           if ($LASTEXITCODE -ne 0) { throw "portable upgrade or rollback failed" }
           $target = Join-Path $env:RUNNER_TEMP "portable test"
@@ -45,6 +47,8 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $env:GOSANKE_NO_LOCAL_CONFIG = "1"
           Set-Location (Join-Path $target "gosanke")
+          $desktop = Start-Process -FilePath (Join-Path $PWD "gosanke.exe") -ArgumentList "--self-test" -WindowStyle Hidden -PassThru
+          if (-not $desktop.WaitForExit(65000) -or $desktop.ExitCode -ne 0) { throw "WebView2 desktop self-test failed" }
           .\Start.cmd --check
           if ($LASTEXITCODE -ne 0) { throw "embedded launcher failed" }
           .\Start.cmd --demo

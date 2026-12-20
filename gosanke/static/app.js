@@ -8,7 +8,7 @@
   // ---------- 文案 ----------
   const I18N = {
     zh: {
-      app_name: "gosanke 工作台", search: "搜索议题",
+      app_name: "AI 讨论助手 · gosanke", search: "搜索议题",
 
       conn_ok: "实时同步中", conn_lost: "连接中断，重试中…",
       tab_talk: "讨论", tab_plan: "计划", tab_ledger: "账本", tab_log: "运行日志", tab_brief: "议题原文", tab_result: "结论", tab_overview: "概况",
@@ -68,7 +68,7 @@
 
     },
     en: {
-      app_name: "Gosanke Workbench", search: "Search topics",
+      app_name: "gosanke · AI discussion assistant", search: "Search topics",
 
       conn_ok: "Live", conn_lost: "Disconnected, retrying…",
       tab_talk: "Discussion", tab_plan: "Plan", tab_ledger: "Ledger", tab_log: "Run log", tab_brief: "Brief", tab_result: "Conclusion", tab_overview: "Overview",
@@ -434,7 +434,8 @@
       if (key) headers["Idempotency-Key"] = key;
     }
     const response = await fetch(url, {method: body ? "POST" : "GET", cache: "no-store", mode: "same-origin",
-      redirect: "error", headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30000)});
+      redirect: "error", headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(
+        url.endsWith("/credentials/manage")?195000:url.endsWith("/check")?100000:30000)});
     const data = await response.json();
     if (!response.ok) {
       if (response.status === 403 && body) token = null;
@@ -502,7 +503,7 @@
   const gap = '<span class="gap"></span>';
   const sidebarButton = () => ib("sidebar","left",L("议题列表","Topics"));
   const settingsLabel = () => L("设置","Settings");
-  const newLabel = () => L("新建议题","New topic");
+  const newLabel = () => L("写一个新问题","New topic");
   const roleLabel = k => k === "executors" ? L("可领执行任务","Eligible executors") : k === "brains" ? L("大脑","Brains") : T("labor");
   const no = () => L("取消","Cancel");
   const back = () => L("返回修改","Back to edit");
@@ -528,7 +529,7 @@
     document.documentElement.lang=L("zh-CN","en");
     $("#grip").setAttribute("aria-label",L("调整详情宽度","Resize details"));
     $("#detail").setAttribute("aria-label",L("详情","Details"));
-    $("#brand").innerHTML=`<img src="/static/icon.svg" alt="" width="28" height="28"><b>gosanke</b>${gap}${sidebarButton()}`;
+    $("#brand").innerHTML=`<img src="/static/icon.svg" alt="" width="28" height="28"><b>${L("AI 讨论助手","gosanke")}<small>${L("gosanke","AI discussion assistant")}</small></b>${gap}${sidebarButton()}`;
     $("#tools").innerHTML=`<a class="primary" href="#new" title="${newLabel()}">${icon("add")}<span>${newLabel()}</span></a>
       <label class="search">${icon("search")}<input id="q" type="search" placeholder="${T("search")}" aria-label="${T("search")}" value="${esc(S.filter)}"></label>`;
     $("#foot").innerHTML=`<a href="#settings/models" title="${settingsLabel()}">${icon("settings")}<span>${settingsLabel()}</span></a>
@@ -590,10 +591,39 @@
       TM("mode",v.mode),v.mode==="work"&&TM("policy",v.policy),count(v.counters.total,"次调用","call"),duration>0 && L("历时 ","Elapsed ")+fmtClock(duration)].filter(Boolean);
     $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1 title="${esc(v.title)}">${esc(v.title)}</h1>${gap}
       ${state}${ib("overview","right",L("运行概况","Overview"))}</div>
-      <div class="meta">${esc(meta.join("  ·  "))}${button("flow",L("流程","Stages"),"link",`aria-expanded="${S.flow}"`,S.flow?"up":"down")}</div>
+      <div class="meta"><span>${esc(meta.join("  ·  "))}</span>${button("flow",L("流程","Stages"),"link",`aria-expanded="${S.flow}"`,S.flow?"up":"down")}
+        ${button("reportPreview",L("导出报告","Export report"),"link","","brief")}</div>
       ${S.flow?`<nav class="flow">${flow}</nav>`:""}
       <nav class="tabs">${tabs.map(k=>`<a class="${S.tab===k?"active":""}" href="${tabLink(v,k)}">${icon(k)}${T("tab_"+k)}</a>`).join("")}</nav>`;
     document.title=v.title+" · gosanke";
+  }
+  function usageSummary(v) {
+    const u=v.usage||{}, left=Math.max(0,v.max_calls-v.counters.total);
+    const note=[L(`还可调用 ${left} 次`,`${left} calls left`)];
+    if (u.retries) note.push(L(`重试 ${u.retries} 次`,`Retries ${u.retries}`));
+    if (u.fixes) note.push(L(`补交 ${u.fixes} 次`,`Repairs ${u.fixes}`));
+    const missing=Math.max(0,v.counters.total-(u.priced||0));
+    return `<div class="usageSummary"><b class="${left<=2?"warn":""}">${esc(note.join(" · "))}</b>
+      ${u.tokens?muted(L("已报告 ","Reported ")+u.tokens.toLocaleString()+" tokens"):""}
+      ${u.priced?muted(L(`${u.priced} 次提供费用，合计约 $`,`${u.priced} priced calls, approx. $`)+Number(u.usd).toFixed(6)+" USD"):""}
+      ${missing?muted(L(`${missing} 次暂无费用数据，请以服务商账单为准。`,`${missing} calls without pricing. Check your provider’s bill.`)):""}
+      ${u.legacy?muted(L("旧记录仅统计留存的回复。","Only retained replies are available for older topics.")):""}</div>`;
+  }
+  async function previewReport(v) {
+    const seq=S.route, data=await api("/api/v1/topics/"+enc(v.name)+"/report");
+    if (seq!==S.route) return;
+    showDialog(L("导出讨论报告","Export discussion report"),
+      `<small>${L("保存到议题文件夹。只含摘要和统计，分享前请检查是否有私人信息。","Saved in the topic folder. Review summaries and statistics for private information before sharing.")}</small>
+      <pre id="reportBody" class="welcomeReport">${esc(data.markdown)}</pre>`,
+      button("copyReport",L("复制全文","Copy text"),"btn")+gap+button("reportSave",L("保存 Markdown","Save Markdown"),"primary",attr(data.digest)));
+  }
+  async function saveReport(v,digest) {
+    const seq=S.route;
+    const data=await commit("topics/"+enc(v.name)+"/report",{digest});
+    if (seq!==S.route) return;
+    showDialog(L("报告已保存","Report saved"),`<p>${L("在文件资源管理器的地址栏粘贴下面的路径，即可打开报告。","Paste this path into File Explorer to open the report.")}</p>
+      <code id="reportBody">${esc(data.path)}</code>`,
+      button("copyReport",L("复制路径","Copy path"),"btn")+gap+button("cancel",T("close"),"primary"));
   }
   function overview(v) {
     const {members:counts,total}=v.counters;
@@ -616,7 +646,7 @@
     const record=(title,items,render)=>`<section>${heading(title,items.length)}${items.length?items.slice().reverse().map(x=>`<div class="record">${render(x)}</div>`).join(""):muted(L("暂无记录","No records"))}</section>`;
     $("#rail").innerHTML=`<header class="row"><h2>${L("运行概况","Overview")}</h2>${gap}${ib("overview","close",T("close"))}</header>
       <section>${heading(T("budget"),total+" / "+v.max_calls)}<div class="meter">${bar}</div>
-      <small>${L("按模型计次，兼任角色共享额度","Dual roles share one call limit per model.")}</small></section>
+      ${usageSummary(v)}<small>${L("按模型计次，兼任角色共享额度","Dual roles share one call limit per model.")}</small></section>
       ${groups}
       ${v.tasks.length?`<section>${heading(T("tasks"),done+" / "+v.tasks.length)}${v.tasks.map(t=>`<div class="runTask">${link("task",t.id+" · "+t.title,t.id)}${muted(TM("task_status",t.status))}</div>`).join("")}</section>`:""}
       ${v.warnings.length?record(T("warnings"),v.warnings,x=>`<small>${esc(mdhm(str(x.time)))}</small>${inline(x.text)}`):""}
@@ -780,7 +810,7 @@
       if (action==="approve") body+=`<p class="warn">${approvalImpact(v)}</p>`;
       if (action==="skip") body+=`<p class="warn">${L("任务将标记为跳过，依赖它的任务可能暂停。已做的改动会保留。","Marks the task skipped. Dependent tasks may pause. Existing changes remain.")}</p>`;
       else if (p.kind==="budget") {
-        body+=number("addCalls",L("追加调用次数","Additional calls"),10)+`<p id="newBudget"></p>`;
+        body+=usageSummary(v)+number("addCalls",L("追加调用次数","Additional calls"),10)+`<p id="newBudget"></p>`;
       } else if (p.kind==="members") {
         body+=`<p>${L("将清除全部缺席标记并重新检查人数。","Clear all absences and recheck the quorum.")}</p>`;
       } else {
@@ -1139,6 +1169,20 @@
       ${remaining.map(id=>button("fallback",nameOf(id),"btn",attr(id),"add")).join("")}
       <small>${L("指定顺序用完后，按大脑名单顺延。","Remaining brains follow in roster order.")}</small>`;
   }
+  const roundCalls=()=>activeIds("brains").length*(draft.critique?3:2)+1;
+  function budgetHint() {
+    const n=roundCalls(), limit=draft.max_calls, count=activeIds("brains").length;
+    if (count<2) return muted(L("先选择至少两位可用大脑。","Choose at least two available brains."));
+    return `<div class="row"><b>${L(`${count} 位大脑，一轮含收尾预计 ${n} 次`,`${count} brains · about ${n} calls including wrap-up`)}</b>${gap}
+      ${link("roundLimit",L(`设为 ${n} 次`,`Set to ${n}`),1)}${link("roundLimit",L(`设为 ${2*n} 次`,`Set to ${2*n}`),2)}</div>
+      ${limit&&limit<n?`<small class="warn">${L("按当前上限，可能在收尾前暂停。","This limit may pause the discussion before wrap-up.")}</small>`:""}
+      <small>${L("重试、补交、求助和执行也占次数。用完会暂停，等你决定是否追加。每次价格可能不同。","Retries, repairs, worker requests and execution also count. At the limit the topic pauses for your decision. Prices per call vary.")}</small>`;
+  }
+  function retryField(key,label) {
+    const n=draft[key]??1, choices={0:L("关闭","Off"),1:L("1 次","Once"),2:L("2 次","Twice"),3:L("3 次","3 times")};
+    if (!Object.hasOwn(choices,n)) choices[n]=L("沿用原值 ","Keep existing ")+n;
+    return select(key,label,n,choices);
+  }
   function defaultsForm() {
     const d=draft, discuss=d.mode==="discuss";
     const help=discuss?L("只协商，不执行任务。","Discussion only. No tasks will run."):
@@ -1147,7 +1191,11 @@
       L("批准计划后，执行者可以修改项目文件。","Executors may edit project files after plan approval.");
     return `<div class="grid">${select("mode",L("运行模式","Mode"),d.mode,I18N[lang].mode)}
       ${select("policy",L("审批策略","Approval"),d.policy,I18N[lang].policy,discuss?"disabled":"")}</div><small>${help}</small>
-      <div class="grid">${number("max_calls",T("budget"),d.max_calls)}${number("max_parallel",L("最大并发","Max parallel calls"),d.max_parallel)}
+      <div class="grid">${number("max_calls",L("本议题最多调用几次","Call limit per topic"),d.max_calls)}${number("max_parallel",L("最大并发","Max parallel calls"),d.max_parallel)}</div>
+      <div id="budgetHint" class="rosterHint" aria-live="polite">${budgetHint()}</div>
+      <div class="grid">${retryField("call_retries",L("临时失败后自动重试","Automatic retries per request"))}${retryField("invalid_json_retries",L("回答格式出错时允许补交","Format repairs per reply"))}</div>
+      <small>${L("执行任务不会因接口故障自动重做。旧会话失效时，可能额外新开一次会话，也占预算。","A connection failure will not rerun an execution task. An expired session may trigger one extra fresh session within the budget.")}</small>
+      <div class="grid">
       ${check("critique",T("step_critique"),d.critique)}${input("critique_peers",L("每人评审的方案数","Proposals per reviewer"),d.critique_peers,
         `pattern="all|[1-9][0-9]*" placeholder="${L("自动","Auto")}" ${d.critique?"":"disabled"}`)}</div>
       ${d.critique?`<small>${L("留空为自动。最多 4 份方案时互评全部，5 份起每人默认评 2 份。也可填正整数或 all（全部）。","Leave blank for automatic review. Each brain reviews all other proposals for up to 4 submissions, then 2 each. Enter a positive number or all to override.")}</small>`:""}
@@ -1158,12 +1206,10 @@
       case "backups": return saved.read_only?muted(L("当前只读，无法浏览本机备份。","Backups are unavailable in read-only mode.")):'<div id="backupList" aria-live="polite">'+T("loading")+'</div>';
       case "roles": return teamBar()+rolesForm();
       case "defaults": return defaultsForm();
-      case "connections": return table([modelLabel(),ifaceLabel(),L("密钥环境变量","Key variable"),""],Object.entries(saved.settings.models).map(([id,m])=>[
-        esc(m.display||id),esc(m.interface),esc(m.api_key_env||"—"),button("check",L("检查连接","Check connection"),"btn",attr(id))]))+
-        muted(L("只检查已保存的连接，不发起模型推理。","Checks saved connections without inference."));
+      case "connections": return connectionsPage();
       case "risk": return `<p>${L("公开默认规则对代理渠道发出警告。本机禁止规则优先，网页不能解除。","Public defaults warn about proxy routes. Local blocks take precedence and cannot be removed here.")}</p>
         <div class="grid"><div><h3>${T("warnings")}</h3>${pretty(draft.risk.warn)}</div><div><h3>${L("本机禁止","Local blocks")}</h3>${pretty(draft.risk.block)}</div></div>
-        <small>${L("密钥只接受环境变量名。脚本、可执行文件及凭据绑定不开放网页编辑。","Only environment variable names are accepted. Scripts, executables and credential bindings cannot be edited here.")}</small>`;
+        <small>${L("桌面版在独立 Windows 窗口填写密钥。网页只填变量名。脚本、可执行文件和密钥路径无法在网页中编辑。","Use the native Windows prompt for keys. Web forms accept variable names only. Scripts, executables and credential paths cannot be edited here.")}</small>`;
       case "appearance": return row(button("theme",L("切换深浅主题","Switch theme"),"btn")+button("lang",L("English","简体中文"),"btn"));
       default: return modelsTable();
     }
@@ -1177,7 +1223,7 @@
       downloading:L("正在下载并校验…","Downloading and verifying…"),
       current:L("当前已是最新可用版本。","You have the latest available version."),
       available:L("有新版可用。","An update is available."),
-      ready:L("已校验。关闭工作台后，再双击原目录的 Start.cmd 切换版本。","Verified. Close the workbench and reopen the original Start.cmd to switch versions."),
+      ready:L("已校验。请从托盘退出工作台，再打开原目录的 gosanke.exe。使用 Start.cmd 时请先关闭启动窗口。","Verified. Quit from the tray and reopen the original gosanke.exe. For Start.cmd, close its console before restarting."),
       installed:L("已切换版本。","Version switched."),
       rollback:L("下次启动将回到上一版，自动更新已关闭。","The previous version will open next time. Automatic updates are off."),
       cancelled:L("已取消切换，自动更新已关闭。","Switch cancelled. Automatic updates are off."),
@@ -1192,7 +1238,7 @@
       changed:L("版本信息已变化，请重新检查。","Release changed. Check again.")
     };
     const heading=`<div class="row"><h2>gosanke ${esc(u.current)}</h2>${gap}${tag(L("更新通道 · 正式版","Stable channel"))}</div>`;
-    if (!u.supported) return heading+`<p>${u.status==="storage"?messages.storage:L("自动更新仅用于 Windows x64 便携版。源码、开发仓库、安装版和隔离模式不会自动更新。","Automatic updates are available in the Windows x64 portable edition only. Source, installed and isolated copies remain unchanged.")}</p>`;
+    if (!u.supported) return heading+`<p>${u.status==="storage"?messages.storage:L("自动更新适用于 Windows x64 安装版和便携版。源码、pip 安装和隔离模式不会自动更新。","Automatic updates are available for the Windows x64 installer and portable ZIP. Source, pip and isolated copies remain unchanged.")}</p>`;
     if (u.stale) return heading+`<p>${L("已在另一个窗口切换版本。请关闭此窗口，从原目录重新启动。","Another window switched versions. Close this window and restart from the original folder.")}</p>`;
     const act=(key,label,cls="btn")=>button("updateAction",label,cls,attr(key)+(u.busy?" disabled":""));
     const when=u.checked?new Date(u.checked*1000).toLocaleString(lang):"—";
@@ -1204,7 +1250,7 @@
         (u.previous?act("rollback",L("下次启动切换至 ","Switch on next start to ")+u.previous):"")}</div>
       <hr><div class="row"><h3>${L("自动更新","Automatic updates")}</h3>${tag(u.auto?L("已开启","On"):L("已关闭","Off"))}${gap}
       ${u.auto?act("disable",L("关闭自动更新","Turn off")):!u.pending?act("enable",L("开启自动更新","Turn on")):""}</div>
-      <p>${L("开启后，用 Start.cmd 启动工作台时每 24 小时最多检查一次。有新版就后台下载并核对 SHA-256，下次启动时切换。保留旧版和个人设置，不中断后台任务。","When enabled, Start.cmd checks at launch at most once every 24 hours. New releases download in the background and pass a SHA-256 check before switching on the next launch. Earlier versions, settings and running tasks are kept.")}</p>
+      <p>${L("开启后，启动工作台时每 24 小时最多检查一次。有新版就后台下载并核对 SHA-256，下次启动时切换。保留旧版和个人设置，不中断后台任务。","When enabled, the workbench checks at launch at most once every 24 hours. New releases download in the background and pass a SHA-256 check before switching on the next launch. Earlier versions, settings and running tasks are kept.")}</p>
       <small>${L("更新来源为 GitHub 上的 xtsccw-coder/gosanke。检查和下载不会上传议题、配置或模型密钥。","Updates come from xtsccw-coder/gosanke on GitHub. No topics, settings or model credentials are uploaded.")}</small>`;
   }
   async function refreshUpdates(action="") {
@@ -1452,7 +1498,8 @@
     const title=original?L("编辑模型","Edit model")+" · "+nameOf(id):copy?L("复制模型","Duplicate model"):L("添加模型","Add model");
     const fixed=original?"disabled":"";
     const legacy=id.includes(":")&&!copy;
-    const locked=creating()||original&&!!source.api_key_env;
+    const locked=creating()||original&&!!(source.api_key_env||source.use_desktop_key);
+    const native=wizard&&saved.native_keys&&["openai-api","anthropic-api"].includes(iface);
     const body=`${wizard?wizardSteps(2)+`<div class="row"><h3>${provider[0]}</h3>${tag(iface)}</div>`:""}
       <div class="grid">${input("display",L("显示名称","Display name"),source.display,'placeholder="'+L("可选","Optional")+'"')}
       ${input("mid",L("模型 ID","Model ID"),wizard?nextModelId(iface):edit.id,`required maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,31}" ${fixed}`)}</div>
@@ -1462,9 +1509,12 @@
       <div id="remote" ${remote(source.interface)?"":"hidden"}>
       ${input("url",L("接口地址","Base URL"),wizard?(copy?"":provider[2]):source.base_url,locked&&!copy?"disabled":"")}
       ${wizard&&remote(iface)?`<small>${iface==="openai-api"?L("通常以 /v1 结尾，程序会追加 /chat/completions。","Usually ends in /v1. The client appends /chat/completions."):L("只填基础地址，程序会追加 /v1/messages。","Enter the base URL. The client appends /v1/messages.")}</small>`:""}
-      ${input("env",L("密钥环境变量名","Key environment variable"),wizard?(copy?"":provider[3]):source.api_key_env,`pattern="[A-Za-z_][A-Za-z0-9_]*" autocomplete="off" ${creating()?"disabled":""}`)}
+      ${native?check("useDesktopKey",L("用 Windows 加密保存密钥（推荐）","Save with Windows encryption (recommended)"),true):""}
+      <small id="keyGuide" ${native||source.use_desktop_key?"":"hidden"}>${L("先保存模型，再到“接口与连接”填写密钥。只在弹出的 Windows 窗口粘贴密钥。","Save the model first, then go to Connections. Paste the key only in the Windows prompt.")}</small>
+      <div id="envEntry" ${native||source.use_desktop_key?"hidden":""}>
+      ${input("env",L("密钥环境变量名","Key environment variable"),wizard?(copy?"":provider[3]):source.api_key_env,`pattern="[A-Za-z_][A-Za-z0-9_]*" autocomplete="off" ${creating()||native||source.use_desktop_key?"disabled":""}`)}
       ${iface==="magpie"?muted(L("本机 magpie 默认可留空。网页新增的 magpie 仅处理文字。","Leave blank for default local magpie. New magpie entries are text-only.")):""}
-      <small>${L("只填变量名，请勿输入密钥。已有密钥不能改绑地址。","Enter a variable name only. Existing keys cannot be redirected.")}</small></div>
+      <small>${L("只填变量名，请勿输入密钥。已有密钥不能改绑地址。","Enter a variable name only. Existing keys cannot be redirected.")}</small></div></div>
       <datalist id="catalog"></datalist><div id="modelFields">${stageFields("model")}</div>
       ${persisted?row(link("refresh",L("刷新已保存的型号","Refresh saved models"),id)+link("check",L("检查已保存的连接","Check saved connection"),id)):""}
       <small id="catalogStatus" aria-live="polite"></small><small id="modelHint"></small>
@@ -1504,6 +1554,7 @@
     const facts=[[L("成员","Member"),m.display?`${m.display} (${id})`:id],[ifaceLabel(),m.interface],
       ...(m.base_url?[[L("接口地址","Base URL"),m.base_url]]:[]),
       ...(m.api_key_env?[[L("密钥变量","Key variable"),m.api_key_env]]:[]),
+      ...(m.use_desktop_key?[[L("密钥","Key"),L("保存模型后，在 Windows 窗口填写","Enter in Windows after saving")]]:[]),
       [L("角色","Roles"),!m.enabled?L("停用","Disabled"):roles.map(roleLabel).join(" · ")||L("仅登记","Register only")],
       [quotaLabel(),m.max_calls??L("不设个人上限","No personal limit")]];
     const heads=new Set(activeIds("brains"));
@@ -1541,7 +1592,8 @@
         if (!url||url.username||url.password||url.search||url.hash) throw Error(L("请填写不含凭据、查询参数或片段的地址。","Enter an endpoint without credentials, query or fragment."));
         m.base_url=val("url");
       }
-      if (val("env")) m.api_key_env=val("env");
+      if ($("#useDesktopKey")?.checked) m.use_desktop_key=true;
+      else if (val("env")) m.api_key_env=val("env");
       else if (m.api_key_env) throw Error(L("不能清空已绑定的密钥变量。","A bound key variable cannot be cleared."));
     }
     return {id,m,roles:["brains","workers"].filter(k=>$("#edit"+k).checked)};
@@ -1551,7 +1603,7 @@
     if (!view.wizard||!modal.open) return;
     if (remote(view.iface)) {
       if (!val("url")) throw Error(L("请填写接口的基础地址。","Enter a service base URL."));
-      if ((view.iface!=="magpie"||val("env"))&&!/^[A-Za-z_][A-Za-z0-9_]*$/.test(val("env")))
+      if (!$("#useDesktopKey")?.checked&&(view.iface!=="magpie"||val("env"))&&!/^[A-Za-z_][A-Za-z0-9_]*$/.test(val("env")))
         throw Error(L("只填密钥的环境变量名，例如 MY_API_KEY。请勿粘贴密钥。","Enter a variable name like MY_API_KEY. Never paste a key."));
       const name=readStage("model");
       if (!name||dict(name)&&!Object.keys(name).length) throw Error(L("请填写服务商提供的型号 ID。","Enter the model ID supplied by your provider."));
@@ -1632,6 +1684,85 @@
       place.innerHTML=matchSummary(res)+riskSummary(res);
     }
   }
+  function connectionsPage() {
+    const labels={
+      stored:L("Windows 已加密保存","Saved with Windows"),
+      missing:L("待填写密钥","Key needed"),
+      inaccessible:L("密钥文件不可用","Key file unavailable"),
+      environment:L("环境变量","Environment variable"),
+      external:L("外部加密文件","External protected file"),
+      none:L("无需填写","No entry needed")
+    };
+    const rows=Object.entries(saved.settings.models).map(([id,m])=>{
+      const api=["openai-api","anthropic-api"].includes(m.interface);
+      const state=saved.key_states?.[id];
+      const actions=[button("check",api?L("本机检查","Check locally"):L("检查连接","Check connection"),"btn",attr(id))];
+      if (api) {
+        if (saved.native_keys&&m.use_desktop_key) {
+          if (state==="missing") actions.unshift(button("keySave",L("填写密钥","Enter key"),"primary",attr(id)));
+          if (state==="stored") actions.push(link("keyReplace",L("替换密钥","Replace key"),id),link("keyRemove",L("删除密钥","Remove key"),id));
+        } else if (state==="environment"&&saved.native_keys) {
+          actions.push(link("keySwitch",L("改用 Windows 加密","Switch to Windows storage"),id));
+        }
+        if (!m.use_desktop_key||state==="stored") actions.push(button("verify",L("向服务商查型号","Check catalog"),"btn",attr(id)));
+      }
+      const label=m.use_desktop_key?(labels[state]||L("请在桌面版管理","Manage on desktop")):m.api_key_env||labels[state]||"—";
+      return [esc(m.display||id),esc(m.interface)+(api?`<small>${esc(m.base_url)}</small>`:""),esc(label),`<div class="row connectionActions">${actions.join("")}</div>`];
+    });
+    return `<p>${L("本机检查只看配置和密钥来源。查型号会向已保存的服务地址发送认证请求，不发送问题，也不生成回答。","Local checks inspect configuration and key availability. A catalog check authenticates with the saved provider without sending a question or generating an answer.")}</p>`+
+      table([modelLabel(),ifaceLabel(),L("密钥来源","Key source"),L("操作","Actions")],rows)+
+      `<small>${L("无法从型号名单判断余额、剩余额度或实际调用费用，请到服务商账户查看。","A catalog cannot establish remaining quota or cost. Check your provider account.")}</small>`;
+  }
+  async function switchKey(mid) {
+    if (Object.keys(patch()).length) throw Error(L("请先保存或放弃草稿。","Save or discard your draft first."));
+    const changes={models:{[mid]:{use_desktop_key:true}}};
+    const page=saved;
+    const data=await post("settings/preview",{base_revision:page.base_revision,changes});
+    if (saved!==page||S.tab!=="connections") return;
+    preview=data;
+    showDialog(L("改用 Windows 加密","Switch to Windows storage"),
+      `<p>${esc(nameOf(mid))} · ${esc(page.settings.models[mid].base_url)}</p><p>${L("确认后，这位成员不再从环境变量读取密钥。原变量不会被删除。请接着点“填写密钥”，在 Windows 窗口重新输入。历史议题仍用原有设置。","This member will stop reading the environment variable. The variable is untouched. Next, choose Enter key in the Windows prompt. Existing topics keep their prior settings.")}</p>${riskSummary(data,true)}`,
+      button("cancel",no(),"btn")+gap+button("save",L("确认切换","Confirm switch"),"primary",data.risk_blocks.length?"disabled":""));
+  }
+  async function manageKey(mid,action) {
+    if (Object.keys(patch()).length) throw Error(L("请先保存或放弃草稿。","Save or discard your draft first."));
+    if (writing) return;
+    const page=saved;
+    writing=true;
+    showDialog(L("Windows 密钥管理","Windows key storage"),`<p>${L("请在单独的 Windows 窗口核对服务地址并完成操作。此页不会接收或显示密钥。","Check the endpoint and complete the action in the separate Windows dialog. This page never receives or displays the key.")}</p>`);
+    const dialog=$(".dialogBody",modal);
+    try {
+      const result=await post("credentials/manage",{mid,action,base_revision:page.base_revision});
+      if (dialog.isConnected) modal.close();
+      if (result.status==="cancelled") return;
+      catalogs.clear();
+      if (saved===page&&S.page==="settings"&&S.tab==="connections") await route(true);
+      toast(result.status==="removed"?L("已删除本机密钥","Local key removed"):L("Windows 已加密保存。可点击“向服务商查型号”检查连接。","Stored with Windows. Use Check catalog to test the connection."));
+    } finally {writing=false;}
+  }
+  function connectionText(res) {
+    const results={
+      listed:L("已收到型号名单，包含你选的型号。","The catalog includes your selected models."),
+      unlisted:L("服务商返回了名单，但未列出全部所选型号。请核对型号 ID 和账户权限。","The catalog omits some selected IDs. Check model names and account access."),
+      unauthorized:L("服务商拒绝了密钥。请核对密钥与服务地址。","The provider rejected the key. Check the key and endpoint."),
+      forbidden:L("服务商拒绝访问。请核对账号权限和地址。","Access denied. Check permissions and the endpoint."),
+      rate_limit:L("请求受到限制。请稍后重试并查看服务商账户。","Request limited. Retry later and check your account."),
+      no_directory:L("该地址没有型号目录。请检查基础地址，部分服务不提供目录。","No catalog at this address. Check the base URL. Some providers omit it."),
+      unreachable:L("没能读到型号名单。请检查网络、地址和服务状态。","Could not read the catalog. Check network, address and service status."),
+      credential:L("无法读取密钥。请检查密钥来源，或在当前 Windows 账户重新保存。","Cannot read the key. Check the source or save again with this Windows account.")
+    };
+    if (Object.hasOwn(results,res.status)) return results[res.status];
+    const facts={
+      local:res.ok?L("已找到密钥来源或允许空密钥。还没有联系服务商。","Key source present or optional. Provider not contacted."):L("本机检查未通过。请确认密钥来源、服务地址和所需工具。","Check the key source, base URL and required tools."),
+      auth:res.ok?L("Claude Code 报告已登录。","Claude Code reports a signed-in session."):L("未能确认 Claude Code 登录状态。请检查安装和登录。","Claude Code sign-in not confirmed. Check installation and sign-in."),
+      codex_auth:res.ok?L("Codex 报告已登录。","Codex reports a signed-in session."):L("未能确认 Codex 登录状态。请在 Codex 中登录后重试。","Codex sign-in not confirmed. Sign in to Codex and try again."),
+      tool:res.ok?L("Codex 可执行。尚未验证登录。","Codex runs. Sign-in not verified."):L("未能运行 Codex，请检查安装和路径。","Cannot run Codex. Check installation and path."),
+      script:res.ok?L("已找到 Codex 和派活脚本。尚未验证登录。","Codex and task script found. Sign-in not verified."):L("请检查 Codex 与派活脚本路径。","Check Codex and task script paths."),
+      signature:res.ok?L("Antigravity 签名和版本检查通过。尚未验证登录。","Antigravity signature and version verified. Sign-in not verified."):L("请检查 Antigravity 安装、签名和版本。","Check the Antigravity installation, signature and version."),
+      catalog:res.ok?L("magpie 返回了目录，默认型号匹配成功。","magpie returned a catalog and matched the default model."):L("请检查 magpie 服务、型号及本机限制。","Check magpie, selected model and local rules.")
+    };
+    return facts[res.evidence]||L("检查未完成","Check incomplete");
+  }
   async function probe(id,action) {
     const place=modal.open?$("#probe"):null;
     const key=cacheKey(id);
@@ -1649,9 +1780,7 @@
       showCatalog(id);
       place.innerHTML=muted(res.models.length?count(res.models.length,"个候选型号","candidate model"):L("未返回型号，可手填","No models returned. Enter manually."));
     } else {
-      const local=["anthropic-api","openai-api"].includes(saved.settings.models[id]?.interface);
-      const status=local?L("本机配置检查通过。刷新目录可检查远端是否支持列出型号。","Local configuration passed. Refresh models to check the provider directory."):L("连接检查通过","Connection check passed");
-      const html=esc(res.ok?status:L("检查未通过","Check failed"))+riskSummary(res);
+      const html=`<p>${esc(connectionText(res))}</p><small>${L("未请求生成回答，未验证实际可用额度。","No generation request. Available credits remain unverified.")}</small>`+riskSummary(res);
       if (place) place.innerHTML=html;
       else showDialog(id,html);
     }
@@ -1716,8 +1845,10 @@
   }
   async function saveSettings() {
     acknowledge();
+    const keys=Object.values(patch().models||{}).some(m=>m?.use_desktop_key);
     await commit("settings/save",{base_revision:preview.base_revision,preview_id:preview.preview_id});
     modal.close(); toast(L("设置已保存","Settings saved"));
+    if (keys) history.replaceState(null,"","#settings/connections");
     await route(true);
   }
   function newConfig() {
@@ -1726,17 +1857,17 @@
   function newPage() {
     $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${newLabel()}</h1>${gap}${muted(L("填写议题  /  预览  /  确认","Compose  /  Preview  /  Confirm"))}</div>`;
     $("#view").innerHTML=`<div class="compose">
-      <section class="box">${input("title",L("议题标题","Topic title"),form.title,'required maxlength="200"')}
+      <section class="box">${input("title",L("给问题起个标题","Topic title"),form.title,'required maxlength="200"')}
         ${input("project_dir",T("project"),form.project_dir,'required list="projects" autocomplete="off"')}
         <datalist id="projects">${projects.map(p=>option(p,p)).join("")}</datalist>
         ${projects.length?select("recent",L("最近使用的目录","Recent directories"),form.project_dir,{"":L("选择最近目录","Choose a recent directory"),...Object.fromEntries(projects.map(p=>[p,p]))}):""}
-        ${row(muted(L("选择最近目录，或输入现有目录的绝对路径。","Select a recent directory or enter an absolute path."))+gap+link("validate",L("验证目录","Validate path")))}
-        <label>${L("议题书","Brief")}<textarea id="brief_text" rows="7" required maxlength="120000" placeholder="${L("写下目标、约束和验收条件","Describe goals, constraints and acceptance criteria")}">${esc(form.brief_text)}</textarea></label>
+        ${row(muted(L("选择这次讨论对应的文件夹。第一次试用，可以新建一个空文件夹，复制它的完整路径到这里。","Choose a project folder. For a first test, create an empty folder and paste its full path here."))+gap+link("validate",L("验证目录","Validate path")))}
+        <label>${L("你想让 AI 帮你解决什么？","What should the AIs help with?")}<textarea id="brief_text" rows="7" required maxlength="120000" placeholder="${L("例如：周末想带家人去郊游，预算 500 元。请比较两种安排，再给我一份清单。","Describe goals, constraints and acceptance criteria")}">${esc(form.brief_text)}</textarea></label>
         <label class="upload">${L("导入 Markdown 或文本","Import Markdown or text")}<input id="import" type="file" accept=".md,.txt"></label>
       </section>
-      <section class="box"><h2>${L("本次覆盖","Topic overrides")}</h2><small>${L("仅此议题生效，不修改全局默认。","Applies to this topic only. Defaults are unchanged.")}</small>
+      <section class="box"><h2>${L("这次讨论的设置","Settings for this topic")}</h2><small>${L("仅此议题生效，不修改全局默认。","Applies to this topic only. Defaults are unchanged.")}</small>
         <div id="config">${newConfig()}</div></section>
-      <div class="row actions">${check("launch",L("创建后立即启动","Start after creation"),form.start)}${gap}${button("preview",L("预览议题","Preview topic"),"primary","","next")}</div></div>`;
+      <div class="row actions">${check("launch",L("确认后立即调用 AI（可能收费）","Start after confirmation (may incur charges)"),form.start)}${gap}${button("preview",L("先看看会发给谁","Review participants"),"primary","","next")}</div></div>`;
   }
   async function reviewTopic() {
     if (!validate($("#view"))) return;
@@ -1749,6 +1880,7 @@
     preview=p;
     const summary=[[T("project"),p.project_dir],[L("运行模式","Mode"),TM("mode",p.mode)+" · "+(p.mode==="work"?TM("policy",p.policy):"—")],
       [T("budget"),p.max_calls],[L("一轮协商含收尾","Discussion and wrap-up"),L(`预计 ${p.discussion_calls} 次调用`,`About ${p.discussion_calls} calls`)],
+      [L("每次请求","Per request"),L(`最多重试 ${p.call_retries} 次，格式补交 ${p.invalid_json_retries} 次`,`Up to ${p.call_retries} retries and ${p.invalid_json_retries} format repairs`)],
       [T("step_critique"),p.critique?L("开启","On"):L("关闭","Off")],
       ...["brains","workers","executors"].map(k=>[roleLabel(k),p[k].map(rosterName).join(", ")||"—"]),
       [L("任务审查人","Task reviewers"),p.reviewers.map(nameOf).join(", ")||"—"],
@@ -1856,49 +1988,140 @@
     } catch { connection(false); }
     finally {S.polling=false;}
   }
+  let firstUse, pairPreview;
   function welcomePage(w) {
+    firstUse=w;
+    pairPreview=null;
     const found=L("已找到","Found"),missing=L("未找到","Not found");
-    const toolList=Object.entries(w.tools).map(([id,ok])=>`<span class="tag ${ok?"ok":"warn"}">${esc(id)} · ${ok?found:missing}</span>`).join("");
+    const names={"claude-cli":"Claude Code","codex-cli":"Codex","agy":"Antigravity"};
+    const tools=Object.entries(w.tools).filter(([,ok])=>ok).map(([id])=>({id,label:names[w.tool_types[id]]||id}));
+    const installed=tools.map(t=>t.label).join(L("、",", "));
     const checks=[
       ["Python",w.python,true],
-      [L("记录目录","Records folder"),w.records_writable?L("可写","Writable"):L("请检查权限","Check permissions"),w.records_writable],
+      [L("保存讨论记录","Save discussions"),w.records_writable?L("可以保存","Ready"):L("请检查文件夹权限","Check folder permissions"),w.records_writable],
       ["PowerShell",w.powershell?found:missing,w.powershell],
       [L("Git（可选）","Git (optional)"),w.git?found:missing,w.git]
     ];
+    const help=L("我没有密钥，能用吗？","Can I use it without a key?");
+    const fresh=!w.read_only&&!w.configured;
+    const localLink=`<a class="btn" href="#settings/roles">${L("选择参加讨论的 AI","Choose participants")} ${icon("next")}</a>`;
     $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${L("上手指南","Getting started")}</h1>${gap}${muted("gosanke "+w.version)}</div>`;
     $("#view").innerHTML=`<div class="welcome">
       <section class="intro box"><div class="row"><img src="/static/icon.svg" alt="" width="40" height="40">
-        <h2>${L("欢迎使用 gosanke","Welcome to gosanke")}</h2></div>
-        <p>${L("让两位或更多模型各自提案、互相评审，再投票得出结论。先看一次模拟讨论，了解每一步会发生什么。","Two or more models propose ideas, review each other and vote on a conclusion. See each step in a simulated discussion.")}</p>
-        <div class="row">${button("welcomeDemo",L("体验离线演示","Try offline demo"),"primary","","talk")}
-          ${muted(L("无需密钥，不占模型额度，不保存议题。","No keys, model usage or saved topics."))}</div></section>
-      <h2>${L("选择你的模型","Choose your models")}</h2>
+        <h2>${L("AI 讨论助手 · gosanke","gosanke · AI discussion assistant")}</h2></div>
+        <p>${L("把同一个问题交给几位 AI。它们会分别出主意，互相检查，再把建议和还没解决的问题整理给你。","Ask several AIs the same question. They propose answers independently, check each other’s ideas and summarize the advice and open questions.")}</p>
+        <div class="row">${button("welcomeDemo",L("看一次免费演示","Try a free demo"),"primary","","talk")}
+          ${muted(L("用书店改价的例子看完整讨论。无需账号、密钥或联网，不花额度。","See a bookstore example. No account, key, network or credits needed."))}</div></section>
+      <div class="row"><h2>${L("想讨论自己的问题？","Have a question of your own?")}</h2>${gap}${button("welcomeRefresh",L("重新检查这台电脑","Check this computer again"),"link")}</div>
+      ${w.configured?`<section class="box"><h3>${L("已保存的讨论成员","Saved participants")}</h3><p>${esc(w.brains.map(id=>w.member_names[id]||id).join(", ")||"—")}</p>
+        <div class="row"><a class="primary" href="#new">${newLabel()}</a>${localLink}</div></section>`:""}
       <div class="welcomeOptions">
-        <section class="box"><h3>${L("我有 API 密钥","I have API keys")}</h3>
-          <p>${L("可以混用两种接口，也可以选同一服务的不同型号。网页只填密钥的环境变量名。","Mix APIs or use two models from one service. Enter only the name of a key environment variable.")}</p>
-          ${w.read_only?muted(L("只读模式，无法添加模型。","Adding models is disabled in read-only mode.")):`<a href="#settings/models/add" class="btn">${L("打开接入向导","Open setup wizard")} ${icon("next")}</a>`}</section>
-        <section class="box"><h3>${L("我已安装命令行工具","I use local CLIs")}</h3>
-          <p>${L("可选 Claude Code、Codex、Antigravity。只勾选自己已安装并登录的工具，也可以搭配 API。","Select the CLIs you installed and signed in to. Combine Claude Code, Codex or Antigravity with APIs.")}</p>
-          <a href="#settings/roles" class="btn">${L("选择成员与分工","Choose roles")} ${icon("next")}</a></section>
+        <section class="box"><h3>${help}</h3>
+          <p>${esc(installed?L("找到了 "+installed+"。如果已登录其中两款，可以直接组队，不用另买密钥。","Found "+installed+" on this computer. Use tools you’ve signed in to."):L("没找到常用的 AI 工具。可以先免费试用，也可以查看这台电脑上的 magpie。","No common AI tools found. Try the free demo or check for a local magpie service."))}</p>
+          ${w.read_only?muted(L("只读模式，可以先体验演示。","Try the demo in read-only mode.")):`<div class="row">
+            ${fresh&&tools.length>=2?button("starterPair",L("用已安装的 AI 组队","Use installed tools"),"btn",attr("local")):!w.configured&&tools.length?localLink:""}
+            ${fresh?button("starterPair",L("从 magpie 选两位 AI","Pick two from magpie"),w.magpie_listener?"primary":"btn",attr("magpie")):`<a href="#settings/models/magpie" class="btn">${L("从 magpie 选型号","Choose magpie models")}</a>`}
+          </div>`}
+          <small>${w.magpie_listener?L("这台电脑可能开着 magpie。点上面的按钮，就能看看有哪些 AI 可选。","The usual magpie port is open. Click to check the local catalog."):L("magpie 是可选的本机工具，可以通过它选择不同的 AI。","magpie is an optional local tool that offers several AI models.")}</small></section>
+        <section class="box"><h3>${L("我有服务商给的密钥","I have an API key")}</h3>
+          <p>${L("API 密钥是 AI 服务商给你的专用密码。有密钥时，可以用同一家服务的两个型号，也可以混合使用不同服务。","An API key is a private credential from your AI provider. Use two models from one service or combine providers.")}</p>
+          ${w.read_only?muted(L("只读模式，无法添加模型。","Adding models is disabled in read-only mode.")):`<a href="#settings/models/add" class="btn">${L("添加自己的 AI","Add an AI")} ${icon("next")}</a>`}
+          <small>${L("桌面版可在保存模型后用 Windows 加密保存密钥。请勿把密钥粘贴进问题里。","On desktop, save the model first, then use Windows key storage. Never paste a key into a question.")}</small></section>
       </div>
-      <section class="box ready"><div class="row"><h2>${L("本机检查","Local checks")}</h2>${gap}${button("welcomeRefresh",L("重新检查","Check again"),"link")}</div>
+      <p class="welcomeCost">${L("检查电脑和选择成员都不会调用 AI。启动真实讨论会把问题发给所选服务，可能扣额度或收费。请先确认已登录并有可用额度。","Checking your computer and choosing members uses no AI calls. Starting a real discussion sends your question to the selected services and may cost credits or money. Check your sign-in and quota first.")}</p>
+      <details class="box welcomeHelp"><summary>${L("第一次用？看看这些词是什么意思","What do these terms mean?")}</summary>
+        <p>${L("议题就是你想讨论的问题。大脑是参加讨论的 AI。主席负责把大家的建议整理成一份方案。力工按需帮忙，例如整理资料。第一次先用两位大脑就够了。","A topic is your question. Brains are the AIs discussing it. The chair combines their suggestions. Workers help with tasks such as organizing material. Two brains are enough to start.")}</p>
+        <p>${L("只讨论会给你结论。想让 AI 动手改项目，再到设置里选择工作模式，确认权限和审批方式。","Discussion mode gives you a conclusion. To let AI edit a project, choose work mode and check permissions and approvals first.")}</p>
+        <a href="#settings/roles">${L("查看成员与分工","View roles and members")}</a></details>
+      <details class="box welcomeHelp"><summary>${L("查看电脑检查结果","Technical checks")}</summary>
         <div class="welcomeChecks">${checks.map(([label,value,ok])=>`<div><small>${label}</small><b class="${ok?"ok":"warn"}">${esc(value)}</b></div>`).join("")}</div>
-        <div class="row">${toolList}</div>
-        <small>${L("仅检查常用路径，未检查登录、余额或远端型号。找不到某个工具时，仍可用其他模型或离线演示。","Checks common paths only. Login, balances and remote models are not verified. Missing tools do not prevent the demo or use of other models.")}</small>
-        <div class="row startRow"><div><b>${w.configured?L("已加载本机设置","Local settings loaded"):L("当前使用默认设置","Using defaults")}</b>
-          <small>${L("开会名单","Brains")} · ${esc(w.brains.join(", ")||"—")}</small>
-          <small>${L("新建后可先预览，启动才会调用模型并可能计费。","Preview first. Starting a topic can incur charges.")}</small></div>
-          ${gap}<a class="btn" href="#new">${icon("add")}${newLabel()}</a></div></section>
+        <small>${L("仅查看常用程序路径和本机端口。未检查登录、余额或模型能否回答。","Only common program paths and the local port are checked. Login, credit and model responses are unverified.")}</small></details>
     </div>`;
   }
+  async function starterPair(source) {
+    const seq=S.route, info=firstUse;
+    if (S.page!=="welcome"||info.configured||info.read_only) return;
+    const gateway=source==="magpie";
+    showDialog(L("选两位 AI 讨论","Pick two AIs"),`<p id="pairLoading" role="status">${T("loading")}</p>`);
+    const loading=$("#pairLoading");
+    const active=()=>seq===S.route&&modal.open&&loading.isConnected;
+    let data, catalog;
+    try {
+      data=await api("/api/v1/settings");
+      if (!active()) return;
+      if (gateway) catalog=await post("models/magpie",{});
+    } catch(e) {
+      if (!active()) return;
+      loading.textContent=gateway?L("没有读到 magpie 的型号。请先打开本机的 magpie，或返回试用离线演示。","No magpie models found. Open magpie, or go back to try the offline demo."):e.message;
+      return;
+    }
+    if (!active()) return;
+    if (data.read_only||info.base_revision!==data.base_revision) {
+      loading.textContent=L("设置刚刚变了，请返回并重新检查。","Settings changed. Go back and check again.");
+      return;
+    }
+    const choices=gateway?catalog.entries.filter(x=>!x.blocked&&!x.risks.length&&!/^(auto|openai)\/|gemini|google|antigravity|vertex/i.test(x.model)).map(x=>({label:x.model})):
+      Object.entries(info.tools).filter(([,ok])=>ok).map(([id])=>({id,label:providers()[info.tool_types[id]][0]}));
+    if (choices.length<2) {
+      loading.textContent=L("还没找到两位合适的 AI。可以先免费体验，或者到设置里添加其他型号。","Fewer than two choices found. Try the free demo or add more models in Settings.");
+      return;
+    }
+    const preferred=["workbuddy/deepseek-v4.1-flash","workbuddy/kimi-k3.1-pro"];
+    const order=[...new Set([...preferred.map(m=>choices.findIndex(c=>c.label===m)),...choices.keys()])].filter(i=>i>=0);
+    const picks=order.slice(0,2);
+    const options=Object.fromEntries([["",L("请选择","Choose a model")],...choices.map((c,i)=>[i,c.label])]);
+    const picker=(id,title,i)=>select(id,title,picks[i]>=0?String(picks[i]):"",options);
+    firstUse.pair={choices,revision:data.base_revision,models:data.settings.models};
+    showDialog(L("选两位 AI 讨论","Pick two AIs"),`<p>${L("两位都会出主意，第一位负责整理结论。你可以在下面换人。","Both propose ideas. The first combines them into a conclusion. Change either choice below.")}</p>
+      ${picker("pairA",L("第一位 · 主持讨论","First AI · Chair"),0)}
+      ${picker("pairB",L("第二位 · 检查方案","Second AI · Reviewer"),1)}
+      <small>${gateway?L("这里只列出没有触发风险提示的具体型号。选择时请看完整线路名。只读了本机名单，还没有试用这些模型。","Only exact model routes without risk flags are shown. Listing a route does not verify that it works."):L("只选自己已登录的工具。已安装不代表账号有额度。","Choose tools you’ve signed in to. Installation does not guarantee credit.")}</small>`,
+      button("cancel",back(),"btn")+gap+button("pairReview",L("核对这两位","Review pair"),"primary"));
+  }
+  async function reviewPair() {
+    const state=firstUse.pair, a=val("pairA"), b=val("pairB");
+    if (!a||!b||a===b) throw Error(L("请选择两位不同的 AI。","Choose two different AIs."));
+    const selected=[state.choices[a],state.choices[b]];
+    const models={}, used=new Set(Object.keys(state.models).map(k=>k.toLowerCase()));
+    let n=1;
+    const ids=selected.map(c=>{
+      if (c.id) return c.id;
+      while (used.has("magpie"+n)) n++;
+      const id="magpie"+n++;
+      models[id]={interface:"magpie",model:c.label,display:c.label,base_url:providers().magpie[2],enabled:true};
+      return id;
+    });
+    const changes={brains:ids,workers:[],mode:"discuss",chair:ids[0],chair_fallback:[ids[1]],finalizer:"",labor:{enabled:false}};
+    if (Object.keys(models).length) changes.models=models;
+    const form=$("#pairA");
+    const result=await post("settings/preview",{base_revision:state.revision,changes});
+    if (!modal.open||!form.isConnected||form.value!==a||val("pairB")!==b) return;
+    pairPreview={base_revision:result.base_revision,preview_id:result.preview_id};
+    showDialog(L("确认你的第一组 AI","Confirm your first team"),`<p>${esc(selected.map(c=>c.label).join(" + "))}</p>
+      <p>${L("保存为默认讨论组，只讨论，不派任务。原来的模型仍留在清单里。保存后可以写问题，启动讨论时才会使用额度。","Save this pair as the default for discussion only. Existing models stay registered. Write your question next. Calls begin only when you start the discussion.")}</p>
+      ${riskSummary(result,true)}${details(L("查看设置变化","View settings changes"),diffTable(result.changes))}`,
+      button("cancel",no(),"btn")+gap+button("pairSave",L("保存并写问题","Save and write a question"),"primary",result.risk_blocks.length?"disabled":""));
+  }
+  async function savePair() {
+    if (!pairPreview||S.page!=="welcome"||!modal.open) return;
+    acknowledge();
+    await commit("settings/save",pairPreview);
+    pairPreview=null;
+    modal.close();
+    location.hash="new";
+  }
+
   async function welcomeDemo() {
     const seq=S.route;
     showDialog(L("离线演示","Offline demo"),`<p role="status">${L("正在用模拟成员运行讨论…","Running a simulated discussion…")}</p>`);
     const dialog=$(".dialogBody",modal);
     const result=await post("demo",{});
     if (seq!==S.route||!modal.open||!dialog.isConnected) return;
-    showDialog(L("离线演示完成","Offline demo complete"),`<pre class="welcomeReport">${esc(result.report)}</pre>`,
-      button("cancel",T("close"),"btn")+gap+`<a class="primary" href="#settings/models">${L("设置我的模型","Set up my models")}</a>`);
+    showDialog(L("离线演示完成","Offline demo complete"),`<pre class="welcomeReport">${esc(result.report.split("\n").slice(0,-1).join("\n"))}</pre>`,
+      button("sampleReport",L("查看示例报告","View sample report"),"btn")+gap+button("cancel",L("返回上手指南","Back to getting started"),"primary"));
+    $("#modal [data-act=sampleReport]").onclick=()=>showDialog(L("示例报告","Sample report"),
+      `<pre id="reportBody" class="welcomeReport">${esc(result.markdown)}</pre>`,
+      button("copyReport",L("复制全文","Copy text"),"btn")+gap+button("cancel",T("close"),"primary"));
   }
   S.fetchNo=0;
   async function route(force=false) {
@@ -1943,6 +2166,10 @@
         history.replaceState(null,"","#settings/models");
         chooseProvider();
       }
+      if (hash==="settings/models/magpie"&&!saved.read_only) {
+        history.replaceState(null,"","#settings/models");
+        await openMagpie();
+      }
       return;
     }
     if (!sameTopic) { filters={}; foldedStages.clear(); S.view=null; $("#rail").innerHTML=""; }
@@ -1986,8 +2213,11 @@
       normalizeRoles(); refreshConfig();
     } else if (k==="critique_peers") {
       draft[k]=el.value===""?null:el.value==="all"?"all":Number(el.value);
+    } else if (["call_retries","invalid_json_retries"].includes(k)) {
+      draft[k]=Number(el.value);
     } else if (["mode","policy","chair","finalizer","team_name","critique","max_calls","max_parallel"].includes(k)) {
       draft[k]=el.type==="checkbox"?el.checked:el.type==="number"?(el.value===""?null:Number(el.value)):el.value;
+      if (k==="max_calls") $("#budgetHint").innerHTML=budgetHint();
       if (["mode","policy","chair"].includes(k)) normalizeRoles();
       if (["mode","policy","chair","finalizer","critique"].includes(k)) refreshConfig();
     }
@@ -1995,6 +2225,10 @@
   }
   document.addEventListener("input",e=>{
     const el=e.target;
+    if (el.id==="useDesktopKey") {
+      $("#envEntry").hidden=$("#env").disabled=el.checked;
+      $("#keyGuide").hidden=!el.checked;
+    }
     if (el.closest("#mpBody")) return filterMagpie();
     if (el.id==="url"&&edit?.wizard&&remote(edit.iface)) {
       const [, ,defaultURL,defaultEnv]=providers()[edit.iface];
@@ -2043,7 +2277,18 @@
   async function action(el) {
     const act=el.dataset.act, value=el.dataset.value, v=S.view;
     switch (act) {
+      case "roundLimit":
+        $("#max_calls").value=roundCalls()*Number(value);
+        return changeConfig($("#max_calls"));
+      case "reportPreview": return previewReport(v);
+      case "reportSave": return saveReport(v,value);
+      case "copyReport":
+        await navigator.clipboard.writeText($("#reportBody").textContent);
+        el.textContent=L("已复制","Copied"); return;
       case "welcomeDemo": return welcomeDemo();
+      case "starterPair": return starterPair(value);
+      case "pairReview": return reviewPair();
+      case "pairSave": return savePair();
       case "updateAction": return refreshUpdates(value);
       case "welcomeRefresh": return route(true);
       case "sidebar": return narrow()?showSide("left"):app.classList.toggle("collapsed");
@@ -2137,7 +2382,9 @@
         normalizeRoles(); modal.close(); return refreshConfig();
       case "match": return modelPreview();
       case "restore": return reviewBackup(value);
-      case "check": case "refresh": return probe(value,act);
+      case "keySave": case "keyReplace": case "keyRemove": return manageKey(value,act.slice(3).toLowerCase());
+      case "keySwitch": return switchKey(value);
+      case "verify": case "check": case "refresh": return probe(value,act);
       case "stages": {
         const old=readStage(value);
         edit[value]=dict(old)?old.default??old.deliberate??"":edit.wizard?{default:old}:Object.fromEntries(caps.kinds.map(k=>[k,old]));
@@ -2167,7 +2414,7 @@
     if (e.target.closest("a")) dismiss();
     const el=e.target.closest("[data-act]");
     if (!el||el.disabled||writing) return;
-    const lock=["updateAction","mpReview","setupReview","reloadTeams","renameTeam","saveTeam","confirmTeamDelete","restore","match","preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
+    const lock=["reportPreview","reportSave","verify","keySwitch","keySave","keyRemove","keyReplace","starterPair","pairReview","pairSave","updateAction","mpReview","setupReview","reloadTeams","renameTeam","saveTeam","confirmTeamDelete","restore","match","preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
     if (lock) {
       el.disabled=true;
       if (modal.open) $("#error").textContent="";

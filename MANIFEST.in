@@ -4,4 +4,5 @@ include claude-skill/SKILL.md docs/design.md docs/roadmap.md docs/review-brief.m
 include docs/assets/catalog*.png docs/assets/topic*.png docs/assets/flow*.svg docs/assets/gosanke*.svg
 include tools/build_icon.py tools/build_portable.py tools/check_portable_update.py
 include tools/check_release_hygiene.py tools/save-key.ps1 tools/start_windows.py
+include tools/build_desktop.py tools/build_msi.py desktop/Launcher.cs desktop/Window.cs desktop/Credential.cs desktop/app.manifest
 global-exclude config.local.json config.local.json.* .env .env.* *.pyc

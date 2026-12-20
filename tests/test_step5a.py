@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("GOSANKE_NO_LOCAL_CONFIG", "1")
 
-from gosanke import config, magpie, services, web_security, webui
+from gosanke import config, magpie, reports, services, vault, web_security, webui
 from gosanke.topic import Topic
 
 SECRET = "private-credential-canary"
@@ -97,6 +97,66 @@ class Workbench(unittest.TestCase):
     def draft(self, **updates):
         return dict(title="本地议题", project_dir=str(self.project), brief_text=BRIEF, **updates)
 
+    def test_retry_controls_preview_freeze_and_validate(self):
+        info = self.get("settings")
+        over = dict(call_retries=0, invalid_json_retries=2, max_calls=7)
+        p = self.post("topics/preview", self.draft(overrides=over))
+        for field, value in over.items():
+            self.assertEqual(p[field], value)
+        created = self.post("topics", dict(preview_id=p["preview_id"], confirm_new_dir=True), "new-limits")
+        t = self.server.api.topic(created["name"])
+        for field, value in over.items():
+            self.assertEqual(t.config()[field], value)
+        self.assertFalse(self.local.exists())
+        for key in ("call_retries", "invalid_json_retries"):
+            for value in (-1, 4, True, 1.5, "2"):
+                self.post("topics/preview", self.draft(overrides={key: value}), status=400)
+                self.post("settings/preview", dict(base_revision=info["base_revision"],
+                                                    changes={key: value}), status=400)
+        self.post("settings/preview", dict(base_revision=info["base_revision"], changes=over))
+
+    def test_report_preview_privacy_and_idempotent_save(self):
+        t = self.topic()
+        path = "topics/" + urllib.parse.quote(t.dir.name) + "/report"
+        before = self.get(path)
+        self.assertIn("阶段记录", before["markdown"])
+        self.assertFalse(list(t.dir.glob("讨论报告-*.md")))
+        state = t.load_state()
+        state.update(phase="done", outcome="partial", counters=dict(total=3, members={"claude": 3}),
+                     plan=dict(conclusion="综合方案", to_verify=["核对库存"]),
+                     call_attempts=[dict(meter=dict(usd=0.12, tokens=24)), dict(retry=1, meter={}),
+                                    dict(fix=1, meter=dict(tokens=10))],
+                     results=dict(first=dict(member="codex", phase="vote", ok=True, summary="保留意见",
+                                             data=dict(vote="amend"), raw=SECRET, usage=dict(total_cost_usd=99)),
+                                  finalize=dict(ok=True, phase="finalize", summary="先测试 ![图](https://example.invalid) "
+                                                "api_key=private-credential-canary <img>", data=dict(followups=["回访"]))))
+        t.save_state(state)
+        result = self.get(path)
+        body = result["markdown"]
+        for item in ("部分完成", "保留意见", "建议修改", "核对库存", "回访", "34 tokens", "0.120000", "2 次没有费用数据",
+                     "重试 1 次", "补交 1 次"):
+            self.assertIn(item, body)
+        for item in (BRIEF, SECRET, str(self.project), "<img>", "![图](", "99.00"):
+            self.assertNotIn(item, body)
+        self.post(path, {"digest": before["digest"]}, "report-old", status=409)
+        request = {"digest": result["digest"]}
+        self.post(path, {**request, "path": str(self.project)}, "report-bad", status=400)
+        self.post(path, request, "report-unauth", status=403, **{"X-Gosanke-Token": None})
+        saved = self.post(path, request, "report-good")
+        self.assertEqual(saved, self.post(path, request, "report-good"))
+        self.assertEqual(list(t.dir.glob("讨论报告-*.md")), [Path(saved["path"])])
+        self.assertEqual(Path(saved["path"]).read_text(encoding="utf8"), body)
+        self.assertEqual(state, t.load_state())
+        self.assertNotIn("保留意见", self.audit.read_text(encoding="utf8"))
+
+    def test_usage_counts_only_numbers_and_keeps_missing_cost_unknown(self):
+        self.assertEqual(reports.meter(dict(total_cost_usd=0, usage=dict(input_tokens=5, output_tokens=4))),
+                         dict(usd=0, tokens=9))
+        self.assertEqual(reports.meter(dict(total_cost_usd=float("nan"), total_tokens=True, extra=SECRET)), {})
+        legacy = reports.usage(dict(results={"a": dict(usage=dict(prompt_tokens=3, completion_tokens=4))}))
+        self.assertTrue(legacy["legacy"])
+        self.assertEqual((legacy["tokens"], legacy["priced"]), (7, 0))
+
     def test_welcome_and_demo_require_token_and_empty_body(self):
         for route in ("welcome", "demo"):
             self.post(route, {}, status=403, **{"X-Gosanke-Token": None})
@@ -130,7 +190,11 @@ class Workbench(unittest.TestCase):
             self.assertFalse(info["read_only"])
             self.assertNotIn(SECRET, str(info))
             self.assertNotIn(str(self.tmp), str(info))
-            report = self.post("demo", {})["report"]
+            response = self.post("demo", {})
+            report = response["report"]
+            self.assertIn("真实模型调用 0 次", response["markdown"])
+            self.assertIn("甲 · 4 次", response["markdown"])
+            self.assertNotIn("账单", response["markdown"])
         self.assertIn("7 次模拟调用", report)
         self.assertIn("真实模型调用 0 次", report)
         self.assertNotIn(SECRET, report)
@@ -140,6 +204,34 @@ class Workbench(unittest.TestCase):
         self.serve(include_local=False)
         self.assertTrue(self.post("welcome", {})["read_only"])
         self.assertEqual(self.local.read_bytes(), b"{}")
+
+    def test_first_use_detects_installed_tools_without_loading_catalog_or_credentials(self):
+        self.cfg["brains"] = ["claude", "codex"]
+        self.cfg["chair"] = "codex"
+        self.cfg["chair_fallback"] = ["claude"]
+        with patch("gosanke.web_api._magpie_listener", return_value=True), \
+                patch("gosanke.web_api.shutil.which", return_value="private-location"), \
+                patch.object(magpie, "list_models", side_effect=AssertionError("catalog")), \
+                patch("gosanke.agents.run_process", side_effect=AssertionError("CLI")):
+            info = self.post("welcome", {})
+        self.assertTrue(info["magpie_listener"])
+        self.assertTrue(info["tools"]["codex"])
+        self.assertEqual(info["tool_types"]["antigravity"], "agy")
+        self.assertEqual(info["base_revision"], self.get("settings")["base_revision"])
+        self.assertNotIn("private-location", str(info))
+        self.assertNotIn(SECRET, str(info))
+        self.assertFalse(self.local.exists())
+
+    def test_first_use_pair_cannot_overwrite_a_changed_file(self):
+        info = self.post("welcome", {})
+        changes = dict(mode="discuss", brains=["claude", "codex"], chair="claude",
+                       chair_fallback=["codex"], workers=[], finalizer="", labor={"enabled": False})
+        p = self.post("settings/preview", dict(base_revision=info["base_revision"], changes=changes))
+        self.assertFalse(self.local.exists())
+        self.local.write_bytes(b'{"max_calls":45}')
+        self.post("settings/save", dict(base_revision=info["base_revision"], preview_id=p["preview_id"]),
+                  "first-use-stale", status=409)
+        self.assertEqual(self.local.read_bytes(), b'{"max_calls":45}')
 
     def team_data(self, name="双人核查", **roles):
         members = dict(brains=["claude", "codex"], workers=["codex"], chair="codex",
@@ -1053,6 +1145,119 @@ lock.close()
             self.assertEqual(magpie.resolve_model(actual, models=routes).model, actual["model"])
             others = [name for name in routes if name != actual["model"]]
             self.assertFalse(magpie.resolve_model(actual, models=others).model)
+
+    def enroll_desktop(self, mid="sample"):
+        self.server.api.credential_exe = self.tmp / "test.exe"
+        rev = self.get("settings")["base_revision"]
+        mc = dict(interface="openai-api", model="test", base_url="https://example.invalid/v1",
+                  use_desktop_key=True, enabled=True)
+        self.post("models/validate", dict(mid=mid, model=mc, base_revision=rev))
+        preview = self.post("settings/preview", dict(changes={"models": {mid: mc}}, base_revision=rev))
+        self.assertNotIn("desktop_key\"", str(preview))
+        self.post("settings/save", dict(preview_id=preview["preview_id"], base_revision=rev), "desktop-" + mid)
+        return self.cfg["models"][mid]
+
+    def test_desktop_key_auth_and_isolation(self):
+        req = dict(mid="sample", action="save", base_revision=self.get("settings")["base_revision"])
+        self.post("credentials/manage", req, status=403)
+        self.server.api.credential_exe = self.tmp / "test.exe"
+        with patch.object(vault, "prompt", side_effect=AssertionError("must not open")):
+            self.post("credentials/manage", req, status=403, **{"X-Gosanke-Token": None})
+            self.post("credentials/manage", req, status=403, Origin="https://example.invalid")
+            for k in ("key", "api_key", "url", "exe", "path", "desktop_key"):
+                self.post("credentials/manage", dict(req, **{k: SECRET}), status=400)
+            self.post("credentials/manage", dict(req, action="read"), status=400)
+            self.post("credentials/manage", dict(req, base_revision="old"), status=409)
+            self.post("credentials/manage", req, status=400)
+        self.assertFalse(self.local.exists())
+
+    def test_desktop_key_storage_projection_and_stale_dialog(self):
+        with patch.object(Path, "home", return_value=self.tmp):
+            mc = self.enroll_desktop()
+            info = self.get("settings")
+            self.assertTrue(info["settings"]["models"]["sample"]["use_desktop_key"])
+            self.assertEqual(info["key_states"]["sample"], "missing")
+            self.assertNotIn(mc["desktop_key"], str(info))
+            self.assertNotIn(mc["desktop_key"], self.audit.read_text(encoding="utf8"))
+            req = dict(mid="sample", action="save", base_revision=info["base_revision"])
+            with patch.object(vault, "prompt", return_value=None):
+                self.assertEqual(self.post("credentials/manage", req)["status"], "cancelled")
+            self.assertFalse(vault.exists(mc))
+            with patch.object(vault, "prompt", side_effect=[b"encrypted1", b"encrypted2", b""]):
+                self.assertEqual(self.post("credentials/manage", req)["status"], "stored")
+                self.assertEqual(self.get("settings")["key_states"]["sample"], "stored")
+                self.post("credentials/manage", req, status=409)
+                self.post("credentials/manage", dict(req, action="replace"))
+                self.assertEqual(vault._path(mc).read_bytes(), b"encrypted2")
+                self.post("credentials/manage", dict(req, action="remove"))
+            self.assertFalse(vault.exists(mc))
+            for p in (self.audit, self.local):
+                self.assertNotIn(b"encrypted1", p.read_bytes())
+            def change(*args):
+                self.local.write_bytes(b'{}')
+                return b"encrypted3"
+            with patch.object(vault, "prompt", side_effect=change):
+                self.post("credentials/manage", req, status=409)
+            self.assertFalse(vault.exists(mc))
+
+    def test_desktop_key_binding_and_no_ambient_fallback(self):
+        with patch.object(Path, "home", return_value=self.tmp):
+            mc = self.enroll_desktop()
+            ref = self.get("settings")["base_revision"]
+            for change in ({"base_url": "https://other.invalid"}, {"desktop_key": mc["desktop_key"]},
+                           {"api_key_env": "OTHER_KEY"}, {"use_desktop_key": True}):
+                self.post("settings/preview", dict(changes={"models": {"sample": change}}, base_revision=ref), status=400)
+            for change in ({"base_url": "https://example.invalid/other"}, {"interface": "anthropic-api"}):
+                self.assertNotEqual(vault.binding(mc), vault.binding({**mc, **change}))
+            with patch.dict(os.environ, OPENAI_API_KEY=SECRET), self.assertRaises(magpie.GatewayError):
+                magpie.api_key(mc)
+            with patch.object(vault, "read", return_value=SECRET):
+                self.assertEqual(magpie.api_key(mc), SECRET)
+            with self.assertRaises(ValueError):
+                vault.binding(dict(mc, driver="claude-code"))
+
+    def test_desktop_switch_from_environment_does_not_copy_value(self):
+        self.server.api.credential_exe = self.tmp / "test.exe"
+        self.cfg["models"]["sample"] = dict(interface="openai-api", model="demo", api_key_env="API_TEST",
+                                            base_url="https://example.invalid/v1")
+        with patch.dict(os.environ, API_TEST=SECRET):
+            rev = self.get("settings")["base_revision"]
+            p = self.post("settings/preview", dict(base_revision=rev, changes=dict(models=dict(sample={"use_desktop_key":True}))))
+            self.post("settings/save", dict(base_revision=rev, preview_id=p["preview_id"]), "switch-native")
+            self.assertEqual(os.environ["API_TEST"], SECRET)
+            self.assertFalse(self.cfg["models"]["sample"]["api_key_env"])
+            self.assertNotIn(SECRET.encode(), self.local.read_bytes())
+            self.assertEqual(self.get("settings")["key_states"]["sample"], "missing")
+
+    def test_verify_directory_denies_unsafe_args_and_omits_details(self):
+        self.cfg["models"]["remote"] = dict(interface="openai-api", model="demo", api_key_env="API_TEST",
+                                            base_url="https://example.invalid/v1")
+        route = "connections/remote/verify"
+        with patch.object(magpie, "list_models", return_value=["demo", SECRET]) as lookup:
+            self.post(route, {"url": "https://attacker.invalid"}, status=400)
+            self.post(route, {}, status=403, **{"X-Gosanke-Token": None})
+            lookup.assert_not_called()
+            r = self.post(route, {})
+            self.assertEqual(r["status"], "listed")
+            self.assertNotIn(SECRET, str(r))
+        for code, expected in [(401, "unauthorized"), (403, "forbidden"), (404, "no_directory"), (429, "rate_limit"), (500, "unreachable")]:
+            with patch.object(magpie, "list_models", side_effect=magpie.GatewayError(SECRET, http_status=code)):
+                r = self.post(route, {})
+                self.assertEqual(r["status"], expected)
+                self.assertNotIn(SECRET, str(r))
+
+    def test_codex_login_status_does_not_expose_cli_output(self):
+        with patch("gosanke.web_api.cli._doctor_check", return_value=(True, SECRET)), \
+                patch("gosanke.web_api.CodexMember.find_exe", return_value="codex"), \
+                patch("gosanke.web_api.run_process") as run:
+            for code in (0, 1):
+                run.return_value = subprocess.CompletedProcess([], code, SECRET, SECRET)
+                run.return_value.timed_out = False
+                result = self.post("connections/codex/check", {})
+                self.assertEqual(result["ok"], code == 0)
+                self.assertEqual(result["evidence"], "codex_auth")
+                self.assertNotIn(SECRET, str(result))
+                run.assert_called_with(["codex", "login", "status"], timeout=15)
 
     def test_provider_catalogue_read_only_and_no_key_echo(self):
         for interface, path in (("openai-api", "/models"), ("anthropic-api", "/v1/models")):

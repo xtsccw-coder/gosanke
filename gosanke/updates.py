@@ -244,6 +244,11 @@ def _healthy(base, slot):
         version = _slot_version(base, slot)
         if _manifest(target) != version:
             return False
+        if (base / "gosanke.exe").is_file():
+            desktop_files = ("gosanke.exe", "desktop/gosanke-window.exe", "desktop/WebView2Loader.dll",
+                             "desktop/Microsoft.Web.WebView2.Core.dll", "desktop/Microsoft.Web.WebView2.WinForms.dll")
+            if any(not (target / name).is_file() or not (target / name).stat().st_size for name in desktop_files):
+                return False
         probe = subprocess.run(_command(target) + ["--probe"], timeout=30, capture_output=True,
                                stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         return (probe.returncode == 0 and b"GOSANKE_START_OK" in probe.stdout
@@ -268,7 +273,7 @@ def dispatch(base, cli=None, mode=""):
     if installation(base) != base or not supported(base) or not (base / STORE / "state.json").is_file():
         return None
     try:
-        if cli is None and not mode:
+        if cli is None and mode in ("", "--desktop"):
             try:
                 with _locked(base):
                     slot = _switch(base, _read(base))
@@ -283,12 +288,16 @@ def dispatch(base, cli=None, mode=""):
         target = _path(base, slot)
         if cli is not None:
             return subprocess.call(_command(target, cli))
-        if mode:
+        if mode and mode != "--desktop":
             return subprocess.call(_command(target) + [mode])
+        args = [mode] if mode else []
+        flags = subprocess.CREATE_NO_WINDOW if mode == "--desktop" else 0
         try:
-            code = subprocess.call(_command(target))
+            code = subprocess.call(_command(target) + args, creationflags=flags)
         except OSError:
             code = 1
+        if code == 21 and mode == "--desktop":
+            return code
         if code == 0 or code in (130, -1073741510, 3221225786):
             return 0
         with _locked(base):
@@ -303,10 +312,10 @@ def dispatch(base, cli=None, mode=""):
             _write(base, state)
         print("新版启动失败，已回退。Previous version restored.", flush=True)
         if fallback != "base":
-            return subprocess.call(_command(_path(base, fallback)))
+            return subprocess.call(_command(_path(base, fallback)) + args, creationflags=flags)
     except (OSError, ValueError, UpdateError):
         print("更新目录不可用。Update folder unavailable.", flush=True)
-        if cli is not None or mode:
+        if cli is not None or mode not in ("", "--desktop"):
             return 1
     return None
 

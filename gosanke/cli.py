@@ -235,7 +235,14 @@ def _doctor_check(mid, mc, pool, offline, *, models=None):
             chosen, error = pool.resolve_model(worker, default, models=models)
             return bool(chosen), error or f"{len(models)} 个模型，默认挑 {chosen}"
         return True, f"magpie，{mc['adapter']} / {mc['access']}，未查询在线列表"
-    has_key = bool(mc.get("api_key_env") or mc.get("api_key_dpapi") or
+    if mc.get("desktop_key"):
+        from . import vault
+        try:
+            if not offline and not vault.exists(mc):
+                return False, "请在桌面版“接口与连接”中填写密钥"
+        except (OSError, ValueError):
+            return False, "Windows 密钥文件不可用，请检查权限"
+    has_key = bool(mc.get("desktop_key") or mc.get("api_key_env") or mc.get("api_key_dpapi") or
                    (interface == "openai-api" and mc.get("allow_empty_key") is True))
     if not offline and (mc.get("api_key_env") or mc.get("api_key_dpapi")):
         has_key = bool(os.environ.get(mc.get("api_key_env") or "") or

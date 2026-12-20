@@ -126,7 +126,4 @@ def generate(mc, model, kind, prompt, timeout):
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         raise magpie.GatewayError("API 回复缺少有效文本") from None
     # 忽略服务端任意附加字符串（包括错误回显），不能让 usage 改写锁定型号。
-    usage = data.get("usage")
-    tokens = {k: n for k, n in usage.items() if re.fullmatch(r"[a-z_]*tokens", k)
-              and type(n) is int and n >= 0 and not (key and key in k)} if isinstance(usage, dict) else {}
-    return magpie.redact(text, key), tokens
+    return magpie.redact(text, key), magpie.reported_usage(data, key)

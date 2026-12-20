@@ -14,8 +14,10 @@ from pathlib import Path
 
 if __package__:
     from .start_windows import REQUIRED
+    from .build_desktop import desktop
 else:
     from start_windows import REQUIRED
+    from build_desktop import desktop
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = "3.14.11"
@@ -69,7 +71,7 @@ def _write(dest, name, data):
     dest.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
 
 
-def build(output, embedded=None):
+def build(output, embedded=None, *, sdk_path=None):
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8-sig"))["project"]["version"]
     code = (ROOT / "gosanke/__init__.py").read_text(encoding="utf-8-sig")
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or f'__version__ = "{version}"' not in code:
@@ -85,6 +87,8 @@ def build(output, embedded=None):
                 _write(dest, "portable.json", json.dumps(marker).encode())
                 for name, data in runtime(embedded):
                     _write(dest, name, data)
+                for name, data in desktop(ROOT, version, sdk_path):
+                    _write(dest, name, data)
         with zipfile.ZipFile(archive) as check:
             if check.testzip():
                 raise ValueError("ZIP integrity check failed")
@@ -98,6 +102,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist")
     parser.add_argument("--runtime-zip", type=Path, help="Use a previously downloaded official CPython ZIP")
+    parser.add_argument("--webview2-sdk", type=Path, help="Use a previously downloaded Microsoft.Web.WebView2 nupkg")
     parser.add_argument("--source-only", action="store_true", help="Build only the small package, without network access")
     args = parser.parse_args()
     checksums = []
@@ -107,7 +112,7 @@ def main():
         else:
             with urllib.request.urlopen(URL, timeout=60) as response:
                 data = response.read(32 * 1024 * 1024)
-        checksums.append(build(args.output_dir / "gosanke-windows-x64.zip", data))
+        checksums.append(build(args.output_dir / "gosanke-windows-x64.zip", data, sdk_path=args.webview2_sdk))
     checksums.append(build(args.output_dir / "gosanke-source.zip"))
     (args.output_dir / "SHA256SUMS.txt").write_text("\n".join(checksums) + "\n", encoding="ascii", newline="\n")
 

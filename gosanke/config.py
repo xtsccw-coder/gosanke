@@ -271,7 +271,7 @@ def _validate_api(mid, mc, legacy):
         return  # 旧力工允许未完成的配置留待 doctor 诊断
     if interface == "openai-api" and not endpoint:
         raise ValueError(f"{mid} 缺少 base_url")
-    sources = sum(bool(mc.get(k)) for k in ("api_key_env", "api_key_dpapi"))
+    sources = sum(bool(mc.get(k)) for k in ("api_key_env", "api_key_dpapi", "desktop_key"))
     if sources > 1 or (not sources and interface != "magpie"
                        and not (interface == "openai-api" and mc.get("allow_empty_key") is True)):
         raise ValueError(f"{mid} 必须指定唯一的密钥来源")
@@ -574,7 +574,7 @@ def config_summary(changes: list[dict]) -> str:
                 return magpie.route({"base_url": value})
             except magpie.GatewayError:
                 return "[已隐藏地址]"
-        if key in ("api_key_env", "api_key_dpapi", "oauth_token_dpapi"):
+        if key in ("api_key_env", "api_key_dpapi", "oauth_token_dpapi", "desktop_key"):
             return "[已配置]" if value else None
         return value
 

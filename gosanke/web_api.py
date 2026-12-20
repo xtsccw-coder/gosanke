@@ -1,32 +1,35 @@
 """本地工作台的显式路由。HTTP 不接收命令、脚本、配置路径或待探测的地址。"""
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import re
 import shutil
+import struct
+import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import __version__, cli, config, magpie, materials, services, updates
-from .agents import AntigravityMember
+from . import __version__, cli, config, magpie, materials, reports, services, updates, vault
+from .agents import AntigravityMember, CodexMember
 from .labor import LaborPool
 from .registry import KINDS, ModelRegistry
-from .winutil import expand
+from .winutil import expand, run_process
 from .services import settings, teams
 from .topic import Topic, TopicLocked
 from .web_security import (PREVIEW_TTL, Conflict, Previews, RequestError, audit, check_audit, idempotency_key,
                            read_request, validate_project_dir)
 
 _PREFIX = "/api/v1/"
-_ACTION = re.compile(r"topics/([^/]+)/(start|approve|reject|answer|skip|revive|cancel)")
-_CONNECTION = re.compile(r"connections/([^/]+)/(check|refresh)")
+_ACTION = re.compile(r"topics/([^/]+)/(start|approve|reject|answer|skip|revive|cancel|report)")
+_CONNECTION = re.compile(r"connections/([^/]+)/(check|refresh|verify)")
 _TEAM_WRITES = {"settings/teams/save", "settings/teams/delete"}
 _MUTATIONS = {"settings/save", "topics"} | _TEAM_WRITES
-_POST = _MUTATIONS | {"session/exchange", "updates", "welcome", "demo", "settings/preview", "settings/backups", "settings/restore-preview", "models/validate",
+_POST = _MUTATIONS | {"session/exchange", "credentials/manage", "updates", "welcome", "demo", "settings/preview", "settings/backups", "settings/restore-preview", "models/validate",
                       "models/preview", "models/magpie", "projects/validate", "topics/preview", "settings/teams", "settings/teams/resolve"}
 
 
@@ -56,6 +59,29 @@ def _command(args, start):
     return " ".join(parts)
 
 
+def _magpie_listener():
+    """Only inspect the Windows IPv4 listener table. No network request, login or process launch."""
+    if sys.platform != "win32":
+        return False
+    try:
+        table = ctypes.windll.iphlpapi.GetTcpTable
+        size = ctypes.c_ulong()
+        if table(None, ctypes.byref(size), False) != 122 or not 4 <= size.value <= 16 * 1024 * 1024:
+            return False
+        buf = ctypes.create_string_buffer(size.value)
+        if table(buf, ctypes.byref(size), False):
+            return False
+        count, = struct.unpack_from("<I", buf)
+        # MIB_TCPROW is five DWORDs. Address and port use network byte order.
+        for i in range(count):
+            state, addr, port = struct.unpack_from("<I4s2s", buf, 4 + 20 * i)
+            if state == 2 and addr in (b"\x7f\0\0\1", bytes(4)) and int.from_bytes(port, "big") == 3425:
+                return True
+    except (OSError, AttributeError, struct.error):
+        pass
+    return False
+
+
 def _welcome(cfg, local_path):
     """只查本地环境。不执行外部程序，不探测供应商、密钥或登录状态。"""
     registry = ModelRegistry.from_config(cfg)
@@ -65,10 +91,15 @@ def _welcome(cfg, local_path):
     records = Path(expand(cfg["record_root"]))
     parent = next((p for p in (records, *records.parents) if p.exists()), None)
     tools = {}
-    for mid in registry.participants:
-        mc = cfg["models"][mid]
+    names = {}
+    for mid, mc in cfg["models"].items():
         kind = mc["interface"]
-        if kind not in ("claude-cli", "codex-cli", "agy"):
+        label = mc.get("display") or mid
+        if kind == "magpie" and isinstance(mc.get("model"), str) and mc["model"]:
+            label = mc["model"]
+        names[mid] = materials.redact(str(label))
+        if (kind not in ("claude-cli", "codex-cli", "agy") or mc.get("enabled") is False
+                or mc.get("max_calls") == 0):
             continue
         if kind == "agy":
             found = Path(expand(mc.get("exe") or r"%LOCALAPPDATA%\agy\bin\agy.exe")).is_file()
@@ -78,6 +109,9 @@ def _welcome(cfg, local_path):
                      or kind == "claude-cli" and (Path.home() / ".local/bin/claude.exe").is_file())
         tools[mid] = bool(found)
     return dict(version=__version__, python=sys.version.split()[0], configured=configured,
+                magpie_listener=_magpie_listener(),
+                tool_types={mid: cfg["models"][mid]["interface"] for mid in tools},
+                member_names={mid: names[mid] for mid in registry.available_brains()},
                 read_only=local_path is None, records_writable=bool(parent and parent.is_dir() and os.access(parent, os.W_OK)),
                 powershell=bool(shutil.which("powershell")), git=bool(shutil.which("git")),
                 brains=list(registry.available_brains()), workers=list(registry.workers), tools=tools)
@@ -192,11 +226,42 @@ def _topic_preview(cfg, args):
     return preview
 
 
+def _key_status(mc):
+    if mc.get("desktop_key"):
+        try:
+            return "stored" if vault.exists(mc) else "missing"
+        except (OSError, ValueError):
+            return "inaccessible"
+    if mc.get("api_key_dpapi"):
+        return "external"
+    if mc.get("api_key_env"):
+        return "environment"
+    return "none"
+
+
+def _verify_directory(mc, names):
+    if mc["interface"] not in ("openai-api", "anthropic-api"):
+        raise RequestError(400, "仅 HTTP 模型支持此检查")
+    try:
+        directory = magpie.list_models(mc)
+    except magpie.GatewayError as e:
+        status = getattr(e, "http_status", None)
+        reason = {401: "unauthorized", 403: "forbidden", 404: "no_directory", 429: "rate_limit"}.get(status)
+        if not reason:
+            reason = "credential" if getattr(e, "credential", False) else "unreachable"
+        return dict(ok=False, status=reason)
+    selected = set(filter(None, names))
+    return dict(ok=True, status="listed" if selected and selected.issubset(directory) else "unlisted",
+                count=len(directory))
+
+
 def _connection(cfg, mid, action):
     mc = cfg["models"].get(mid)
     if not mc:
         raise RequestError(404, "没有这个模型")
     names = _model_names(mc)
+    if action == "verify":
+        return _verify_directory(mc, names)
     try:
         live = mc["interface"] == "magpie" or action == "refresh" and mc["interface"] in ("openai-api", "anthropic-api")
         directory = magpie.list_models(mc) if live else None
@@ -220,7 +285,17 @@ def _connection(cfg, mid, action):
         else:
             risks.extend(magpie.assess(mc, name, magpie.policy(cfg)))
     # doctor 的原始诊断可能包含账号、路径或第三方输出。
-    return dict(ok=ok, status="available" if ok else "unavailable",
+    evidence = {"claude-cli": "auth", "codex-cli": "tool", "agy": "signature", "magpie": "catalog"}.get(mc["interface"], "local")
+    if mc["interface"] == "codex-cli" and mc.get("adapter", "exec") == "script":
+        evidence = "script"
+    elif mc["interface"] == "codex-cli" and ok:
+        evidence = "codex_auth"
+        try:
+            result = run_process([CodexMember(mid, mc).find_exe(), "login", "status"], timeout=15)
+            ok = result.returncode == 0 and not result.timed_out
+        except OSError:
+            ok = False
+    return dict(ok=ok, status="available" if ok else "unavailable", evidence=evidence,
                 risk_blocks=[r for r in risks if not r["allowed"]], risk_warnings=[r for r in risks if r["allowed"]])
 
 
@@ -247,6 +322,8 @@ class Workbench:
         self.previews = Previews()
         self.replays = {}
         self.demo_lock = threading.Lock()
+        self.credential_exe = None
+        self.credential_lock = threading.Lock()
         self.updates = updates.Manager(config.ROOT, local_path is not None)
 
     @property
@@ -285,12 +362,18 @@ class Workbench:
                     "features": {"settings": True, "topic_preview": True, "decisions": True, "connections": True}}
         if route == "settings":
             with self.lock:
-                return dict(read_only=self.local_path is None, **services.sanitized_settings(self.cfg, self.local_path))
+                desktop = self.credential_exe is not None and self.local_path is not None
+                return dict(read_only=self.local_path is None, native_keys=desktop,
+                            key_states={k: _key_status(mc) for k, mc in self.cfg["models"].items()
+                                        if mc["interface"] in ("openai-api", "anthropic-api")} if desktop else {},
+                            **services.sanitized_settings(self.cfg, self.local_path))
         if route == "projects":
             return {"projects": self.projects()}
-        match = re.fullmatch(r"topics/([^/]+)/(settings|actions)", route)
+        match = re.fullmatch(r"topics/([^/]+)/(settings|actions|report)", route)
         if match:
             t = self.topic(match[1])
+            if match[2] == "report":
+                return reports.preview(t)
             return services.actions(t) if match[2] == "actions" else _snapshot(t, self.config_snapshot())
         raise RequestError(404, "没有这个接口")
 
@@ -374,6 +457,12 @@ class Workbench:
         match = _ACTION.fullmatch(route)
         t, action = self.topic(match[1]), match[2]
         record.update(topic=t.dir.name, before_phase=t.load_state()["phase"])
+        if action == "report":
+            _only(data, {"digest"}, {"digest"})
+            current = reports.preview(t)
+            if current["digest"] != data["digest"]:
+                raise Conflict("议题有新进展，请重新预览报告")
+            return dict(path=reports.save(t, current["markdown"]))
         if action == "start":
             _only(data, set())
             result = _launch(t)
@@ -432,7 +521,54 @@ class Workbench:
             self.replays[key] = (route, digest, (status, result))
             return status, result
 
+    def manage_key(self, data):
+        fields = {"mid", "action", "base_revision"}
+        _only(data, fields, fields)
+        if self.local_path is None or self.credential_exe is None:
+            raise RequestError(403, "请在桌面版管理密钥")
+        mid, action = data["mid"], data["action"]
+        if not isinstance(mid, str) or action not in ("save", "replace", "remove"):
+            raise RequestError(400, "无效的密钥操作")
+        if not self.credential_lock.acquire(blocking=False):
+            raise Conflict("请先完成已打开的密钥窗口")
+        try:
+            with self.lock:
+                if data["base_revision"] != self.revision():
+                    raise Conflict()
+                mc = self.config_snapshot()["models"].get(mid)
+                if not mc or not mc.get("desktop_key"):
+                    raise RequestError(400, "请先保存使用 Windows 加密的模型")
+                expected = vault.fingerprint(mc)
+                if (action == "save") != (expected is None):
+                    raise Conflict("密钥状态已变化，请刷新")
+                check_audit(self.cfg)
+            # Do not hold the workbench lock while the user is typing.
+            blob = vault.prompt(self.credential_exe, mc, action)
+            if blob is None:
+                return dict(status="cancelled")
+            with self.lock:
+                if data["base_revision"] != self.revision():
+                    raise Conflict()
+                check_audit(self.cfg)
+                vault.store(mc, expected, blob)
+                audit(self.cfg, "credential." + action, source="desktop", key="", changed_fields=["credential"])
+                return dict(status="removed" if action == "remove" else "stored")
+        except subprocess.TimeoutExpired:
+            raise RequestError(408, "密钥窗口已超时，请重新打开") from None
+        except (OSError, vault.VaultError):
+            raise RequestError(400, "无法管理本机密钥，请检查当前 Windows 用户和文件夹权限") from None
+        finally:
+            self.credential_lock.release()
+
     def post(self, route, data):
+        if route == "credentials/manage":
+            return self.manage_key(data)
+        if route in ("models/validate", "settings/preview") and not self.credential_exe:
+            changes = data.get("changes")
+            rows = changes.get("models") if isinstance(changes, dict) else None
+            models = [data.get("model")] if route == "models/validate" else (rows.values() if isinstance(rows, dict) else ())
+            if any(isinstance(mc, dict) and "use_desktop_key" in mc for mc in models):
+                raise RequestError(403, "请在桌面版管理密钥")
         if route == "updates":
             _only(data, {"action", "version"}, {"action"})
             action = data["action"]
@@ -459,14 +595,15 @@ class Workbench:
             return self.server.sessions.exchange(data["bootstrap_token"])
         if route == "welcome":
             _only(data, set())
-            return _welcome(self.config_snapshot(), self.local_path)
+            with self.lock:
+                return dict(base_revision=self.revision(), **_welcome(self.config_snapshot(), self.local_path))
         if route == "demo":
             _only(data, set())
             if not self.demo_lock.acquire(blocking=False):
                 raise Conflict("演示正在运行，请稍后重试")
             try:
                 from .demo import run_demo
-                return dict(report=run_demo())
+                return run_demo(with_report=True)
             finally:
                 self.demo_lock.release()
         if route == "projects/validate":

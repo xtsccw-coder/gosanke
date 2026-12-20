@@ -18,7 +18,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import config, materials, services, web_api, web_security
+from . import config, materials, reports, services, web_api, web_security
 from .config import ROOT, per_kind
 from .orchestrator import KIND_TEXT, reply_hint
 from .protocol import PHASE_INFO, canonical_id
@@ -304,6 +304,7 @@ def topic_view(t: Topic) -> dict:
         "revision": _num(st.get("revision")), "plan_version": _num(st.get("plan_version")),
         "critique": bool(cfg.get("critique", True)), "labor_enabled": bool(_obj(cfg.get("labor")).get("enabled")),
         "counters": {"total": _num(counters.get("total")), "members": counts},
+        "usage": reports.usage(st),
         "absent": _obj(st.get("absent")), "members": members, "pending_human": pending,
         "tasks": tasks, "plan": st.get("plan") if isinstance(st.get("plan"), dict) else None, "plans": plans,
         "results": results, "labor": _dicts(st.get("labor")), "warnings": _dicts(st.get("warnings")),
@@ -545,6 +546,58 @@ def open_window(url: str, profile: Path) -> subprocess.Popen | None:
             "--no-first-run", "--no-default-browser-check", "--disable-background-mode",
             "--disable-features=Translate,msEdgeSidebarV2,msUndersideButton"]
     return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _desktop_status(topics, previous):
+    """向托盘只发数量和事件类别，不传标题、内容、路径或身份信息。"""
+    states = {t["name"]: t["phase"] for t in topics}
+    running = sum(bool(t["running"]) for t in topics)
+    waiting = sum(phase == "await_human" for phase in states.values())
+    changed = {phase for name, phase in states.items()
+               if previous is not None and previous.get(name) != phase}
+    event = "waiting" if "await_human" in changed else "done" if "done" in changed else "idle"
+    return states, f"{running} {waiting} {event}\n".encode("ascii")
+
+
+def serve_desktop(cfg, *, isolated=False):
+    """One private loopback server per desktop process, stopped when the tray app exits."""
+    exe = ROOT / "desktop/gosanke-window.exe"
+    if not exe.is_file():
+        return 22
+    # A stable origin keeps this copy's language and theme. Never reuse another process's port.
+    key = os.environ.get("GOSANKE_DESKTOP_ID", "")
+    port = 0 if isolated or not re.fullmatch("[A-F0-9]{64}", key) else 20000 + int(key[:8], 16) % 24000
+    try:
+        server = ObserverServer(("127.0.0.1", port), cfg, include_local=False if isolated else None)
+    except OSError:
+        server = ObserverServer(("127.0.0.1", 0), cfg, include_local=False if isolated else None)
+    with server as srv:
+        if not isolated and srv.api.local_path is not None:
+            srv.api.credential_exe = exe
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            if not isolated:
+                srv.api.updates.daily()
+            with subprocess.Popen([str(exe), str(srv.server_port)], cwd=exe.parent, stdin=subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as window:
+                previous = None
+                while window.poll() is None:
+                    try:
+                        previous, message = _desktop_status(srv.topic_list(), previous)
+                        window.stdin.write(message)
+                        window.stdin.flush()
+                    except BrokenPipeError:
+                        break
+                    except OSError:
+                        # A temporarily unavailable records folder must not close the workbench.
+                        pass
+                    try:
+                        return window.wait(timeout=4)
+                    except subprocess.TimeoutExpired:
+                        pass
+                return window.wait()
+        finally:
+            srv.shutdown()
 
 
 def _instance(cfg, local_path):

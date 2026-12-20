@@ -5,7 +5,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from . import config, services
+from . import config, reports, services
 from .agents import CallResult, CallSpec, Member
 from .orchestrator import Orchestrator
 from .protocol import PHASE_INFO
@@ -39,13 +39,15 @@ class _DemoMember(Member):
         return CallResult(True, text=json.dumps(data, ensure_ascii=False))
 
 
-def run_demo() -> str:
+def run_demo(*, with_report=False) -> str | dict:
     """沿用正式立项、互评、投票、记账和收尾逻辑，结果只从落盘状态读取。"""
     with tempfile.TemporaryDirectory(prefix="gosanke-demo-") as tmp:
         root = Path(tmp).resolve()
         project = root / "project"
         project.mkdir()
         layer = api_config([["openai-api", "demo-a"], ["anthropic-api", "demo-b"]], [])
+        for mid, name in _NAMES.items():
+            layer["models"][mid]["display"] = name
         layer.update(record_root=str(root / "topics"), index_file="", parallel=False,
                      notify={"email": False}, team_name="gosanke 离线演示")
         cfg = config._merge_layer(config._load_global(include_local=False), layer)
@@ -68,4 +70,8 @@ def run_demo() -> str:
             lines.append(f"  {_NAMES[result['member']]}  {result['summary']}")
         lines.append(f"\n演示完成，共 {state['counters']['total']} 次模拟调用。真实模型调用 0 次。")
         lines.append("使用自己的模型：gosanke init --help（API）或 gosanke web（工作台）。")
-        return "\n".join(lines)
+        report = "\n".join(lines)
+        if with_report:
+            sample = "> 离线示例 · 全部为模拟调用，没有实际费用。\n\n" + reports.markdown(state, cfg, demo=True)
+            return dict(report=report, markdown=sample)
+        return report

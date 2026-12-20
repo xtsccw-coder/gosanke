@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 MODULES = """
 __init__ __main__ agents cli config demo labor magpie materials orchestrator protocol quickstart registry
-snapshot topic transports updates web_api web_security webui winutil
+reports snapshot topic transports updates vault web_api web_security webui winutil
 services/__init__ services/launch services/settings services/teams
 """.split()
 PROMPTS = """
@@ -39,6 +39,9 @@ def main(mode=""):
         return 2
     sys.path.insert(0, str(ROOT))
     from gosanke import __version__, config, updates, webui
+    desktop = mode == "--desktop"
+    if desktop and not os.environ.get("GOSANKE_DESKTOP_ID"):
+        return 22
     if not os.environ.get("GOSANKE_NO_LOCAL_CONFIG") and mode != "--probe":
         dispatched = updates.dispatch(ROOT, mode=mode)
         if dispatched is not None:
@@ -51,6 +54,13 @@ def main(mode=""):
         from gosanke.demo import run_demo
         print(run_demo())
         return 0
+    if desktop and os.environ.get("GOSANKE_DESKTOP_TEST") == "1":
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="gosanke-desktop-", ignore_cleanup_errors=True) as folder:
+            os.environ["GOSANKE_DESKTOP_TEST_PROFILE"] = str(Path(folder) / "profile")
+            cfg = config.load_config(include_local=False)
+            cfg.update(record_root=str(Path(folder) / "topics"), runtime_dir=folder, index_file="")
+            return webui.serve_desktop(cfg, isolated=True)
     try:
         cfg = config.load_config()
         reg = ModelRegistry.from_config(cfg)
@@ -73,6 +83,8 @@ def main(mode=""):
     if mode in ("--check", "--probe"):
         print("GOSANKE_START_OK", flush=True)
         return 0
+    if desktop:
+        return webui.serve_desktop(cfg)
     print("正在打开工作台。请保留此窗口。若网页没有自动打开，请复制下方地址到浏览器。")
     print("Keep this window open. If the workbench does not open, copy its local URL into a browser.", flush=True)
     return webui.serve(cfg, launcher=True)

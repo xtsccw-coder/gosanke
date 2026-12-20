@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from gosanke import config, magpie, materials, services, transports
+from gosanke import config, magpie, materials, reports, services, transports
 from gosanke.agents import CallResult, CallSpec, Member, make_members
 from gosanke.orchestrator import Orchestrator
 from gosanke.registry import ModelRegistry
@@ -95,6 +95,55 @@ class Offline(unittest.TestCase):
 
     def send(self, mc, **options):
         return make_members(self.cfg(mc, **options))["a"].call(self.spec)
+
+    def test_transient_http_retry_charged_and_bounded(self):
+        def reply(body):
+            self.srv.status = 503 if len(self.srv.posts) == 1 else 200
+            return json.dumps(dict(summary="提案", approach="方案"))
+
+        self.srv.reply = reply
+        for budget, expected in ((1, 1), (3, 3)):
+            self.srv.posts.clear()
+            cfg = self.cfg(self.openai, mode="discuss", max_calls=budget, call_retries=1)
+            topic = services.create_topic(cfg, title="临时错误", project_dir=str(self.project),
+                                          brief_text="测试", include_local=False)
+            o = Orchestrator(topic, log=lambda _: None)
+            with patch("gosanke.orchestrator.time.sleep"):
+                self.assertEqual(o.run(), "await_human")
+            st = topic.load_state()
+            self.assertEqual(st["pending_human"]["kind"], "budget")
+            self.assertEqual(len(self.srv.posts), expected)
+            self.assertEqual(st["counters"]["total"], expected)
+            usage = reports.usage(st)
+            self.assertEqual(usage["retries"], int(budget > 1))
+            self.assertEqual(usage["tokens"], (expected - 1) * 20)
+            self.assertEqual(usage["priced"], 0)
+            if budget > 1:
+                self.assertTrue(st["results"]["propose:a"]["ok"])
+                self.assertEqual(self.srv.posts[0][2]["model"], self.srv.posts[1][2]["model"])
+
+    def test_retry_only_transient_http_and_refused_connections(self):
+        for code in (401, 403, 404, 408, 429, 500, 502, 503, 504):
+            self.srv.status = code
+            res = self.send(self.anthropic)
+            self.assertFalse(res.ok)
+            self.assertEqual(res.retryable, code in (502, 503, 504))
+        with patch("gosanke.magpie.urlopen", side_effect=ConnectionRefusedError()):
+            self.assertTrue(self.send(self.openai).retryable)
+        with patch("gosanke.magpie.urlopen", side_effect=TimeoutError()):
+            self.assertFalse(self.send(self.openai).retryable)
+
+    def test_reported_cost_http_and_magpie_text(self):
+        response = dict(choices=[dict(message=dict(content="ok"))], content=[dict(type="text", text="ok")],
+                        usage=dict(total_cost_usd=0.003, total_tokens=8, debug=KEY, model=KEY))
+        with patch("gosanke.magpie._request", return_value=(response, KEY)):
+            result = self.send(self.openai)
+            self.assertEqual(reports.meter(result.usage), dict(usd=0.003, tokens=8))
+            usage = {}
+            self.assertEqual(magpie.generate(self.anthropic, "test", "test", 1, usage=usage), "ok")
+            self.assertEqual(usage, dict(total_cost_usd=0.003, total_tokens=8))
+        for bad in (-1, True, "0.1", float("inf")):
+            self.assertEqual(magpie.reported_usage(dict(total_cost_usd=bad), KEY), {})
 
     def test_openai(self):
         self.srv.blocks = True

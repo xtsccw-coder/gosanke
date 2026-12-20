@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import secrets
 import tempfile
 import threading
 from pathlib import Path
@@ -19,14 +20,15 @@ from ..web_security import Conflict, PREVIEW_TTL, Previews, RequestError, audit,
 from ..winutil import NamedMutex, topic_mutex_name
 
 COMMON = {"brains", "workers", "executors", "chair", "chair_fallback", "finalizer", "reviewers", "critique_peers",
-          "max_parallel", "max_calls", "critique", "team_name", "policy", "mode", "labor", "models"}
+          "max_parallel", "max_calls", "critique", "team_name", "policy", "mode", "labor", "models",
+          "call_retries", "invalid_json_retries"}
 _LABOR = {"enabled", "max_per_phase", "max_total"}
 _TOPIC_MODEL = {"display", "enabled", "model", "effort", "max_calls", "note", "min_interval_sec"}
 _MODEL = _TOPIC_MODEL | {"interface", "share_files", "inline_max_chars", "api_key_env", "base_url",
                          "thinking_mode", "effort_budgets", "effort_param", "effort_map",
                          "allow_empty_key", "readonly_no_shell"}
 _ENV = re.compile("[A-Za-z_][A-Za-z0-9_]*")
-_CREDENTIALS = {"api_key_dpapi", "oauth_token_dpapi", "api_key", "oauth_token"}
+_CREDENTIALS = {"api_key_dpapi", "oauth_token_dpapi", "api_key", "oauth_token", "desktop_key"}
 _PROTECTED_MODEL = _CREDENTIALS | {"task_script", "exe", "claude_exe", "gateway_conf", "gateway_launcher"}
 _previews = Previews()
 _lock = threading.RLock()
@@ -43,9 +45,16 @@ def _strings(value):
 
 
 def _validate_model(old, mc, topic):
-    _fields(mc, _TOPIC_MODEL if topic else _MODEL)
+    _fields(mc, _TOPIC_MODEL if topic else _MODEL | {"use_desktop_key"})
+    if "use_desktop_key" in mc:
+        if (mc["use_desktop_key"] is not True or old.get("interface", mc.get("interface")) not in
+                ("openai-api", "anthropic-api") or "api_key_env" in mc or old.get("api_key_dpapi")
+                or old.get("desktop_key") or old.get("driver", "http") != "http" or old.get("allow_empty_key")):
+            raise ValueError("不支持此密钥来源")
+    if old.get("desktop_key") and "api_key_env" in mc:
+        raise ValueError("不允许改绑本机密钥")
     for key, value in mc.items():
-        if key in ("enabled", "allow_empty_key", "readonly_no_shell"):
+        if key in ("enabled", "allow_empty_key", "readonly_no_shell", "use_desktop_key"):
             if type(value) is not bool:
                 raise ValueError("开关必须是布尔值")
         elif key in ("model", "effort"):
@@ -96,6 +105,9 @@ def validate_changes(cfg, changes, *, topic=False):
                 raise ValueError("需要有效的名称或模式")
         elif key == "critique" and type(value) is not bool:
             raise ValueError("critique 必须是布尔值")
+        elif key in ("call_retries", "invalid_json_retries"):
+            if type(value) is not int or not 0 <= value <= 3:
+                raise ValueError("重试和补交次数须为 0 至 3 的整数")
         elif key in ("max_parallel", "max_calls", "critique_peers"):
             if key == "critique_peers" and value in (None, "all"):
                 continue
@@ -172,6 +184,8 @@ def public_config(cfg):
     out["models"] = {}
     for mid, mc in cfg["models"].items():
         row = {k: v for k, v in mc.items() if k in _MODEL}
+        if mc.get("desktop_key"):
+            row["use_desktop_key"] = True
         if not isinstance(row.get("api_key_env"), str) or not _ENV.fullmatch(row["api_key_env"]):
             row.pop("api_key_env", None)
         for field, value in list(row.items()):
@@ -235,7 +249,7 @@ def preview_model(cfg, *, mid, model):
         raise RequestError(400, "模型 ID 格式不正确或使用了保留名") from None
     if any(key.casefold() == mid.casefold() for key in cfg["models"]):
         raise RequestError(400, "模型 ID 已存在")
-    _fields(model, {"interface", "display", "model", "effort", "base_url", "api_key_env",
+    _fields(model, {"interface", "display", "model", "effort", "base_url", "api_key_env", "use_desktop_key",
                     "max_calls", "note", "enabled"})
     interface = model.get("interface")
     if interface not in INTERFACES or materials.redact(mid) != mid:
@@ -245,6 +259,8 @@ def preview_model(cfg, *, mid, model):
     except magpie.GatewayError:
         raise RequestError(400, "请检查接口地址，只有本机回环地址可用 HTTP") from None
     mc = dict(model)
+    if mc.pop("use_desktop_key", False):
+        mc["desktop_key"] = secrets.token_hex(16)
     if interface != "magpie":
         raw_model = mc.get("model", "")
         names = list(raw_model.values()) if isinstance(raw_model, dict) else [raw_model]
@@ -258,7 +274,7 @@ def preview_model(cfg, *, mid, model):
             raise RequestError(400, "只填基础地址，请去掉请求路径")
         if interface == "magpie":
             mc["access"] = "text"
-        elif not mc.get("api_key_env"):
+        elif not mc.get("api_key_env") and not mc.get("desktop_key"):
             raise RequestError(400, "请填写密钥环境变量名")
         _check_binding(cfg, mc)
         for kind in KINDS:
@@ -311,6 +327,10 @@ def _candidate(cfg, raw, changes):
         local["schema_version"] = 2
     for mid, mc in list(patch.get("models", {}).items()):
         old = base["models"].get(mid)
+        if mc is not None and mc.pop("use_desktop_key", False):
+            mc["desktop_key"] = secrets.token_hex(16)
+            if old and old.get("api_key_env"):
+                mc["api_key_env"] = ""
         if mc is None:
             if changes.get("chair", base.get("chair")) == mid:
                 raise ValueError("删除当前主席前须指定另一位可用大脑")

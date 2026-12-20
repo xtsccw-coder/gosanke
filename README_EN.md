@@ -22,19 +22,38 @@ gosanke is released under the [MIT License](LICENSE). You may use, modify, sell 
 
 ### Start on Windows
 
-1. On Windows 10/11 x64, **extract all of `gosanke-windows-x64.zip`** into a new writable folder. Python is included. The smaller `gosanke-source.zip` requires a local Python 3.12+ installation.
-2. Open the extracted `gosanke` folder and double-click **`Start.cmd`**. Keep the console open. If the browser does not open, copy the `http://127.0.0.1:port/` URL from the console. Press Ctrl+C in the console to stop the workbench. Background topics already started run independently.
-3. Click **Try offline demo**. No credentials or credits are needed. The sample report is in Chinese. If you already have topics, use **Getting started** in the sidebar. Choose **Open setup wizard** for APIs or **Choose roles** for installed CLIs. Start with two brains. Running a real topic may incur charges.
+**Try the source on Windows.** [Download the source ZIP](https://github.com/xtsccw-coder/gosanke/archive/refs/heads/main.zip) and extract all files to a new folder. Install [Python 3.12 or later](https://www.python.org/downloads/windows/), double-click `Start.cmd` and choose **Getting started → Try a free demo**. No API key is required.
+
+The GitHub source archive excludes desktop binaries. The MSI and portable instructions below apply to packaged builds. To build both from source, run `python tools/build_portable.py` followed by `python tools/build_msi.py` from the repository root. Look in `dist` for the output.
+
+1. On Windows 10/11 x64, run **`gosanke-setup-x64.msi`** for a per-user installation under `%LOCALAPPDATA%\Programs\gosanke`. Open gosanke from Start or the desktop. For portable use, **extract all of `gosanke-windows-x64.zip`** and double-click **`gosanke.exe`**. Both include Python.
+2. Closing the window sends it to the tray. Double-click the tray icon or launch the same copy again to restore it. Right-click the icon to see counts or quit the workbench. Background jobs continue independently. Notifications for completed topics and pending decisions omit topic content.
+3. Click **Try a free demo**. The example uses prepared answers in Chinese. No login, API key or credits are needed. If you already have topics, use **Getting started** in the sidebar.
+
+### Ask your first question
+
+Choose **Use installed tools** to select two tools you already signed in to, **Pick two from magpie** to read the local catalog on demand, or **Add an AI** for a provider key. Finding a program or a model name does not verify sign-in or credit. For a first pair, click **Review pair → Save and write a question**. Saving starts no calls. Existing setups keep their members. Check **Review participants** before starting. Starting a real discussion sends your question to the selected services and may incur charges.
+
+The desktop window needs the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). For browser mode or the smaller `gosanke-source.zip` (local Python 3.12+), use `Start.cmd`. Keep the console open and press Ctrl+C to exit. Before uninstalling the MSI through Windows Settings, quit from the tray and let jobs finish. Personal settings, update copies and topics are retained.
 
 In PowerShell, run `.\Start.cmd --check` in the extracted folder to check local files and settings or `.\Start.cmd --demo` to bypass local settings. Checks do not install software or verify logins or balances. For temporary API key variables, stop the old workbench and run `.\Start.cmd` in the same shell where you set the variables.
 
 **Manual updates and sharing** — Extract updates to a fresh folder. Back up `config.local.json` and `config.local.json.teams.json` from the old folder before migrating them. Copies can share settings and default topic history under `~/.gosanke`. Share the original ZIP. A used folder may contain private settings.
 
+### Call limits, retries and reports
+
+1. In **New topic**, set a call limit. Two brains with cross-review typically use seven calls including wrap-up. Choose seven or leave room for revisions with fourteen. When the limit is reached, the next call waits for your approval to add calls. Prices vary, so this limit cannot guarantee a maximum bill.
+2. Set **Automatic retries per request** and **Format repairs per reply** separately from 0 to 3. Both default to one. Standard discussion requests retry after a delay on connection refusal or HTTP 502, 503 or 504. Authentication failures, rate limits and client timeouts do not trigger automatic HTTP retries. A provider may have processed a failed request and may charge for another attempt. Connection failures do not automatically rerun execution tasks. A confirmed expired session may allow one extra fresh session. Every attempt counts.
+3. **Overview** shows remaining calls, retries, repairs and reported usage. Only calls with an explicit USD amount contribute to the subtotal. Check your provider for actual charges.
+4. Select **Export report** to preview a Chinese Markdown summary, copy it or save a new file in the topic folder. Unfinished topics are marked as interim reports. Raw prompts, logs and configuration are excluded. Check summaries for private information before sharing.
+
+Try **Getting started → Try a free demo → View sample report** to preview and copy a sample without a key or a new history entry.
+
 ### Automatic updates
 
-In the Windows x64 portable edition, open **Settings → Updates**. Automatic updates are off by default. Use **Check for updates** for a one-time check and choose whether to download. **Turn on** enables background checks at workbench startup, at most once per 24 hours, and downloads newer stable releases automatically. Checks use this project's [GitHub Releases](https://github.com/xtsccw-coder/gosanke/releases) without uploading credentials, settings or topics. A private repository or missing release may show as unavailable.
+In the Windows x64 desktop or portable edition, open **Settings → Updates**. Automatic updates are off by default. Use **Check for updates** for a one-time check and choose whether to download. **Turn on** enables background checks at workbench startup, at most once per 24 hours, and downloads newer stable releases automatically. Checks use this project's [GitHub Releases](https://github.com/xtsccw-coder/gosanke/releases) without uploading credentials, settings or topics. A private repository or missing release may show as unavailable.
 
-When **Restart** appears, save drafts, close the workbench and double-click the **original** `Start.cmd`. The updater checks size, SHA-256, version and startup with your existing settings. Versions live side by side under `.gosanke-updates`. Settings, teams and topics stay in place. Existing background jobs continue. Let them finish before switching to avoid opening a topic with two versions.
+When **Restart** appears, save drafts, quit from the tray and reopen the original shortcut or `gosanke.exe`. In browser mode, close the original console and rerun `Start.cmd`. The updater checks size, SHA-256, version and startup with your existing settings. Versions live side by side under `.gosanke-updates`. Settings, teams and topics stay in place. Existing background jobs continue. Let them finish before switching to avoid opening a topic with two versions.
 
 - **Cancel switch** discards a pending switch. After switching, choose the previous version on the same page and restart to roll back. Both actions turn off automatic updates. Rolling back does not undo changes to settings or project files.
 - Network or verification failures leave the current version in place. A failed startup check restores the working version and disables automatic updates. To recover from a damaged update folder, close all processes, rename the folder as a backup and launch the original version. Retained versions consume disk space.
@@ -160,7 +179,7 @@ Checks apply to magpie and unofficial API relays. Official `agy` and direct HTTP
 {"risk":{"block":["gemini","google","antigravity","vertex","^auto/","^openai/"]}}
 ```
 
-Use an environment variable name in `api_key_env` or a Windows DPAPI file in `api_key_dpapi` created with `tools/save-key.ps1`. Keep actual keys out of JSON, URLs and briefs. Plain HTTP is limited to loopback. Claude CLI clears inherited Claude and Anthropic variables and supports an explicit `oauth_token_dpapi`. Failed Codex calls may trigger a bounded, read-only check of the session log tail.
+Choose one source per member. Use [Windows storage](#desktop-keys-and-connection-checks), an environment variable name in `api_key_env` or a DPAPI file in `api_key_dpapi` created with `tools/save-key.ps1`. Keep actual keys out of JSON, URLs and briefs. Plain HTTP is limited to loopback. Claude CLI clears inherited Claude and Anthropic variables and supports an explicit `oauth_token_dpapi`. Failed Codex calls may trigger a bounded, read-only check of the session log tail.
 
 ## Local workbench
 
@@ -171,6 +190,14 @@ Run `gosanke web` or the installed `gosanke-observer` launcher. Use `--browser` 
 3. **Topic settings** shows the frozen snapshot, current defaults and effective values read-only. Check a pending plan or actual changes before approving, rejecting with feedback or answering. Choose whether to resume. Refresh if the decision is stale or the launch result is unclear.
 
 The server binds only to `127.0.0.1`. Writes require the expected Host, same-origin Origin, a 256-bit random token and allowed actions and fields. Decisions carry a `pending_id`. Writes are deduplicated, CLI and web launches share a lock, and operations go to `audit.jsonl`. The UI cannot inject scripts, replace executables or redirect an existing key to a new endpoint. Keep the port private and grant tools only in trusted projects.
+
+### Desktop keys and connection checks
+
+Open `gosanke.exe` and choose **Settings → Models & effort → Add model**. For OpenAI or Anthropic HTTP models, select Windows storage. Save the model first. In **Connections**, choose **Enter key** and check the full service address in the separate Windows prompt. You can replace or remove the key there. Switching from an environment variable requires entering a key again and leaves the variable intact.
+
+**Check locally** checks configuration and the key source. **Check catalog** authenticates with the saved provider to request model IDs without sending a topic. Some providers omit this endpoint. Catalog access does not prove generation access, pricing or remaining credit. For CLI models, Claude Code and direct Codex check sign-in. Codex scripts check the tools. Antigravity verifies signature and version. magpie checks the default selection against its catalog.
+
+Windows DPAPI protects each key under the current user. Encrypted files live in `~/.gosanke/keys/desktop`. Settings and snapshots contain a random reference bound to the provider interface and endpoint. Other programs running as the same user may still decrypt the data. Re-enter keys after moving to a different user or computer. Removing a key affects topics using that reference and does not revoke it at the provider. Uninstalling leaves keys intact. Browser, source and isolated modes do not provide the Windows prompt.
 
 ### Add a model in the workbench
 

@@ -59,6 +59,8 @@ pre code,#rail code,.cmd code {padding:0;background:none}
 #sidebar {display:flex;flex-direction:column;border-right:var(--border)}
 #brand,#foot a,#conn {display:flex;align-items:center;gap:8px}
 #brand {padding:20px 16px 16px;font-size:var(--xl);letter-spacing:-.5px}
+#brand b {font-size:var(--lg);line-height:1.3}
+#brand small {display:block;margin-top:2px;font-weight:400;letter-spacing:0}
 #tools {padding:0 16px}
 #tools a {width:100%}
 .search {display:flex;align-items:center;gap:8px;color:var(--muted);margin-top:12px;border:1px solid var(--edge);background:var(--surface);border-radius:var(--r);padding:0 10px}
@@ -86,7 +88,10 @@ main {grid-column:2;grid-row:1;display:flex;flex-direction:column;min-width:0;po
 #head {padding:20px 28px 0;border-bottom:var(--border)}
 .headline h1 {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .headline {padding-bottom:8px}
-.meta {color:var(--muted);font-size:var(--sm);gap:16px}
+.meta {color:var(--muted);font-size:var(--sm);gap:6px 16px;flex-wrap:wrap}
+.usageSummary {display:grid;gap:4px;margin:8px 0;font-size:var(--sm)}
+#reportBody {white-space:pre-wrap;overflow-wrap:anywhere}
+#budgetHint small {margin:5px 0 0}
 .meta button,.state {flex:none;display:inline-flex;align-items:center;gap:6px;font-size:var(--sm);font-weight:600}
 .mobile {display:none}
 nav.tabs,.flow {gap:24px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
@@ -189,6 +194,12 @@ td .avatar {flex:none}
 .welcomeOptions .box {display:flex;flex-direction:column;align-items:flex-start;margin-bottom:0}
 .welcomeOptions .box h3 {font-size:var(--lg);margin:0}
 .welcomeOptions p {flex:1;margin-bottom:16px;color:var(--muted)}
+.welcomeOptions small {margin-top:12px}
+.welcomeCost {color:var(--muted);font-size:var(--sm);margin:14px 0 20px}
+.welcome .welcomeHelp {padding:14px 20px}
+.welcomeHelp summary {cursor:pointer;font-weight:600}
+.welcomeHelp p {margin:12px 0}
+.welcomeOptions .btn,.welcomeOptions .primary {white-space:normal;text-align:center}
 .welcomeChecks {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:16px 0}
 .welcomeChecks b {font-weight:600}
 .welcome .ready>.row+small {margin-top:8px}
@@ -336,6 +347,16 @@ dd {margin:0}
 
 .workspace td:first-child .muted,.compose td:first-child .muted {display:block}
 #config td:last-child {width:92px}
+#config td:has(.connectionActions) {width:36%;min-width:174px}
+#config .connectionActions {flex-wrap:wrap;gap:8px 12px}
+#config .connectionActions button {white-space:nowrap}
+@media(max-width:700px) {
+  #config .table:has(.connectionActions) :is(table,tbody,tr,td) {display:block;width:100%;min-width:0}
+  #config .table:has(.connectionActions) thead {display:none}
+  #config .table:has(.connectionActions) td {border:0;padding:4px 12px}
+  #config .table:has(.connectionActions) tr {padding:10px 0;border-bottom:var(--border)}
+  #config .table:has(.connectionActions) td:first-child {font-weight:600}
+}
 #config .table button {overflow-wrap:anywhere}
 
 /* 导航、筛选和长文阅读 */

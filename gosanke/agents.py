@@ -874,7 +874,7 @@ class ClaudeCodeGatewayRunner(Member):
             usage.update(model=model, resolved_model=model)
             if engine == "text":
                 start = time.monotonic()
-                text = magpie.generate(self.cfg, model, spec.prompt, self.timeout(spec.kind))
+                text = magpie.generate(self.cfg, model, spec.prompt, self.timeout(spec.kind), usage=usage)
                 result = CallResult(True, text=text, elapsed=time.monotonic() - start, fresh_session=True)
             elif engine == "script":
                 from .labor import run_script
@@ -885,7 +885,7 @@ class ClaudeCodeGatewayRunner(Member):
             result.usage.update(usage)
             return result
         except magpie.GatewayError as e:
-            return CallResult(False, error=str(e), retryable=False, usage=usage)
+            return CallResult(False, error=str(e), retryable=e.retryable, usage=usage)
         except (OSError, ValueError, TypeError):
             return CallResult(False, error="网关启动失败或配置无效", retryable=False, usage=usage)
 
@@ -934,7 +934,7 @@ class _APIMember(Member):
             result.usage.update(usage)
             return result
         except magpie.GatewayError as e:
-            return CallResult(False, error=str(e), usage=usage, retryable=False)
+            return CallResult(False, error=str(e), usage=usage, retryable=e.retryable)
         except (OSError, ValueError, TypeError, KeyError, OverflowError):
             return CallResult(False, error="API 配置无效或请求失败", usage=usage, retryable=False)
 

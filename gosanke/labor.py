@@ -181,7 +181,7 @@ def run_script(w: dict, spec: CallSpec, mid: str, mode: str, read_timeout: int) 
         cmd += ["-Effort", effort]
     r = run_process(cmd, cwd=spec.cwd, timeout=timeout + 300)
     # 脚本诊断可能回显密钥。只提取脱敏后的交付与工具记录，不复制原始 stdout/stderr。
-    key = magpie.api_key(w) if w.get("api_key_env") or w.get("api_key_dpapi") else ""
+    key = magpie.api_key(w) if w.get("api_key_env") or w.get("api_key_dpapi") or w.get("desktop_key") else ""
     out = magpie.redact(r.stdout, key)
     sid = re.search(r"^会话ID:\s*(\S*)", out, re.M)
     text = out.split("----- 模型汇报 -----", 1)[1].strip() if "----- 模型汇报 -----" in out else ""

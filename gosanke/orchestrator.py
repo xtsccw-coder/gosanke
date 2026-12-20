@@ -11,6 +11,7 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 import traceback
 from collections import ChainMap
 from collections.abc import Mapping
@@ -18,7 +19,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import magpie, materials, snapshot
+from . import magpie, materials, reports, snapshot
 from .agents import CallResult, CallSpec, Member, make_members
 from .config import config_changes, config_summary, per_kind
 from .labor import LaborMember, LaborPool
@@ -284,7 +285,7 @@ class Orchestrator:
             self.save()
 
     def count_call(self, m: str, *, key="", path: Path | None = None, labor_phase: str | None = None,
-                   active: dict | None = None, request: dict | None = None, fix: int = 0) -> None:
+                   active: dict | None = None, request: dict | None = None, fix: int = 0, retry: int = 0) -> dict:
         """扣次、全局唯一尝试号和现场一次落盘，之后才允许调用适配器。"""
         with self.mutex:
             m = self.canonical(m) or m
@@ -303,8 +304,8 @@ class Orchestrator:
             c["total"] += 1
             c["members"][m] = used + 1
             seq = c["total"]
-            self.st.setdefault("call_attempts", []).append(
-                {"n": seq, "member": m, "key": key, "file": str(path or ""), "fix": fix, "labor_phase": labor_phase})
+            attempt = dict(n=seq, member=m, key=key, file=str(path or ""), fix=fix, retry=retry, labor_phase=labor_phase)
+            self.st.setdefault("call_attempts", []).append(attempt)
             if request is not None:
                 request["attempt"] = seq
                 self.st["labor"].append(request)
@@ -316,6 +317,14 @@ class Orchestrator:
                 active["call_attempt"] = seq
                 self.st["active_execution"] = active
             self.save()
+            return attempt
+
+    def _metered_call(self, attempt: dict, member: Member, spec: CallSpec) -> CallResult:
+        result = self._call_member(member, spec)
+        with self.mutex:
+            attempt["meter"] = reports.meter(result.usage)
+            self.save()
+        return result
 
     def human_block(self) -> str:
         items = self.st.get("human_inputs") or []
@@ -595,7 +604,8 @@ class Orchestrator:
                 prompt_file = out_file.with_suffix(".prompt.md")
                 prompt_file.write_text(prompt, encoding="utf-8")
                 try:
-                    self.count_call(m, key=key, path=out_file, labor_phase=labor_phase, active=active)
+                    attempt = self.count_call(m, key=key, path=out_file, labor_phase=labor_phase,
+                                              active=active, retry=i - 1)
                 except MemberBudget as e:
                     self.mark_absent(m, str(e))
                     self.record(key, m, phase, False, None, out_file, elapsed, error=str(e))
@@ -605,7 +615,7 @@ class Orchestrator:
             resumed = bool(session)
             spec = self._spec(m, key, phase, prompt, prompt_file, out_file, session, out_file.stem, task_id=tid)
             spec.resolved_model = locked
-            result = self._call_member(member, spec)
+            result = self._metered_call(attempt, member, spec)
             locked = result.usage.get("resolved_model", locked)
             elapsed += result.elapsed
             session = self._session_result(scope, result, session)
@@ -626,6 +636,8 @@ class Orchestrator:
                     self.save()
                 tries += 1
                 fresh_retry = True
+            if i < tries and self.registry.models[m].interface in ("openai-api", "anthropic-api", "magpie"):
+                time.sleep(min(8, 2 ** min(i - 1, 3)))
             session = None  # 重试一律新开会话
         if not result.ok:
             self.mark_absent(m, f"{PHASE_INFO[phase]['name']}时调用失败：{result.error[:300]}")
@@ -679,8 +691,8 @@ class Orchestrator:
             fix_file = fix_out.with_suffix(".prompt.md")
             fix_file.write_text(fix_prompt, encoding="utf-8")
             try:
-                self.count_call(m, key=key, path=fix_out, labor_phase=labor_phase, fix=fixes,
-                                active=active if phase == "execute" else None)
+                attempt = self.count_call(m, key=key, path=fix_out, labor_phase=labor_phase, fix=fixes,
+                                          active=active if phase == "execute" else None)
             except BudgetExceeded:
                 if scope is None or (stdout and locked and phase != "execute"):
                     pending = dict(key=key, member=m, stage="fix", file=str(draft), elapsed=elapsed,
@@ -699,7 +711,7 @@ class Orchestrator:
             spec = self._spec(m, key, phase, fix_prompt, fix_file, fix_out, session, fix_out.stem, task_id=tid)
             spec.is_fix = True
             spec.resolved_model = locked
-            r2 = self._call_member(member, spec)
+            r2 = self._metered_call(attempt, member, spec)
             elapsed += r2.elapsed
             session = self._session_result(scope, r2, session)
             if not r2.ok and not r2.retryable:
@@ -1195,9 +1207,9 @@ class Orchestrator:
                 spec.phase = "assist_read"
             label = mid.removeprefix("labor:")
             with self.readonly_check(f"只读力工 L{n}"):
-                self.count_call(mid, key=spec.key, path=f, labor_phase=phase, request=entry)
+                attempt = self.count_call(mid, key=spec.key, path=f, labor_phase=phase, request=entry)
                 self.log(f"力工 {label} · 资料：开始（L{n}，{r['kind']}）")
-                res = self._call_member(self.runners[mid], spec)
+                res = self._metered_call(attempt, self.runners[mid], spec)
             ok, text, model, err = res.ok, res.text, (res.usage or {}).get("model", ""), res.error
             f.write_text(f"# 力工 L{n}\n\n- 请求方：{self.disp(m)}（{phase}）\n- 理由：{r['why'] or '（没写）'}\n"
                          f"- 方式：{r['kind']} | 力工：{r['worker'] or '默认'} | 模型：{model or '?'} | "
@@ -2050,9 +2062,10 @@ class Orchestrator:
 
     def usage_line(self) -> str:
         c = self.st["counters"]
-        cost = sum(float((r.get("usage") or {}).get("total_cost_usd") or 0) for r in self.st["results"].values())
+        usage = reports.usage(self.st)
         per = "，".join(f"{self.disp(m)} {n} 次" for m, n in c["members"].items())
-        return f"共 {c['total']} 次（{per}）" + (f"；Claude 折算 ${cost:.2f}" if cost else "")
+        return f"共 {c['total']} 次（{per}）" + (f"，已报价 {usage['priced']} 次，折算 ${usage['usd']:.4f}"
+                                               if usage["priced"] else "")
 
     # ================================================================ 主循环
     def run(self) -> str:
