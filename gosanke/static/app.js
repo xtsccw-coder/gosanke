@@ -592,7 +592,9 @@
     $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1 title="${esc(v.title)}">${esc(v.title)}</h1>${gap}
       ${state}${ib("overview","right",L("运行概况","Overview"))}</div>
       <div class="meta"><span>${esc(meta.join("  ·  "))}</span>${button("flow",L("流程","Stages"),"link",`aria-expanded="${S.flow}"`,S.flow?"up":"down")}
-        ${button("reportPreview",L("导出报告","Export report"),"link","","brief")}</div>
+        ${button("reportPreview",L("导出报告","Export report"),"link","","brief")}
+        ${v.phase==="done"&&v.results.some(r=>r.key==="finalize"&&r.ok&&r.summary.trim())?
+          button("followUp",L("接着问","Follow up"),"link","","talk"):""}</div>
       ${S.flow?`<nav class="flow">${flow}</nav>`:""}
       <nav class="tabs">${tabs.map(k=>`<a class="${S.tab===k?"active":""}" href="${tabLink(v,k)}">${icon(k)}${T("tab_"+k)}</a>`).join("")}</nav>`;
     document.title=v.title+" · gosanke";
@@ -608,6 +610,24 @@
       ${u.priced?muted(L(`${u.priced} 次提供费用，合计约 $`,`${u.priced} priced calls, approx. $`)+Number(u.usd).toFixed(6)+" USD"):""}
       ${missing?muted(L(`${missing} 次暂无费用数据，请以服务商账单为准。`,`${missing} calls without pricing. Check your provider’s bill.`)):""}
       ${u.legacy?muted(L("旧记录仅统计留存的回复。","Only retained replies are available for older topics.")):""}</div>`;
+  }
+  let nextQuestion=null;
+  async function followUp(v) {
+    const seq=S.route;
+    const data=await post("topics/follow-up",{name:v.name,state_revision:v.state_revision});
+    if (seq!==S.route) return;
+    showDialog(L("接着上次的结论问","Follow up on the conclusion"),
+      `<small>${L("先删去不想分享的内容。新议题采用当前阵容，只讨论，不继承旧会话或项目权限。你需要重新选择项目目录。","Remove private details first. The new discussion uses your current team, without previous sessions or project permissions. Choose a folder again.")}</small>
+      <label>${L("带入的摘要（可编辑或清空）","Context to include (edit or clear)")}<textarea id="followContext" rows="6" maxlength="5000">${esc(data.excerpt)}</textarea></label>
+      <label>${L("这次想问什么？","What would you like to ask?")}<textarea id="followQuestion" rows="3" maxlength="10000" required></textarea></label>`,
+      button("cancel",no(),"btn")+gap+button("followDraft",L("生成草稿，不调用 AI","Prepare draft without calling AI"),"primary",attr(data.title)));
+    $("#followQuestion").focus();
+  }
+  function followDraft(title) {
+    const question=val("followQuestion"), context=val("followContext");
+    if (!question) throw Error(L("请先写下新问题。","Enter a new question."));
+    nextQuestion={title,brief_text:context?context+"\n\n"+L("本次问题","New question")+"\n"+question:question};
+    modal.close(); location.hash="new";
   }
   async function previewReport(v) {
     const seq=S.route, data=await api("/api/v1/topics/"+enc(v.name)+"/report");
@@ -2184,6 +2204,8 @@
     const seq=++S.route, hash=location.hash.slice(1);
     const args=new URLSearchParams(hash);
     const previous=S.page;
+    const carry=hash==="new"&&previous==="topic"?nextQuestion:null;
+    nextQuestion=null;
     const tab=hash.split("/")[1];
     const name=args.get("topic")||S.topics[0]?.name||"";
     const next=hash.startsWith("settings/")||hash==="settings"?"settings":hash==="new"?"new":
@@ -2215,7 +2237,10 @@
         teams=null; undoTeam=null;
         if (!saved.read_only) reloadTeams();
         draft.chair_fallback??=[]; projects=data[2]?.projects||[];
-        if (creating()) form={title:"",project_dir:"",brief_text:"",start:false};
+        if (creating()) {
+          form={title:"",project_dir:"",brief_text:"",start:false,...carry};
+          if (carry) draft.mode="discuss";
+        }
       }
       if (creating()) newPage(); else settingsPage();
       if (hash==="settings/models/add") {
@@ -2339,6 +2364,8 @@
         $("#max_calls").value=roundCalls()*Number(value);
         return changeConfig($("#max_calls"));
       case "reportPreview": return previewReport(v);
+      case "followUp": return followUp(v);
+      case "followDraft": return followDraft(value);
       case "performance": dismiss(); return performanceDialog(v);
       case "reportSave": return saveReport(v,value);
       case "copyReport":

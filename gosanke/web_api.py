@@ -29,7 +29,7 @@ _ACTION = re.compile(r"topics/([^/]+)/(start|approve|reject|answer|skip|revive|c
 _CONNECTION = re.compile(r"connections/([^/]+)/(check|refresh|verify)")
 _TEAM_WRITES = {"settings/teams/save", "settings/teams/delete"}
 _MUTATIONS = {"settings/save", "topics"} | _TEAM_WRITES
-_POST = _MUTATIONS | {"session/exchange", "credentials/manage", "updates", "welcome", "demo", "settings/preview", "settings/backups", "settings/restore-preview", "models/validate",
+_POST = _MUTATIONS | {"session/exchange", "credentials/manage", "updates", "welcome", "demo", "topics/follow-up", "settings/preview", "settings/backups", "settings/restore-preview", "models/validate",
                       "models/preview", "models/magpie", "projects/validate", "topics/preview", "settings/teams", "settings/teams/resolve"}
 
 
@@ -632,6 +632,13 @@ class Workbench:
         if match:
             _only(data, set())
             return _connection(self.config_snapshot(), match[1], match[2])
+        if route == "topics/follow-up":
+            _only(data, {"name", "state_revision"}, {"name", "state_revision"})
+            t = self.topic(data["name"])
+            state = t.load_state()
+            if services.actions(t, state=state)["state_revision"] != data["state_revision"]:
+                raise Conflict()
+            return reports.follow_up(state)
         if route == "topics/preview":
             return self.preview(data)
         with self.lock:

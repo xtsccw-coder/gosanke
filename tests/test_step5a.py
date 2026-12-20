@@ -127,6 +127,30 @@ class Workbench(unittest.TestCase):
                                                     changes={key: value}), status=400)
         self.post("settings/preview", dict(base_revision=info["base_revision"], changes=over))
 
+    def test_follow_up_only_returns_completed_summary_without_session_or_files(self):
+        t = self.topic()
+        state = t.load_state()
+        def request():
+            return dict(name=t.dir.name, state_revision=services.actions(t)["state_revision"])
+        route = "topics/follow-up"
+        old = request()
+        self.post(route, old, status=400)
+        state.update(phase="done", outcome="partial", sessions=dict(codex=SECRET),
+                     results=dict(finalize=dict(ok=True, summary="请复核价格 api_key="+SECRET, raw=SECRET,
+                                                data=dict(followups=["验证缓存"]*8)), other=dict(summary=BRIEF)))
+        t.save_state(state)
+        self.post(route, old, status=409)
+        self.post(route, request(), status=403, **{"X-Gosanke-Token": None})
+        self.post(route, {**request(), "path": SECRET}, status=400)
+        data = self.post(route, request())
+        self.assertEqual(set(data), {"ok", "title", "excerpt"})
+        self.assertIn("未完全成功", data["excerpt"])
+        self.assertEqual(data["excerpt"].count("验证缓存"), 5)
+        for sentinel in (SECRET, BRIEF, str(self.project)):
+            self.assertNotIn(sentinel, str(data))
+        self.assertEqual(state, t.load_state())
+        self.assertEqual(len(self.server.topics()), 1)
+
     def test_report_preview_privacy_and_idempotent_save(self):
         t = self.topic()
         path = "topics/" + urllib.parse.quote(t.dir.name) + "/report"

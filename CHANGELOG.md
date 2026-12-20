@@ -1,3 +1,9 @@
+# gosanke v0.5.4 · 接着上次的结论问
+
+完成的议题可摘取收尾摘要和后续建议，编辑或清空后再追问。新草稿只讨论，不自动启动，不沿用旧项目目录、会话和权限。
+
+Start a new discussion from an editable conclusion and follow-ups. The draft never auto-starts or inherits previous sessions, project folders or permissions.
+
 # gosanke v0.5.3 · 按议题查看成员表现
 
 运行概况和报告显示成员成功返回次数、平均耗时、用量与已报价费用。旧版和未完成的调用按未知处理，不参与成功率计算。
