@@ -1,3 +1,9 @@
+# gosanke v0.5.6 · 找回商店版 Codex，首次组队支持多人
+
+修复从 Windows 桌面启动时漏掉 Microsoft Store 版 Codex 的问题。首次组队可多选并指定主持人，检测到御三家时预选三位。已保存的阵容也能单独加入漏选的本机工具，无需重置设置。
+
+Detect the Microsoft Store installation of Codex even when it is outside PATH. Choose two or more participants and a chair during setup. When all three default CLIs are detected, all three are preselected. Add missing tools to an existing team without resetting it.
+
 # gosanke v0.5.5 · 从本机 Ollama 选模型
 
 在上手指南选两个 Ollama 型号快速组队，或从设置里按具体型号混搭其他成员。向导按需读本机目录，无需密钥，不下载模型。请核对实际运行位置。v0.5.1 至 v0.5.4 是分步开发记录，全部改动随 v0.5.5 一次发布。

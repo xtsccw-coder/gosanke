@@ -2078,19 +2078,22 @@
     } catch { connection(false); }
     finally {S.polling=false;}
   }
-  let firstUse, pairPreview;
+  let firstUse, starterPreview;
+  const trio=["claude","codex","antigravity"];
   function welcomePage(w) {
     firstUse=w;
-    pairPreview=null;
+    starterPreview=null;
     const found=L("已找到","Found"),missing=L("未找到","Not found");
     const names={"claude-cli":"Claude Code","codex-cli":"Codex","agy":"Antigravity"};
     const tools=Object.entries(w.tools).filter(([,ok])=>ok).map(([id])=>({id,label:names[w.tool_types[id]]||id}));
+    const additions=tools.filter(t=>!w.brains.includes(t.id));
     const installed=tools.map(t=>t.label).join(L("、",", "));
     const checks=[
       ["Python",w.python,true],
       [L("保存讨论记录","Save discussions"),w.records_writable?L("可以保存","Ready"):L("请检查文件夹权限","Check folder permissions"),w.records_writable],
       ["PowerShell",w.powershell?found:missing,w.powershell],
-      [L("Git（可选）","Git (optional)"),w.git?found:missing,w.git]
+      [L("Git（可选）","Git (optional)"),w.git?found:missing,w.git],
+      ...Object.entries(w.tools).map(([id,ok])=>[names[w.tool_types[id]]||id,ok?found:missing,ok])
     ];
     const help=L("我没有密钥，能用吗？","Can I use it without a key?");
     const fresh=!w.read_only&&!w.configured;
@@ -2104,14 +2107,16 @@
           ${muted(L("用书店改价的例子看完整讨论。无需账号、密钥或联网，不花额度。","See a bookstore example. No account, key, network or credits needed."))}</div></section>
       <div class="row"><h2>${L("想讨论自己的问题？","Have a question of your own?")}</h2>${gap}${button("welcomeRefresh",L("重新检查这台电脑","Check this computer again"),"link")}</div>
       ${w.configured?`<section class="box"><h3>${L("已保存的讨论成员","Saved participants")}</h3><p>${esc(w.brains.map(id=>w.member_names[id]||id).join(", ")||"—")}</p>
-        <div class="row"><a class="primary" href="#new">${newLabel()}</a>${localLink}</div></section>`:""}
+        <div class="row"><a class="primary" href="#new">${newLabel()}</a>${localLink}</div>
+        ${!w.read_only&&additions.length?`<div class="row startRow">${additions.map(t=>
+          button("addInstalled",L(`把 ${t.label} 加入讨论`,`Add ${t.label} to discussions`),"btn",attr(t.id),"add")).join("")}</div>`:""}</section>`:""}
       <div class="welcomeOptions">
         <section class="box"><h3>${help}</h3>
-          <p>${esc(installed?L("找到了 "+installed+"。如果已登录其中两款，可以直接组队，不用另买密钥。","Found "+installed+" on this computer. Use tools you’ve signed in to."):L("没找到常用的 AI 工具。可以先免费试用，也可以查看这台电脑上的 magpie。","No common AI tools found. Try the free demo or check for a local magpie service."))}</p>
+          <p>${esc(installed?L("找到了 "+installed+"。请选择已登录的工具，建议先用 2～3 位。","Found "+installed+". Choose tools you’ve signed in to. Start with 2–3."):L("没找到常用的 AI 工具。可以先看免费演示，或从本机目录选模型。","No common AI tools found. Try the demo or select models from a local catalog."))}</p>
           ${w.read_only?muted(L("只读模式，可以先体验演示。","Try the demo in read-only mode.")):`<div class="row">
-            ${fresh&&tools.length>=2?button("starterPair",L("用已安装的 AI 组队","Use installed tools"),"btn",attr("local")):!w.configured&&tools.length?localLink:""}
-            ${fresh?button("starterPair",L("从 magpie 选两位 AI","Pick two from magpie"),w.magpie_listener?"primary":"btn",attr("magpie")):`<a href="#settings/models/magpie" class="btn">${L("从 magpie 选型号","Choose magpie models")}</a>`}
-            ${fresh?button("starterPair",L("从 Ollama 选两位 AI","Pick two from Ollama"),"btn",attr("ollama")):`<a href="#settings/models/ollama" class="btn">${L("从 Ollama 选型号","Choose Ollama models")}</a>`}
+            ${fresh&&tools.length>=2?button("starterTeam",L("用已安装的 AI 组队","Use installed tools"),"primary",attr("local")):!w.configured&&tools.length?localLink:""}
+            ${fresh?button("starterTeam",L("从 magpie 选型号","Choose magpie models"),"btn",attr("magpie")):`<a href="#settings/models/magpie" class="btn">${L("从 magpie 选型号","Choose magpie models")}</a>`}
+            ${fresh?button("starterTeam",L("从 Ollama 选型号","Choose Ollama models"),"btn",attr("ollama")):`<a href="#settings/models/ollama" class="btn">${L("从 Ollama 选型号","Choose Ollama models")}</a>`}
           </div>`}
           <small>${w.magpie_listener?L("这台电脑可能开着 magpie。点上面的按钮，就能看看有哪些 AI 可选。","The usual magpie port is open. Click to check the local catalog."):L("magpie 是可选的本机工具，可以通过它选择不同的 AI。","magpie is an optional local tool that offers several AI models.")}</small></section>
         <section class="box"><h3>${L("我有服务商给的密钥","I have an API key")}</h3>
@@ -2126,15 +2131,15 @@
         <a href="#settings/roles">${L("查看成员与分工","View roles and members")}</a></details>
       <details class="box welcomeHelp"><summary>${L("查看电脑检查结果","Technical checks")}</summary>
         <div class="welcomeChecks">${checks.map(([label,value,ok])=>`<div><small>${label}</small><b class="${ok?"ok":"warn"}">${esc(value)}</b></div>`).join("")}</div>
-        <small>${L("仅查看常用程序路径和本机端口。未检查登录、余额或模型能否回答。","Only common program paths and the local port are checked. Login, credit and model responses are unverified.")}</small></details>
+        <small>${L("仅检查程序路径、商店安装记录和本机端口。请到「设置 → 接口与连接」单独检查登录。","Only program paths, Store registrations and local ports are checked. See Settings → Connections to check sign-in.")}</small></details>
     </div>`;
   }
-  async function starterPair(source) {
+  async function starterTeam(source) {
     const seq=S.route, info=firstUse;
     if (S.page!=="welcome"||info.configured||info.read_only) return;
     const ollama=source==="ollama", gateway=source==="magpie"||ollama;
-    showDialog(L("选两位 AI 讨论","Pick two AIs"),`<p id="pairLoading" role="status">${T("loading")}</p>`);
-    const loading=$("#pairLoading");
+    showDialog(L("选择讨论成员","Choose participants"),`<p id="teamLoading" role="status">${T("loading")}</p>`);
+    const loading=$("#teamLoading");
     const active=()=>seq===S.route&&modal.open&&loading.isConnected;
     let data, catalog;
     try {
@@ -2153,29 +2158,57 @@
       return;
     }
     const choices=gateway?catalog.entries.filter(x=>!x.blocked&&!x.risks.length&&!/^(auto|openai)\/|gemini|google|antigravity|vertex/i.test(x.model)).map(x=>({label:x.model})):
-      Object.entries(info.tools).filter(([,ok])=>ok).map(([id])=>({id,label:providers()[info.tool_types[id]][0]}));
+      Object.entries(info.tools).filter(([,ok])=>ok).map(([id])=>{
+        const tool=providers()[info.tool_types[id]][0];
+        return {id,label:trio.includes(id)?tool:tool+" · "+(data.settings.models[id]?.display||id)};
+      });
     if (choices.length<2) {
       loading.textContent=ollama?L("快速组队需要两个可用的文字型号。如果只有一个，可在「设置 → 模型与强度 → 添加模型」将它和其他 AI 搭配。","Two text models are needed here. Add a single model under Settings → Models & effort → Add model to pair it with another AI."):
         L("还没找到两位合适的 AI。可以先免费体验，或者到设置里添加其他型号。","Fewer than two choices found. Try the free demo or add more models in Settings.");
       return;
     }
     const preferred=["workbuddy/deepseek-v4.1-flash","workbuddy/kimi-k3.1-pro"];
-    const order=[...new Set([...preferred.map(m=>choices.findIndex(c=>c.label===m)),...choices.keys()])].filter(i=>i>=0);
-    const picks=order.slice(0,2);
-    const options=Object.fromEntries([["",L("请选择","Choose a model")],...choices.map((c,i)=>[i,c.label])]);
-    const picker=(id,title,i)=>select(id,title,picks[i]>=0?String(picks[i]):"",options);
-    firstUse.pair={choices,revision:data.base_revision,models:data.settings.models,ollama};
-    showDialog(L("选两位 AI 讨论","Pick two AIs"),`<p>${L("两位都会出主意，第一位负责整理结论。你可以在下面换人。","Both propose ideas. The first combines them into a conclusion. Change either choice below.")}</p>
-      ${picker("pairA",L("第一位 · 主持讨论","First AI · Chair"),0)}
-      ${picker("pairB",L("第二位 · 检查方案","Second AI · Reviewer"),1)}
-      ${ollama?`<p>${ollamaNote()}</p>`:""}
-      <small>${gateway?L("这里只列出没有触发风险提示的具体型号。选择时请看完整线路名。只读了本机名单，还没有试用这些模型。","Only exact model routes without risk flags are shown. Listing a route does not verify that it works."):L("只选自己已登录的工具。已安装不代表账号有额度。","Choose tools you’ve signed in to. Installation does not guarantee credit.")}</small>`,
-      button("cancel",back(),"btn")+gap+button("pairReview",L("核对这两位","Review pair"),"primary"));
+    const hasTrio=!gateway&&trio.every(id=>choices.some(c=>c.id===id));
+    const ordered=[...new Set([...preferred.map(m=>choices.findIndex(c=>c.label===m)),...choices.keys()])].filter(i=>i>=0);
+    const picks=hasTrio?trio.map(id=>choices.findIndex(c=>c.id===id)):ordered.slice(0,2);
+    const leader=choices.findIndex(c=>c.id===data.settings.chair);
+    firstUse.selection={choices,revision:data.base_revision,models:data.settings.models,ollama,gateway,hasTrio,
+      critique:data.settings.critique!==false,picks,chair:picks.includes(leader)?leader:picks[0]};
+    showStarter();
   }
-  async function reviewPair() {
-    const state=firstUse.pair, a=val("pairA"), b=val("pairB");
-    if (!a||!b||a===b) throw Error(L("请选择两位不同的 AI。","Choose two different AIs."));
-    const selected=[state.choices[a],state.choices[b]];
+  function showStarter() {
+    const {choices,picks,chair,gateway,ollama,hasTrio}=firstUse.selection;
+    starterPreview=null;
+    showDialog(L("选择讨论成员","Choose participants"),
+      `<p>${L("至少选 2 位，建议先用 2～3 位。主持人也参与讨论，负责整理结论。","Pick at least two. We recommend 2–3. The chair also participates and summarizes the discussion.")}</p>
+      ${hasTrio?`<div class="row">${button("starterTrio",L("选用御三家","Select the trio"),"btn")}${muted("Claude Code · Codex · Antigravity")}</div>`:""}
+      ${choices.length>6?input("starterSearch",L("搜索型号","Search models"),"",'type="search"'):""}
+      <div id="starterChoices">${choices.map((c,i)=>check("starter"+i,c.label,picks.includes(i),`data-index="${i}"`)).join("")}</div>
+      <div class="row" id="starterCount" aria-live="polite"></div>
+      <label>${L("主持人","Chair")}<select id="starterChair"></select></label>
+      ${ollama?`<p>${ollamaNote()}</p>`:""}
+      <small>${gateway?L("这里只列出未触发风险提示的具体型号。请核对完整线路名，名单不代表可用额度。","Only exact model routes without risk flags are shown. The catalog does not confirm availability."):L("请只选自己已登录的工具。找到程序不代表已经登录或有可用额度。","Choose tools you’ve signed in to. Installation does not guarantee sign-in or credit.")}</small>`,
+      button("cancel",back(),"btn")+gap+button("teamReview",L("核对阵容","Review team"),"primary"));
+    syncStarter(chair);
+  }
+  const selectedIndices=()=>$$("#starterChoices input:checked").map(el=>Number(el.dataset.index));
+  function syncStarter(preferred) {
+    const state=firstUse.selection, picks=selectedIndices(), n=picks.length;
+    const leader=preferred??Number($("#starterChair").value);
+    const chair=picks.includes(leader)?leader:picks[0];
+    state.picks=picks; state.chair=chair;
+    $("#starterChair").innerHTML=picks.map(i=>option(i,state.choices[i].label,chair)).join("");
+    $("#starterChair").disabled=!n;
+    const calls=n*(state.critique?3:2)+1;
+    $("#starterCount").textContent=n<2?L("至少选择两位成员","Choose at least two members"):
+      L(`已选 ${n} 位 · 一轮含收尾预计 ${calls} 次调用`,`${n} selected · about ${calls} calls including wrap-up`);
+    $("#starterCount").classList.toggle("warn",n<2||n>3);
+    $('[data-act="teamReview"]').disabled=n<2;
+  }
+  async function reviewStarter() {
+    const state=firstUse.selection, picks=selectedIndices(), chair=Number(val("starterChair"));
+    if (picks.length<2||!picks.includes(chair)) throw Error(L("请至少选择两位成员并指定主持人。","Choose at least two members and a chair."));
+    const selected=picks.map(i=>state.choices[i]);
     const models={}, used=new Set(Object.keys(state.models).map(k=>k.toLowerCase()));
     let n=1;
     const ids=selected.map(c=>{
@@ -2186,23 +2219,46 @@
       models[id]=catalogMember(c.label,state.ollama);
       return id;
     });
-    const changes={brains:ids,workers:[],mode:"discuss",chair:ids[0],chair_fallback:[ids[1]],finalizer:"",labor:{enabled:false}};
+    const leader=ids[picks.indexOf(chair)];
+    const changes={brains:ids,workers:[],mode:"discuss",chair:leader,chair_fallback:ids.filter(id=>id!==leader),finalizer:"",labor:{enabled:false}};
     if (Object.keys(models).length) changes.models=models;
-    const form=$("#pairA");
+    const form=$("#starterChair");
     const result=await post("settings/preview",{base_revision:state.revision,changes});
-    if (!modal.open||!form.isConnected||form.value!==a||val("pairB")!==b) return;
-    pairPreview={base_revision:result.base_revision,preview_id:result.preview_id};
-    showDialog(L("确认你的第一组 AI","Confirm your first team"),`<p>${esc(selected.map(c=>c.label).join(" + "))}</p>
-      <p>${L("保存为默认讨论组，只讨论，不派任务。原来的模型仍留在清单里。保存后可以写问题，启动讨论时才会使用额度。","Save this pair as the default for discussion only. Existing models stay registered. Write your question next. Calls begin only when you start the discussion.")}</p>
+    if (!modal.open||!form.isConnected||Number(form.value)!==chair||!same(picks,selectedIndices())) return;
+    state.chair=chair;
+    starterPreview={base_revision:result.base_revision,preview_id:result.preview_id};
+    showDialog(L("确认讨论阵容","Confirm team"),`<p>${esc(selected.map(c=>c.label).join(" + "))}</p>
+      <b>${L("主持人","Chair")} · ${esc(state.choices[chair].label)}</b>
+      <p>${L("保存为默认讨论组，只讨论，不派任务。其他模型仍在清单中。保存不会启动 AI。","Save these participants for discussion only. Other models stay registered. Saving makes no model calls.")}</p>
       ${riskSummary(result,true)}${details(L("查看设置变化","View settings changes"),diffTable(result.changes))}`,
-      button("cancel",no(),"btn")+gap+button("pairSave",L("保存并写问题","Save and write a question"),"primary",result.risk_blocks.length?"disabled":""));
+      button("starterBack",back(),"btn")+gap+button("teamSave",L("保存并写问题","Save and write a question"),"primary",result.risk_blocks.length?"disabled":""));
   }
-  async function savePair() {
-    if (!pairPreview||S.page!=="welcome"||!modal.open) return;
+  async function addInstalled(id) {
+    const info=firstUse, seq=S.route;
+    if (!info.configured||info.read_only||!info.tools[id]||info.brains.includes(id)) return;
+    const data=await api("/api/v1/settings");
+    if (seq!==S.route) return;
+    const d=data.settings;
+    if (info.base_revision!==data.base_revision||!Object.hasOwn(d.models,id)||d.brains.includes(id))
+      throw Error(L("设置刚刚变了，请刷新。","Settings changed. Please refresh."));
+    const brains=[...d.brains,id], label=mid=>d.models[mid]?.display||mid;
+    const result=await post("settings/preview",{base_revision:data.base_revision,changes:{brains}});
+    if (seq!==S.route) return;
+    starterPreview={base_revision:result.base_revision,preview_id:result.preview_id};
+    showDialog(L("确认加入讨论","Confirm new participant"),
+      `<h3>${esc(brains.map(label).join(" + "))}</h3>
+      <p>${L("只给今后的讨论增加一位成员，保留已有主持人、力工和运行模式。保存不会启动 AI，旧议题不受影响。","Adds a participant for future discussions. The chair, workers and mode stay unchanged. No calls are started and existing topics are unaffected.")}</p>
+      ${d.mode==="work"?`<p class="warn">${L("当前为工作模式，请核对执行者和审查人权限。","Work mode is active. Review executor and reviewer permissions.")}</p>`:""}
+      ${riskSummary(result,true)}${details(L("查看设置变化","View changes"),diffTable(result.changes))}`,
+      button("cancel",back(),"btn")+gap+button("teamSave",L("保存阵容","Save team"),"primary",result.risk_blocks.length?"disabled":""));
+  }
+  async function saveStarter() {
+    if (!starterPreview||S.page!=="welcome"||!modal.open) return;
     acknowledge();
-    await commit("settings/save",pairPreview);
-    pairPreview=null;
+    await commit("settings/save",starterPreview);
+    starterPreview=null;
     modal.close();
+    if (firstUse.configured) return route(true);
     location.hash="new";
   }
 
@@ -2326,6 +2382,12 @@
   }
   document.addEventListener("input",e=>{
     const el=e.target;
+    if (el.closest("#starterChoices")) return syncStarter();
+    if (el.id==="starterSearch") {
+      const query=el.value.trim().toLowerCase();
+      $$("#starterChoices label").forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(query));
+      return;
+    }
     if (el.id==="useDesktopKey") {
       $("#envEntry").hidden=$("#env").disabled=el.checked;
       $("#keyGuide").hidden=!el.checked;
@@ -2391,9 +2453,14 @@
         await navigator.clipboard.writeText($("#reportBody").textContent);
         el.textContent=L("已复制","Copied"); return;
       case "welcomeDemo": return welcomeDemo();
-      case "starterPair": return starterPair(value);
-      case "pairReview": return reviewPair();
-      case "pairSave": return savePair();
+      case "starterTeam": return starterTeam(value);
+      case "starterTrio":
+        $$("#starterChoices input").forEach(el=>el.checked=trio.includes(firstUse.selection.choices[el.dataset.index].id));
+        return syncStarter();
+      case "starterBack": return showStarter();
+      case "addInstalled": return addInstalled(value);
+      case "teamReview": return reviewStarter();
+      case "teamSave": return saveStarter();
       case "updateAction": return refreshUpdates(value);
       case "welcomeRefresh": return route(true);
       case "sidebar": return narrow()?showSide("left"):app.classList.toggle("collapsed");
@@ -2520,7 +2587,7 @@
     if (e.target.closest("a")) dismiss();
     const el=e.target.closest("[data-act]");
     if (!el||el.disabled||writing) return;
-    const lock=["reportPreview","reportSave","verify","keySwitch","keySave","keyRemove","keyReplace","starterPair","pairReview","pairSave","updateAction","mpReview","setupReview","reloadTeams","renameTeam","saveTeam","confirmTeamDelete","restore","match","preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
+    const lock=["reportPreview","reportSave","verify","keySwitch","keySave","keyRemove","keyReplace","starterTeam","teamReview","teamSave","addInstalled","updateAction","mpReview","setupReview","reloadTeams","renameTeam","saveTeam","confirmTeamDelete","restore","match","preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
     if (lock) {
       el.disabled=true;
       if (modal.open) $("#error").textContent="";

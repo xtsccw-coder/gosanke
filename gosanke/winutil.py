@@ -24,6 +24,48 @@ def expand(p: str | os.PathLike | None) -> str:
     return os.path.expandvars(os.path.expanduser(str(p)))
 
 
+def codex_store_paths() -> list[str]:
+    """Query registered packages for this user, without launching a shell or Codex."""
+    if os.name != "nt":
+        return []
+    try:
+        kernel = ctypes.WinDLL("kernel32")
+        uint, text = ctypes.c_uint32, ctypes.c_wchar_p
+        p_uint = ctypes.POINTER(uint)
+        packages = kernel.GetPackagesByPackageFamily
+        packages.argtypes = [text, p_uint, ctypes.POINTER(text), p_uint, text]
+        packages.restype = ctypes.c_long
+        location = kernel.GetPackagePathByFullName
+        location.argtypes = [text, p_uint, text]
+        location.restype = ctypes.c_long
+        family = "OpenAI.Codex_2p2nqsd0c76g0"
+        insufficient = 122  # ERROR_INSUFFICIENT_BUFFER, expected for the size queries
+        count, size = uint(), uint()
+        if packages(family, ctypes.byref(count), None, ctypes.byref(size), None) != insufficient:
+            return []
+        if not 0 < count.value <= 256 or not 0 < size.value <= 65536:
+            return []
+        names = (text * count.value)()
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if packages(family, ctypes.byref(count), names, ctypes.byref(size), buffer):
+            return []
+        candidates = []
+        for name in names:
+            fields = (name or "").split("_")
+            if len(fields) != 5 or fields[0] != "OpenAI.Codex" or fields[3] or not fields[1].replace(".", "").isdigit():
+                continue
+            length = uint()
+            if location(name, ctypes.byref(length), None) != insufficient or not 0 < length.value <= 32768:
+                continue
+            folder = ctypes.create_unicode_buffer(length.value)
+            if not location(name, ctypes.byref(length), folder) and os.path.isabs(folder.value):
+                path = os.path.join(folder.value, "app", "resources", "codex.exe")
+                candidates.append((tuple(map(int, fields[1].split("."))), path))
+        return [path for _, path in sorted(candidates, reverse=True)]
+    except (AttributeError, OSError, ValueError):
+        return []
+
+
 def usable_script(path) -> bool:
     script = expand(path).strip()
     return bool(script and os.path.isfile(script) and os.access(script, os.R_OK))

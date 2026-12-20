@@ -205,6 +205,10 @@ td .avatar {flex:none}
 .welcome .ready>.row+small {margin-top:8px}
 .welcome .startRow {padding-top:16px;margin-top:16px;border-top:var(--border)}
 .welcomeReport {white-space:pre-wrap;font:inherit;line-height:1.7}
+#starterChoices {display:grid;gap:7px;margin:16px 0 10px;max-height:36dvh;overflow:auto}
+#starterChoices .check {margin:0;border:1px solid var(--edge);border-radius:var(--r);padding:11px 14px;min-width:0}
+#starterChoices .check:has(:checked) {background:var(--select);border-color:var(--brand)}
+#starterCount {font-size:var(--sm);font-weight:600}
 @media(max-width:719px) {
   .welcomeOptions {grid-template-columns:1fr;gap:0}
   .welcomeChecks {grid-template-columns:1fr 1fr}
