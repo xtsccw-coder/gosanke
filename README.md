@@ -1,6 +1,6 @@
 ![gosanke · 让模型各自提案，一起挑错，投票定案](docs/assets/gosanke.svg)
 
-[English](README_EN.md) · [双击启动](#windows-双击启动) · [双 API 起步](#双-api-起步) · [magpie 选型号](#从-magpie-选择具体型号) · [设计](docs/design.md) · [路线图](docs/roadmap.md)
+[产品官网](https://xtsccw-coder.github.io/gosanke/) · [English](README_EN.md) · [双击启动](#windows-双击启动) · [双 API 起步](#双-api-起步) · [magpie 选型号](#从-magpie-选择具体型号) · [设计](docs/design.md) · [路线图](docs/roadmap.md)
 
 **AI 讨论助手（gosanke）** 能让几位 AI 一起帮你想办法。你只要写一次问题，它们就会分别出主意、互相检查，最后整理出一份建议。你可以只看结论，也可以在批准计划后让有权限的成员动手，交给其他成员检查。
 
@@ -19,6 +19,8 @@
 gosanke 采用 [MIT 许可证](LICENSE)。你可以使用、修改、商用和再分发，只要保留版权和许可证声明。便携版附带的 CPython 运行时保留自己的许可证和声明，见 [第三方声明](THIRD_PARTY_NOTICES.md)。模型服务、命令行工具和 magpie 仍受各自条款约束。
 
 ## 快速开始
+
+> **普通用户建议先看 [v0.5.0 发布页](https://github.com/xtsccw-coder/gosanke/releases/latest)**，直接下载 Windows 安装版。源码运行方式适合开发者和想自己构建的人。
 
 ### Windows 双击启动
 

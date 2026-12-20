@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="gosanke AI 讨论助手。让多位 AI 分别提案、互相评审、投票形成结论。">
+  <meta name="theme-color" content="#09192c">
+  <title>gosanke · AI 讨论助手</title>
+  <link rel="icon" href="https://raw.githubusercontent.com/xtsccw-coder/gosanke/main/gosanke/static/icon.svg">
+  <style>
+    :root{color-scheme:dark;--bg:#071421;--panel:#0e2433;--line:#244a5b;--text:#f2f9ff;--muted:#a9c5d0;--mint:#67e6ca;--blue:#9abaFF;--gold:#ffd07f;--max:1120px}
+    *{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#071421 0%,#0b2030 54%,#102f3b 100%);color:var(--text);font:16px/1.7 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+    a{color:var(--mint);text-decoration:none}a:hover{text-decoration:underline}.wrap{max-width:var(--max);margin:auto;padding:0 24px}.hero{padding:72px 0 48px;overflow:hidden}.heroGrid{display:grid;grid-template-columns:1.1fr .9fr;gap:36px;align-items:center}.eyebrow{color:var(--mint);font-weight:700;letter-spacing:.08em;text-transform:uppercase}.hero h1{font-size:clamp(42px,8vw,76px);line-height:1.05;margin:12px 0}.hero p{font-size:20px;color:var(--muted);max-width:650px}.actions{display:flex;gap:12px;flex-wrap:wrap;margin:28px 0}.button{display:inline-block;border:1px solid var(--mint);border-radius:9px;padding:10px 18px;font-weight:700}.button.primary{background:var(--mint);color:#08202b}.button.secondary{border-color:var(--line);color:var(--text)}.orbit{width:100%;max-width:470px;justify-self:end}.notice{border:1px solid var(--line);background:#0b1d2b;padding:12px 16px;border-radius:10px;color:var(--muted)}section{padding:58px 0;border-top:1px solid #183847}h2{font-size:32px;margin:0 0 10px}h3{margin-bottom:4px}.lead{color:var(--muted);max-width:720px}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:24px}.card{background:rgba(14,36,51,.86);border:1px solid var(--line);border-radius:12px;padding:22px}.card p{color:var(--muted);margin-bottom:0}.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.step{border-left:3px solid var(--mint);padding:4px 0 4px 16px}.step b{display:block;color:var(--gold)}.download{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}.download .card{min-height:180px}.small{font-size:14px;color:var(--muted)}footer{border-top:1px solid var(--line);padding:28px 0 50px;color:var(--muted)}.links{display:flex;gap:18px;flex-wrap:wrap}@media(max-width:760px){.hero{padding-top:42px}.heroGrid,.download{grid-template-columns:1fr}.orbit{justify-self:center}.cards,.steps{grid-template-columns:1fr}.wrap{padding:0 18px}}
+  </style>
+</head>
+<body>
+  <header class="hero"><div class="wrap heroGrid">
+    <div><div class="eyebrow">Local Windows workbench · open source</div><h1>一个问题，<br>让几位 AI 一起想。</h1>
+      <p>gosanke 让多位 AI 分别提案、互相评审、投票，再把结论、分歧和下一步整理成一份报告。</p>
+      <div class="actions"><a class="button primary" href="https://github.com/xtsccw-coder/gosanke/releases/latest">下载最新版</a><a class="button secondary" href="https://github.com/xtsccw-coder/gosanke#快速开始">查看使用指南</a></div>
+      <div class="notice">第一次使用不用 API 密钥。打开软件后选择「上手指南 → 看一次免费演示」。</div>
+    </div><img class="orbit" src="https://raw.githubusercontent.com/xtsccw-coder/gosanke/main/docs/assets/gosanke.svg" alt="gosanke 协商流程图">
+  </div></header>
+  <main class="wrap">
+    <section><h2>它能做什么</h2><p class="lead">你可以只拿走结论，也可以在批准计划后让有权限的成员执行任务，再让其他成员审查结果。</p>
+      <div class="cards"><article class="card"><h3>自由组队</h3><p>混搭 CLI、HTTP API 和 magpie 的具体型号。推荐先选两三位大脑，力工按需添加。</p></article><article class="card"><h3>交叉评审</h3><p>成员先独立提案，再互相挑错，主席综合，其他成员投票，减少单一模型的盲点。</p></article><article class="card"><h3>预算可控</h3><p>开会前设置调用上限、重试和格式补交次数。用完会暂停，报告里保留调用与费用信息。</p></article></div>
+    </section>
+    <section><h2>四步完成一次讨论</h2><div class="steps"><div class="step"><b>01 · 写问题</b>写下目标、限制和验收条件。</div><div class="step"><b>02 · 选成员</b>核对模型、角色和预计调用次数。</div><div class="step"><b>03 · 看过程</b>查看提案、评审、表决和任务进展。</div><div class="step"><b>04 · 带走报告</b>复制或导出 Markdown，保留结论和待验证事项。</div></div></section>
+    <section class="download"><div><h2>Windows 10 / 11</h2><p class="lead">安装版适合日常使用，便携版解压即用。两个版本都自带 Python，桌面窗口需要 WebView2。没有密钥也能看离线演示。</p><div class="actions"><a class="button primary" href="https://github.com/xtsccw-coder/gosanke/releases/download/v0.5.0/gosanke-setup-x64.msi">下载安装版</a><a class="button secondary" href="https://github.com/xtsccw-coder/gosanke/releases/download/v0.5.0/gosanke-windows-x64.zip">下载便携版</a></div></div><article class="card"><h3>先看效果</h3><p>免费演示使用预设回答，不读取你的配置，不调用真实模型，不新增历史议题。</p><p class="small">EXE 和 MSI 目前尚未数字签名。下载后可以使用发布页的 SHA256SUMS.txt 校验文件。</p></article></section>
+    <section><h2>了解更多</h2><div class="links"><a href="https://github.com/xtsccw-coder/gosanke">GitHub 源码</a><a href="https://github.com/xtsccw-coder/gosanke/releases">版本与下载</a><a href="https://github.com/xtsccw-coder/gosanke/blob/main/README.md">完整指南</a><a href="https://github.com/xtsccw-coder/gosanke/blob/main/SECURITY.md">安全说明</a><a href="https://github.com/xtsccw-coder/gosanke/issues">反馈问题</a></div></section>
+  </main><footer><div class="wrap"><div>gosanke 采用 MIT 许可证。真实模型调用可能产生费用，请先核对服务地址、权限和预算。</div><div class="small">© 2026 xtsccw-coder</div></div></footer>
+</body></html>

@@ -1,6 +1,6 @@
 ![gosanke · Independent proposals. One shared plan.](docs/assets/gosanke-en.svg)
 
-[简体中文](README.md) · [Start on Windows](#start-on-windows) · [Two APIs](#start-with-two-api-models) · [Pick magpie models](#choose-exact-magpie-models) · [Design](docs/design.md) · [Roadmap](docs/roadmap.md)
+[Product site](https://xtsccw-coder.github.io/gosanke/) · [简体中文](README.md) · [Start on Windows](#start-on-windows) · [Two APIs](#start-with-two-api-models) · [Pick magpie models](#choose-exact-magpie-models) · [Design](docs/design.md) · [Roadmap](docs/roadmap.md)
 
 **gosanke is a local Windows workbench for teams of AI models.** Give two or more models the same brief and see where they agree and which risks remain. Stop at a written conclusion or approve a plan for capable members to execute, review and revise. Resume interrupted topics where they left off.
 
@@ -19,6 +19,8 @@
 gosanke is released under the [MIT License](LICENSE). You may use, modify, sell and redistribute it if you keep the copyright and license notice. The portable ZIP preserves CPython's own license and notices in [third-party notices](THIRD_PARTY_NOTICES.md). Model providers, CLIs and magpie remain subject to their own terms.
 
 ## Quick start
+
+> **New users should start with the [v0.5.0 release page](https://github.com/xtsccw-coder/gosanke/releases/latest)** and download the Windows installer. The source workflow below is for developers and users who want to build locally.
 
 ### Start on Windows
 

@@ -1,0 +1,18 @@
+name: Feature request
+description: 建议一个面向用户的新能力
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你想解决什么问题
+      description: 说明现在的操作哪里不方便，以及谁会遇到这个问题
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你的建议
+    validations:
+      required: true
