@@ -325,7 +325,9 @@ class Offline(unittest.TestCase):
             self.assertNotIn("--add-dir", c.args[0])
             self.assertEqual(c.kwargs["env"]["ANTHROPIC_MODEL"], "deepseek-v3")
         self.assertEqual(len(self.srv.gets), 1)
-        self.assertEqual(self.topic.path("发言/mp.md").read_text(encoding="utf-8"), GOOD)
+        header, body = self.topic.path("发言/mp.md").read_text(encoding="utf-8").split("\n\n", 1)
+        self.assertIn("型号 deepseek-v3（实际选型）", header)
+        self.assertEqual(body, GOOD)
         usage = o.st["results"]["propose:mp"]["usage"]
         self.assertEqual(usage["model"], usage["resolved_model"])
         self.assertEqual(usage["model"], "deepseek-v3")
@@ -408,7 +410,9 @@ class Offline(unittest.TestCase):
             self.assertEqual(self.invoke(o, mid)["summary"], "完成")
             self.assertIn(render("deliver_stdout").strip(), prompts[0])
             self.assertIn("只在本次回复中", prompts[1])
-            self.assertEqual(topic.path(f"发言/{mid}.md").read_text(encoding="utf-8"), GOOD)
+            header, body = topic.path(f"发言/{mid}.md").read_text(encoding="utf-8").split("\n\n", 1)
+            self.assertIn("型号 " + models[mid]["model"] + "（配置）", header)
+            self.assertEqual(body, GOOD)
 
     def test_proxy_api_block_before_dispatch_and_official_bypass(self):
         models = {"proxy": dict(interface="openai-api", model="gemini-2.5", base_url=self.url, allow_empty_key=True),

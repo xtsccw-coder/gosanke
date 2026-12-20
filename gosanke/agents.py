@@ -11,6 +11,7 @@ import shutil
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -105,6 +106,18 @@ class Member:
 
 
 # ---------------------------------------------------------------- Claude
+def _reported_settings(data):
+    """Keep only structured model identifiers and known effort levels, never arbitrary CLI text."""
+    result = {}
+    model = data.get("model")
+    if isinstance(model, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,159}", model) and magpie._valid_id(model):
+        result["reported_model"] = model
+    level = data.get("effort") or data.get("reasoning_effort")
+    if level and level in EFFORTS:
+        result["reported_effort"] = level
+    return result
+
+
 class ClaudeMember(Member):
     """官方 claude -p。清掉继承来的会话变量，不加载用户级设置（用户级 CLAUDE.md、全局钩子）。"""
 
@@ -150,6 +163,11 @@ class ClaudeMember(Member):
         cmd = [exe, "-p", "--output-format", "json", "--dangerously-skip-permissions",
                "--setting-sources", self.cfg.get("setting_sources", "project,local"),
                "--append-system-prompt-file", str(PROMPTS / "system.md")]
+        if not spec.writable:
+            deny = "Write,Edit,MultiEdit,NotebookEdit"
+            if self.cfg.get("readonly_no_shell"):
+                deny += ",Bash"
+            cmd += ["--disallowedTools", deny]
         model = self.setting("model", spec.kind)
         if model:
             cmd += ["--model", model]
@@ -176,6 +194,10 @@ class ClaudeMember(Member):
                               raw_file=raw, retryable=not _QUOTA.search(err),
                               resume_failed=bool(spec.session_id and _RESUME.search(err)))
         usage = {k: env.get(k) for k in ("total_cost_usd", "num_turns", "duration_ms", "usage") if k in env}
+        usage.update(_reported_settings(env))
+        models = env.get("modelUsage")
+        if "reported_model" not in usage and isinstance(models, dict) and len(models) == 1:
+            usage.update(_reported_settings({"model": next(iter(models))}))
         text = str(env.get("result") or "")
         ok = (r.returncode == 0 and not env.get("is_error") and not str(env.get("subtype", "")).startswith("error")
               and (bool(text.strip()) or (spec.output_file.is_file() and spec.output_file.stat().st_size > 0)))
@@ -289,6 +311,39 @@ class CodexMember(Member):
         return lines[-max_lines:]
 
     @staticmethod
+    def _turn_settings(sid, cwd, started, finished):
+        """Only the matching local turn can identify the CLI default. Never infer it from warning text."""
+        if not isinstance(sid, str) or not re.fullmatch(r"[a-fA-F0-9-]{36}", sid):
+            return {}
+        try:
+            home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+            root = home / "sessions"
+            paths = list(root.glob(f"*/*/*/rollout-*-{sid}.jsonl"))
+            if len(paths) != 1 or not paths[0].resolve().is_relative_to(root.resolve()):
+                return {}
+            # Bound access even on long resumed sessions. Ambiguous or unavailable metadata is optional.
+            matches = []
+            for line in CodexMember._read_tail_lines(paths[0], max_lines=8192, max_bytes=4*1024*1024):
+                if '"turn_context"' not in line or len(line) > 65536:
+                    continue
+                try:
+                    event = json.loads(line)
+                    if not isinstance(event, dict) or event.get("type") != "turn_context":
+                        continue
+                    stamp = datetime.fromisoformat(event["timestamp"])
+                    payload = event["payload"]
+                    if (stamp.tzinfo and started - 0.002 <= stamp.timestamp() <= finished + 0.002
+                            and isinstance(payload, dict) and Path(payload["cwd"]) == Path(cwd)):
+                        matches.append(payload)
+                except (KeyError, ValueError, TypeError, OverflowError, RecursionError):
+                    continue
+            if len(matches) == 1:
+                return _reported_settings(matches[0])
+        except (OSError, ValueError, RuntimeError):
+            pass
+        return {}
+
+    @staticmethod
     def session_error(sid: str) -> tuple[str, str]:
         """失败时尝试只读 Codex 自己的会话日志末尾有界窗口（至多 256 KiB / 60 行）取出真实原因。绝不修改 ~/.codex。
 
@@ -347,6 +402,8 @@ class CodexMember(Member):
                 sid = str(ev["thread_id"])
             elif ev.get("session_id") and not sid:
                 sid = str(ev["session_id"])
+            if etype in ("thread.started", "turn.started", "turn.completed"):
+                usage.update(_reported_settings(ev))
             if etype == "item.completed" and isinstance(ev.get("item"), dict):
                 item = ev["item"]
                 itype = str(item.get("type") or "")
@@ -361,7 +418,8 @@ class CodexMember(Member):
                             messages.append(joined)
             elif etype == "turn.completed":
                 if isinstance(ev.get("usage"), dict):
-                    usage.update(ev["usage"])
+                    usage.update({k: v for k, v in ev["usage"].items()
+                                  if k not in ("reported_model", "reported_effort", "resolved_model")})
                 terminal_failed = False
                 terminal_error = ""
                 errors.clear()
@@ -463,7 +521,9 @@ class CodexMember(Member):
         else:
             cmd += [resume_sid, "-"]
         try:
+            started = time.time()
             r = run_process(cmd, cwd=spec.cwd, input_text=spec.prompt, timeout=timeout)
+            finished = time.time()
             raw = self._save_raw(spec, cmd, r)
             sid, msg_json, err_json, usage, terminal_failed = self._parse_exec_jsonl(r.stdout)
             text = ""
@@ -478,6 +538,8 @@ class CodexMember(Member):
             last_msg.unlink(missing_ok=True)
         is_fresh = not bool(resume_sid)
         final_sid = sid if is_fresh else (sid or resume_sid)
+        if not r.timed_out and not terminal_failed and not r.returncode and "reported_model" not in usage:
+            usage.update(self._turn_settings(final_sid, spec.cwd, started, finished))
         if is_fresh and final_sid:
             self._session_sandbox[final_sid] = sandbox
         elif not is_fresh and final_sid and known_sb:
@@ -592,12 +654,14 @@ class AntigravityMember(Member):
                 return False, "验签期间程序文件发生变化"
         except OSError as e:
             return False, f"无法读取 {exe}：{e}"
+        if not status or status in ("Error", "UnknownError"):
+            return False, "无法完成签名检查，请检查 Windows PowerShell 后重试"
         # 只比较完整组织字段，忽略引号内或转义的逗号。
         fields = re.findall(r'(?:\\.|"(?:[^"]|"")*"|[^,"\\])+', subject)
         orgs = [f.strip() for f in fields if f.strip().startswith("O=")]
         ok = status == "Valid" and orgs == ["O=Google LLC"]
         info = f"签名 {status}，签名者 {subject or '无'}"
-        self._sig = (identity, ok, info)
+        self._sig = (identity, ok, info) if ok else None
         return ok, info
 
     def check(self) -> tuple[bool, str]:
@@ -672,7 +736,7 @@ class AntigravityMember(Member):
             # 排队和限速期间文件可能被替换，在实际调用前验签。
             ok, info = self.signature_ok()
             if not ok:
-                return CallResult(False, error=f"agy.exe 不是 Google 签名的官方程序（{info}），为安全起见不调用",
+                return CallResult(False, error=f"未能确认 agy.exe 的 Google 签名，已停止调用（{info}）",
                                   retryable=False)
             try:
                 return self._call(spec)
@@ -744,7 +808,8 @@ class AntigravityMember(Member):
         status = str(j.get("status") or "")
         err = str(j.get("error") or "")
         ok = r.returncode == 0 and not err and bool(text) and status.lower() not in ("error", "failed", "cancelled")
-        usage = {k: v for k, v in j.items() if k not in ("response",)}
+        usage = {k: v for k, v in j.items() if k not in ("response", "reported_model", "reported_effort")}
+        usage.update(_reported_settings(j))
         detail = f"{err} {status} {text} {r.stderr}"
         return CallResult(ok, text=text, session_id=j.get("conversation_id") or spec.session_id, elapsed=r.elapsed,
                           error="" if ok else (err or text or r.stderr or f"状态 {status or '未知'}，退出码 {r.returncode}")[:600],

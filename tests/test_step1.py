@@ -427,6 +427,7 @@ class Adapters(Offline):
         expected = {
             "claude": ([exe, "-p", "--output-format", "json", "--dangerously-skip-permissions", "--setting-sources",
                         "project,local", "--append-system-prompt-file", str(config.PROMPTS / "system.md"),
+                        "--disallowedTools", "Write,Edit,MultiEdit,NotebookEdit",
                         "--model", "claude-opus-5-5", "--effort", "high", *add, "--resume", "sid"],
                        dict(cwd=sp.cwd, env={"KEEP": "1"}, input_text="提示", timeout=1500)),
             "codex": (["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
@@ -473,6 +474,90 @@ class Adapters(Offline):
                 self.assertEqual("resume" in args, bool(sid))
                 self.assertEqual(args.count('service_tier="default"'), 1)
                 self.assertEqual(args[args.index('service_tier="default"') - 1], "-c")
+
+    def test_agy_check_isolated_from_parent_modules_and_fails_closed(self):
+        from gosanke.winutil import authenticode
+        with patch.dict(os.environ, {"PSModulePath": "incompatible"}), patch("gosanke.winutil.subprocess.run") as run:
+            for code, output in [(1, b"Valid|O=Google LLC"), (0, b"|"), (0, b"Valid|"), (0, b"missing")]:
+                run.return_value = subprocess.CompletedProcess([], code, stdout=output)
+                self.assertEqual(authenticode(str(self.exe))[0], "Error")
+            self.assertNotIn("incompatible", run.call_args.kwargs["env"]["PSModulePath"])
+            self.assertEqual(os.environ["PSModulePath"], "incompatible")
+            run.return_value = subprocess.CompletedProcess([], 0, stdout=b"NotSigned|")
+            self.assertEqual(authenticode(str(self.exe)), ("NotSigned", ""))
+
+    def test_agy_temporary_error_is_not_cached(self):
+        m = AntigravityMember("a", {"exe": str(self.exe)})
+        with patch("gosanke.agents.authenticode", side_effect=[("Error", "internal"),
+                                                              ("Valid", "O=Google LLC")]):
+            ok, reason = m.signature_ok()
+            self.assertFalse(ok)
+            self.assertIn("无法完成签名检查", reason)
+            self.assertTrue(m.signature_ok()[0])
+
+    def test_claude_stdout_for_discussion_and_tools_for_write(self):
+        t = self.topic()
+        o = Orchestrator(t)
+        m = o.runners["claude"]
+        m.cfg["readonly_no_shell"] = True
+        self.assertTrue(o._stdout_delivery("claude", "propose"))
+        o.st["tasks"]["T"] = dict(kind="write")
+        self.assertFalse(o._stdout_delivery("claude", "execute", "T"))
+        with patch("gosanke.agents.run_process", return_value=ProcResult(0, '{"result":"ok"}', "", False, 0)) as run:
+            m.call(self.spec)
+            self.assertIn("Write,Edit,MultiEdit,NotebookEdit,Bash", run.call_args.args[0])
+            self.spec.phase, self.spec.task_kind = "execute", "write"
+            m.call(self.spec)
+            self.assertNotIn("--disallowedTools", run.call_args.args[0])
+
+    def test_readonly_codex_receives_brief_inline_and_answers_via_stdout(self):
+        t = self.topic()
+        o = Orchestrator(t)
+        m = o.runners["codex"]
+        m.cfg.update(adapter="exec", sandbox="read-only")
+        self.assertTrue(o._stdout_delivery("codex", "propose"))
+        prompt = o.build_prompt("codex", "propose", "propose", dict(member_ids="codex", mode_note=""), self.spec.output_file)
+        self.assertIn("离线验证", prompt)
+        self.assertIn("由宿主调度器保存回复", prompt)
+        self.assertNotIn(str(self.spec.output_file), prompt)
+        self.assertNotIn("你只能阅读内联材料", prompt)
+        self.assertEqual(m.cfg["sandbox"], "read-only")
+
+    def test_claude_uses_only_unambiguous_model_metadata(self):
+        member = make_members(self.cfg)["claude"]
+        for keys, expected in [(["claude-opus-5-5"], "claude-opus-5-5"),
+                               (["claude-sonnet-5-5", "claude-opus-5-5"], None), (["bad\\nlabel"], None)]:
+            raw = json.dumps({"result": "model: ignore-this", "modelUsage": {key: {} for key in keys}})
+            with patch("gosanke.agents.run_process", return_value=ProcResult(0, raw, "", False, 0)):
+                usage = member.call(self.spec).usage
+                self.assertEqual(usage.get("reported_model"), expected)
+
+    def test_codex_reports_only_current_turn_in_matching_workspace(self):
+        sid = "00000000-1111-2222-3333-444444444444"
+        folder = self.root / "sessions/2026/12/20"
+        folder.mkdir(parents=True)
+        log = folder / f"rollout-test-{sid}.jsonl"
+        def row(sec, project, model):
+            return json.dumps(dict(type="turn_context", timestamp=f"2026-12-20T14:00:{sec:02}Z",
+                                   payload=dict(cwd=str(project), model=model, effort="xhigh", secret="private")))
+        from datetime import datetime
+        start = datetime.fromisoformat("2026-12-20T14:00:01Z").timestamp()
+        lines = [row(0, self.project, "old"), row(2, self.root, "different"), row(3, self.project, "current")]
+        with patch.dict(os.environ, {"CODEX_HOME": str(self.root)}):
+            log.write_text("\n".join(lines), encoding="utf8")
+            self.assertEqual(CodexMember._turn_settings(sid, self.project, start, start+4),
+                             dict(reported_model="current", reported_effort="xhigh"))
+            log.write_text("\n".join(lines + [row(4, self.project, "ambiguous")]), encoding="utf8")
+            self.assertEqual(CodexMember._turn_settings(sid, self.project, start, start+4), {})
+            self.assertEqual(CodexMember._turn_settings("../bad", self.project, start, start+4), {})
+
+    def test_codex_accepts_structured_metadata_not_free_text(self):
+        lines = [dict(type="turn.started", model="gpt-example", reasoning_effort="high"),
+                 dict(type="item.completed", item=dict(type="agent_message", text="model: made-up")),
+                 dict(type="turn.completed", usage=dict(reported_model="spoof", input_tokens=3))]
+        *_, usage, failed = CodexMember._parse_exec_jsonl("\n".join(map(json.dumps, lines)))
+        self.assertFalse(failed)
+        self.assertEqual(usage, dict(reported_model="gpt-example", reported_effort="high", input_tokens=3))
 
     def test_agy_replacement_and_signer(self):
         member = AntigravityMember("a", {"exe": str(self.exe)})

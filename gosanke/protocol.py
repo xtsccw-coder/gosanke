@@ -387,6 +387,11 @@ def normalize(phase: str, data: dict | None, *, mode: str = "work", enabled: lis
     errors: list[str] = []
     warnings: list[str] = []
     d = dict(data)
+    # A declared inability to participate is not a malformed answer or a vote.
+    if phase in ("propose", "vote") and str(d.get("status")).strip().lower() == "blocked":
+        reason = d.get("summary")
+        return {"status": "blocked", "summary": (reason.strip() if isinstance(reason, str) else "")
+                or "缺少必要材料或权限"}, [], []
     arrays = {"propose": "tasks", "critique": "reviews", "vote": "amendments", "review": "issues"}
     for key in ("labor_requests", arrays.get(phase)):
         if key and d.get(key) is not None:

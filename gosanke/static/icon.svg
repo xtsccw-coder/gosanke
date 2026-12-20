@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>汇流执行</title>
-  <rect x="1" y="1" width="62" height="62" rx="15" fill="#93B8CF"/>
-  <rect x="3" y="3" width="58" height="58" rx="13" fill="#10243B"/>
-  <polygon fill="#43E3BB" points="9,12 19,12 36,29 36,35 19,52 9,52 9,45 16,45 29,32 16,19 9,19"/>
-  <polygon fill="#43E3BB" points="9,28.5 32,28.5 32,35.5 9,35.5"/>
-  <polygon fill="#F6FCFF" points="24,32 31,25 34.5,28.5 44,28.5 37,21 42,16 58,32 42,48 37,43 44,35.5 34.5,35.5 31,39"/>
+  <title>gosanke · 讨论</title>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="#80B7A7"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#104B43"/>
+  <polygon fill="#F8F4DE" points="12,15 29,15 29,29 19,39 23,29 12,29"/>
+  <polygon fill="#91DEC1" points="34,15 51,15 51,29 41,39 45,29 34,29"/>
+  <polygon fill="#F6AE78" points="12,43 48,43 42,49 12,49"/>
 </svg>

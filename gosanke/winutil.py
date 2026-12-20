@@ -179,16 +179,23 @@ class NamedMutex:
 
 def authenticode(path: str) -> tuple[str, str]:
     """返回（签名状态, 签名者）。Valid 才算有效签名。"""
-    ps = ("$s = Get-AuthenticodeSignature -LiteralPath $env:GOSANKE_FILE; "
+    ps = ("$ErrorActionPreference = 'Stop'; "
+          "$s = Microsoft.PowerShell.Security\\Get-AuthenticodeSignature -LiteralPath $env:GOSANKE_FILE; "
           "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
           "Write-Output (\"{0}|{1}\" -f $s.Status, $s.SignerCertificate.Subject)")
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True,
-                           timeout=60, creationflags=CREATE_NO_WINDOW, env=dict(os.environ, GOSANKE_FILE=path))
-        status, _, subject = decode(r.stdout).strip().partition("|")
+        # Do not load incompatible PowerShell 7 modules into Windows PowerShell 5.1.
+        home = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0"
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        env.update(PSModulePath=str(home / "Modules"), GOSANKE_FILE=path)
+        r = subprocess.run([str(home / "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", ps],
+                           capture_output=True, timeout=60, creationflags=CREATE_NO_WINDOW, env=env)
+        status, sep, subject = decode(r.stdout).strip().partition("|")
+        if r.returncode or not sep or not status.strip() or (status.strip() == "Valid" and not subject.strip()):
+            return "Error", "Windows PowerShell 未返回可用的验签结果"
         return status.strip(), subject.strip()
-    except Exception as e:  # noqa: BLE001
-        return "Error", str(e)
+    except (OSError, subprocess.SubprocessError):
+        return "Error", "Windows PowerShell 无法运行或验签超时"
 
 
 def start_detached(cmd: list[str], cwd: str, log_path: Path) -> tuple[int, bool]:

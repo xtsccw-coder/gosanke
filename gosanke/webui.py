@@ -190,7 +190,10 @@ def topic_stamp(t: Topic, pid: int | None = None) -> str:
 
 def topic_summary(t: Topic, st: dict, pid: int | None = None) -> dict:
     p = _obj(st.get("pending_human"))
-    return {"name": t.dir.name, "title": str(st.get("title") or t.dir.name), "created": str(st.get("created") or ""),
+    final = _obj(_obj(st.get("results")).get("finalize"))
+    summary = final.get("summary") or _obj(final.get("data")).get("summary")
+    unconfirmed = st.get("phase") == "done" and not (final.get("ok") and isinstance(summary, str) and summary.strip())
+    return {"unconfirmed": unconfirmed, "name": t.dir.name, "title": str(st.get("title") or t.dir.name), "created": str(st.get("created") or ""),
             "finished": str(st.get("finished") or ""), "phase": str(st.get("phase") or ""),
             "outcome": str(st.get("outcome") or ""), "mode": str(st.get("mode") or ""),
             "running": bool(t.running_pid() if pid is None else pid), "pending": str(p.get("kind") or ""),
@@ -244,6 +247,7 @@ def topic_view(t: Topic) -> dict:
         m = re.fullmatch(r"execute:(.+):a([0-9]+)", str(key))
         results.append({
             "key": str(key), "member": str(r.get("member") or ""), "phase": str(r.get("phase") or ""),
+            "identity": reports.result_identity(cfg, r),
             "ok": bool(r.get("ok")), "time": str(r.get("time") or ""), "elapsed": _num(r.get("elapsed")),
             "summary": str(r.get("summary") or ""), "error": str(r.get("error") or ""),
             "warnings": [str(w) for w in r.get("warnings")] if isinstance(r.get("warnings"), list) else [],
@@ -305,6 +309,7 @@ def topic_view(t: Topic) -> dict:
         "critique": bool(cfg.get("critique", True)), "labor_enabled": bool(_obj(cfg.get("labor")).get("enabled")),
         "counters": {"total": _num(counters.get("total")), "members": counts},
         "usage": reports.usage(st),
+        "conclusion": reports.conclusion(st) if st.get("phase") == "done" else None,
         "performance": reports.performance(st),
         "absent": _obj(st.get("absent")), "members": members, "pending_human": pending,
         "tasks": tasks, "plan": st.get("plan") if isinstance(st.get("plan"), dict) else None, "plans": plans,
