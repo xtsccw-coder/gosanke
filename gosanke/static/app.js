@@ -623,7 +623,7 @@
       ${state}${ib("overview","right",L("运行概况","Overview"))}</div>
       <div class="meta"><span class="metaFacts">${esc(meta.join(" · "))}</span><span class="metaTools">${button("flow",L("流程","Stages"),"link",`aria-expanded="${S.flow}"`,S.flow?"up":"down")}
         ${button("reportPreview",L("导出报告","Export"),"link","","brief")}
-        ${v.phase==="done"&&v.results.some(r=>r.key==="finalize"&&r.ok&&r.summary.trim())?
+        ${v.phase==="done"&&v.conclusion?.summary?
           button("followUp",L("继续追问","Follow up"),"link","","talk"):""}</span></div>
       ${S.flow?`<nav class="flow" aria-label="${L("讨论流程","Stages")}">${flow}</nav>`:""}
       <nav class="tabs">${tabs.map(k=>`<a class="${S.tab===k?"active":""}" href="${tabLink(v,k)}">${icon(k)}${k==="plan"&&v.mode==="discuss"?L("结论草案","Draft"):T("tab_"+k)}</a>`).join("")}</nav>`;
@@ -648,6 +648,7 @@
     if (seq!==S.route) return;
     showDialog(L("接着上次结论继续问","Follow up on this conclusion"),
       `<small>${L("请先删去不想发给 AI 的私密信息。新议题使用当前阵容且仅做讨论，不继承旧会话或项目权限，需要重新确认项目目录。","Remove private details first. The new discussion uses your current team in discussion-only mode, without prior sessions or permissions. Confirm the project folder again.")}</small>
+      ${unsent?check("replaceDraft",L("用这次追问替换窗口中未提交的草稿","Replace the unsent draft in this window"),false):""}
       <label>${L("带入上次摘要（可编辑或清空）","Context to carry over (edit or clear)")}<textarea id="followContext" rows="6" maxlength="5000">${esc(data.excerpt)}</textarea></label>
       <label>${L("这次想追问什么？","What would you like to ask next?")}<textarea id="followQuestion" rows="3" maxlength="10000" required></textarea></label>`,
       button("cancel",no(),"btn")+gap+button("followDraft",L("生成草稿（暂不调用 AI）","Prepare draft (no AI calls)"),"primary",attr(data.title)));
@@ -656,6 +657,7 @@
   function followDraft(title) {
     const question=val("followQuestion"), context=val("followContext");
     if (!question) throw Error(L("请先写下新问题。","Enter a new question."));
+    if (unsent&&!$("#replaceDraft")?.checked) throw Error(L("已有未提交的草稿，请先确认是否替换。","Confirm replacement of the unsent draft first."));
     nextQuestion={title,brief_text:context?context+"\n\n"+L("本次问题","New question")+"\n"+question:question};
     modal.close(); location.hash="new";
   }
@@ -702,7 +704,7 @@
       const ids=names(k);
       return `<section>${heading(roleLabel(k),ids.length)}${ids.map(id=>{
         const m=roster.get(id)||{}, dual=names("brains").includes(id)&&names("workers").includes(id);
-        const proposal=v.results.find(r=>r.member===id && r.phase==="propose" && r.ok);
+        const proposal=v.results.find(r=>r.member===id && r.phase==="propose" && r.ok && r.data?.status!=="blocked");
         const detail=proposal?.identity?L("提案 · ","Proposal · ")+modelLine(proposal.identity):
           [m.interface,m.resolved_model||m.model,m.effort].filter(Boolean).join(" · ");
         return `<div class="person">${avatar(id)}<div><div class="row"><b>${esc(memName(id))}</b>${id===v.chair?tag(T("chair"),"tag-chair"):""}${dual?tag(L("兼任","Dual")):""}${gap}
@@ -735,24 +737,25 @@
       ${record(L("协助记录","Worker requests"),v.labor,x=>`<small>${esc([x.worker||x.requester,laborState(x,v)].join(" · "))}</small>${inline(str(x.why||x.prompt).slice(0,180))}`)}
       <section>${heading(T("project"),"")}<code class="railPath">${esc(v.project_dir)}</code>${row(link("snapshot",L("查看议题快照","View topic snapshot")))}</section>`;
   }
-  function modelLine(info) {
+  function modelLine(info,previewing=false) {
     if (!info) return "";
-    const source=s=>({reported:L("工具记录","CLI"),selected:L("实际选型","Selected"),configured:L("配置","Configured")})[s]||"";
-    const value=(v,s)=>v?(source(s)?L(v+"（"+source(s)+"）",v+" ("+source(s)+")"):v):L("未记录","Not recorded");
+    const source=s=>({estimated:L("预估","Estimate"),reported:L("工具记录","CLI"),selected:L("实际选型","Selected"),configured:L("配置","Configured")})[s]||"";
+    const value=(v,s)=>v?(source(s)?L(v+"（"+source(s)+"）",v+" ("+source(s)+")"):v):previewing?L("未指定","Unspecified"):L("未记录","Not recorded");
     return L("型号 ","Model ")+value(info.model,info.model_source)+" · "+
       L("思考强度 ","Reasoning effort ")+value(info.effort,info.effort_source);
   }
   function result(r) {
     const d=r.data||{}, id=r.member;
     const hasPlan=d.approach||d.conclusion;
-    const vote=!r.ok?"":["agree","amend","dissent"].includes(d.vote)?T("v_"+d.vote):str(d.vote);
+    const blocked=d.status==="blocked";
+    const vote=!r.ok||blocked?"":["agree","amend","dissent"].includes(d.vote)?T("v_"+d.vote):str(d.vote);
     const voteTone=d.vote==="agree"?"tag-ok":d.vote==="amend"?"tag-warn":d.vote==="dissent"?"tag-bad":"";
     const verdictTone=d.verdict==="pass"?"tag-ok":d.verdict==="rework"?"tag-warn":d.verdict==="fail"?"tag-bad":"";
     const badges=[
       vote&&tag(vote,voteTone),
       d.verdict&&tag(TM("verdict",d.verdict),verdictTone),
       r.reused&&tag(T("reused")),
-      !r.ok&&tag(T("failed"),"tag-bad")
+      blocked?tag(L("受阻","Blocked"),"tag-warn"):!r.ok&&tag(T("failed"),"tag-bad")
     ].filter(Boolean).join("");
     const summary=r.error||r.summary||d.summary||T("empty");
     const numbers=[["tasks",T("tasks")],["risks",F("risks")],["questions_for_user",L("待确认","Questions")],["issues",F("issues")],["changed_files",T("changed")]]
@@ -800,8 +803,8 @@
       const items=s.items.filter(it=>matchesItem(v,s,it));
       if (!items.length) return "";
       const [title,sub]=sectionTitle(s,v);
-      const votes=s.items.filter(it=>it.r?.phase==="vote").map(it=>it.r);
-      const tally=votes.length?["agree","amend","dissent"].map(k=>T("v_"+k)+" "+votes.filter(r=>r.ok&&r.data?.vote===k).length).join(" · "):sub;
+      const votes=items.filter(it=>it.r?.phase==="vote").map(it=>it.r);
+      const tally=votes.length?["agree","amend","dissent"].map(k=>T("v_"+k)+" "+votes.filter(r=>r.ok&&r.data?.status!=="blocked"&&r.data?.vote===k).length).join(" · "):sub;
       return `<details class="stage" data-stage="${esc(s.id)}" ${foldedStages.has(s.id)?"":"open"}>
         <summary class="stageTitle">${icon("down")}<span class="stageIndex">${String(i+1).padStart(2,"0")}</span><strong>${esc(title)}</strong>${muted(tally)}${gap}${tag(items.length)}</summary>
         ${items.map(({r,h})=>r?safeResult(r):`<article class="event humanEvent">${avatar("human")}<div class="eventText">${row(`<b>${T("human")}</b>${tag(TM("action",str(h.action)),"tag-chair")}${gap}${muted(hms(str(h.time)))}`)}<p>${inline(str(h.text||h.about))}</p></div></article>`).join("")}</details>`;
@@ -857,6 +860,10 @@
     }
   }
   const resumeImpact = () => L("启动会消耗调用额度，执行任务时可能修改项目文件。","Starting uses the call budget and may change project files during execution.");
+  function shortSummary(text) {
+    const chars=Array.from(text);
+    return chars.length>280?chars.slice(0,280).join("")+"…":text;
+  }
   function conclusionCard(v) {
     const c=v.conclusion;
     if (!c || S.tab!=="talk") return "";
@@ -873,11 +880,16 @@
       return `<details class="conclusionGroup" data-fold="conclusion-${key}"><summary><span class="groupLabel">${label}${source}</span><span class="groupPreview">${esc(short)}</span><small>${L("共 "+items.length+" 项",items.length+" items")}</small></summary>
         <ul>${items.map(t=>`<li>${esc(t)}</li>`).join("")}</ul></details>`;
     };
-    const proposals=v.results.filter(r=>r.phase==="propose" && r.ok && r.identity);
+    const proposals=v.results.filter(r=>r.phase==="propose" && r.ok && r.data?.status!=="blocked" && r.identity);
     const authors=proposals.map(r=>`<div class="proposalRow"><div class="proposalWho">${avatar(r.member)}<b>${esc(memName(r.member))}</b></div><span class="proposalSpec">${esc(modelLine(r.identity))}</span></div>`).join("");
+    const ballot=c.ballots?.find(b=>b.version===v.plan_version);
+    const tally=ballot?[L("第 "+ballot.version+" 版表决","Votes on v"+ballot.version),
+      ...["agree","amend","dissent"].map(k=>T("v_"+k)+" "+ballot[k]),
+      ballot.excluded&&L("未计入 ","Excluded ")+ballot.excluded].filter(Boolean).join(" · "):"";
     const ready=!!c.summary;
     const title=ready?L("讨论结论","Conclusion"):L("收尾未确认","Wrap-up unconfirmed");
     const summary=c.summary||L("没有收到有效的最终摘要。请结合讨论记录核对草案。","No valid wrap-up summary was received. Review the discussion and treat any draft as provisional.");
+    const excerpt=shortSummary(summary);
     const [,tone,label]=status(v);
     const alerts=[note(c.absent,L("缺席","Absent")),note(c.blocked,L("遇到阻碍","Reported a blocker")),note(c.unchecked,L("同意但未写核对依据","Agreed without describing checks"))].filter(Boolean).join("");
     const groups=[group("open_disagreements",L("异议与取舍","Disagreements")),group("to_verify",L("待核验","To verify")),group("verified_by",L("核对记录","Verification"))].filter(Boolean).join("");
@@ -885,11 +897,14 @@
       <div class="conclusionHead"><span class="conclusionMark">${icon(ready&&tone==="ok"?"check":"wait")}</span><h2>${title}</h2>${ready&&tone!=="ok"?`<span class="conclusionStatus ${tone}">${esc(label)}</span>`:""}${gap}
         <small>${L(`收到提案 ${c.proposals} 份`,`${c.proposals} proposals received`)}</small></div>
       <div class="conclusionBody">
-        <p class="takeaway">${esc(summary.length>280?summary.slice(0,280)+"…":summary)}</p>
+        <p class="takeaway">${esc(excerpt)}</p>
+        ${excerpt!==summary?button("expandSummary",L("展开摘要","Expand summary"),"link",'aria-expanded="false"'):""}
+        ${tally?`<div class="voteSummary">${esc(tally)}</div>`:""}
         ${alerts?`<div class="conclusionAlerts">${alerts}</div>`:""}
         ${groups?`<div class="conclusionDetails">${groups}</div>`:""}
         ${authors?`<div class="proposalSection"><div class="proposalTitle">${L("提案成员与模型","Proposal authors and models")}</div><div class="proposalModels">${authors}</div></div>`:""}
         <div class="conclusionFoot">${v.files.conclusion?`<a class="primary" href="${tabLink(v,"result")}">${L("阅读完整结论","Read conclusion")}</a>`:""}
+          ${ready?button("copySummary",L("复制摘要","Copy summary"),"btn","","copy"):""}
           ${button("reportPreview",L("导出报告","Export report"),"btn","","brief")}</div>
       </div>
     </section>`;
@@ -1104,6 +1119,20 @@
     return changes;
   }
   let saved, caps, draft, edit, projects, preview, form;
+  // Keep unsent text in this window only. Never persist a request to launch.
+  let unsent=null, importRequest=0, pendingImport=null;
+  function rememberDraft() {
+    if (!form || saved?.page!=="new") return;
+    unsent=form.title||form.brief_text||form.project_dir||!same(saved.settings,draft)?
+      {fields:{...form,start:false},settings:draft,revision:saved.base_revision}:null;
+    form=null;
+  }
+  function resetComposer() {
+    unsent=null; pendingImport=null; importRequest++;
+    form={title:"",project_dir:"",brief_text:"",start:false};
+    draft=structuredClone(saved.settings);
+    draft.chair_fallback??=[]; undoTeam=null;
+  }
   const creating = () => S.page==="new";
   const activeIds = k => draft[k].filter(id=>enabled(draft.models[id])&&draft.models[id]?.max_calls!==0);
   function riskSummary(data,confirm=false) {
@@ -2071,7 +2100,8 @@
       <section class="writing">
         <label class="writingTitle">${L("讨论主题","Topic")}<input id="title" value="${esc(form.title)}" required maxlength="200" placeholder="${L("这次想聊什么？","What should we discuss?")}"></label>
         <label class="writingPrompt">${L("问题与背景","Brief and context")}<textarea id="brief_text" rows="8" required maxlength="120000" placeholder="${L("比如，下个版本只能做两项改进。请比较各个方案的收益和开发成本，给出推荐顺序。","For example, we can only build two features. Compare their impact and effort and recommend what to do first.")}">${esc(form.brief_text)}</textarea></label>
-        <label class="upload">${icon("brief")}${L("导入 Markdown 或文本","Import Markdown or text")}<input id="import" type="file" accept=".md,.txt"></label>
+        <div class="row"><label class="upload">${icon("brief")}${L("导入 Markdown 或文本","Import Markdown or text")}<input id="import" type="file" accept=".md,.txt"></label>${gap}
+          ${link("discardDraft",L("清空草稿","Clear draft"),"")}</div>
         <div class="projectField">
           <div class="row"><label for="project_dir">${T("project")}</label>${gap}${link("validate",L("验证目录","Check folder"))}</div>
           <input id="project_dir" value="${esc(form.project_dir)}" required list="projects" autocomplete="off" placeholder="${L("粘贴文件夹的完整路径","Paste the full folder path")}">
@@ -2098,18 +2128,23 @@
     if (seq!==S.route) return;
     if (!same(request,{...form,overrides:patch(),settings_revision:saved.base_revision})) throw Error(L("草稿已变化，请重新预览。","Draft changed. Preview again."));
     preview=p;
-    const summary=[[T("project"),p.project_dir],[L("运行模式","Mode"),TM("mode",p.mode)+" · "+(p.mode==="work"?TM("policy",p.policy):"—")],
+    const summary=[[T("project"),p.project_dir],[L("运行模式","Mode"),TM("mode",p.mode)+(p.mode==="work"?" · "+TM("policy",p.policy):"")],
       [T("budget"),p.max_calls],[L("一轮协商含收尾","Discussion and wrap-up"),L(`预计 ${p.discussion_calls} 次调用`,`About ${p.discussion_calls} calls`)],
       [L("每次请求","Per request"),L(`最多重试 ${p.call_retries} 次，格式补交 ${p.invalid_json_retries} 次`,`Up to ${p.call_retries} retries and ${p.invalid_json_retries} format repairs`)],
       [T("step_critique"),!p.critique?L("关闭","Off"):p.critique_peers==="all"?L("全面互评","Full review"):
         p.critique_peers?L(`每人评 ${p.critique_peers} 份`,`${p.critique_peers} per reviewer`):L("自动","Automatic")],
-      ...["brains","workers","executors"].map(k=>[roleLabel(k),p[k].map(rosterName).join(", ")||"—"]),
-      [L("任务审查人","Task reviewers"),p.reviewers.map(nameOf).join(", ")||"—"],
-      [T("chair"),nameOf(p.chair)],[L("最终核验人","Final verifier"),nameOf(p.finalizer)]];
+      [roleLabel("workers"),p.workers.map(rosterName).join(", ")||"—"],
+      ...(p.mode==="work"?[[roleLabel("executors"),p.executors.map(rosterName).join(", ")||"—"],
+        [L("任务审查人","Task reviewers"),p.reviewers.map(nameOf).join(", ")||"—"]]:[]),
+      [L("最终核验人","Final verifier"),nameOf(p.finalizer)]];
     showDialog(L("预览议题","Preview topic"),`<h2>${esc(p.title)}</h2>
       <dl>${summary.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
       <small>${L("按可用讨论成员全员参与估算。修订、重试、助手求助和任务执行另计。","Assumes all available brains participate. Revisions, retries, worker assistance and execution add calls.")}</small>
       ${p.discussion_calls>p.max_calls?`<p class="warn">${L("预计调用量超过本次上限，议题可能中途暂停。","The estimate exceeds your call limit. The topic may pause partway through.")}</p>`:""}
+      <h3>${L("提案型号与思考强度","Proposal models and reasoning effort")}</h3>
+      <div class="proposalModels">${p.proposals.map(info=>`<div class="proposalRow"><b>${esc(nameOf(info.member))}${info.member===p.chair?" · "+T("chair"):""}</b>
+        <span class="proposalSpec">${esc(modelLine(info,true))}</span></div>`).join("")}</div>
+      <small>${L("未指定的项目由工具决定。动态线路可能变化，开会后可在发言中核对工具记录。","Unspecified values follow tool defaults. Routes may change. Check tool records after launch.")}</small>
       <h3>${L("每位成员预计调用次数","Expected calls per brain")}</h3>
       ${p.call_plan.map(item=>`<div class="row">${esc(rosterName(item.member))}${gap}${item.limit!=null&&item.expected>item.limit?
         `<span class="warn">${L("个人上限不足","Below estimate")}</span>`:""}
@@ -2125,7 +2160,7 @@
   async function createTopic() {
     acknowledge();
     const r=await commit("topics",{preview_id:preview.preview_id,confirm_new_dir:!!$("#acceptDir")?.checked,start:preview.start});
-    modal.close(); noticeResult(r); form=null;
+    modal.close(); noticeResult(r); form=null; unsent=null;
     location.hash="topic="+enc(r.name);
   }
 
@@ -2196,8 +2231,11 @@
     if (seq!==S.fetchNo||S.page!=="topic"||name!==S.current||v.unchanged) return;
     if (!old) S.flow=v.running&&!narrow();
     else S.unread+=Math.max(0,v.results.length-old.results.length);
+    const finished=old&&old.phase!=="done"&&v.phase==="done"&&S.tab==="talk";
+    const following=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
     S.view=v;
     await renderTopic(v,!!old);
+    if (finished&&following&&S.view===v&&S.tab==="talk") scroll.scrollTop=0;
   }
   async function poll() {
     if (S.polling) return;
@@ -2402,7 +2440,8 @@
       `<p>${L("至少选 2 位，建议先用 2～3 位。主持人也参与讨论，负责整理结论。","Pick at least two. We recommend 2–3. The chair also participates and summarizes the discussion.")}</p>
       ${ollama?"":`<small>${officialNotice()}</small>`}
       ${hasTrio?`<div class="row">${button("starterTrio",L("选中御三家","Select the trio"),"btn")}${muted("Claude Code · Codex · Antigravity")}</div>`:""}
-      ${choices.length>6?input("starterSearch",L("搜索型号","Search models"),"",'type="search"'):""}
+      ${choices.length>6?input("starterSearch",L("搜索型号","Search models"),firstUse.selection.query||"",'type="search"')+
+        `<div class="row" id="starterFilter" hidden><small id="starterHits" role="status"></small>${gap}${link("showAllModels",L("显示全部","Show all"),"")}</div>`:""}
       <div id="starterChoices">${choices.map((c,i)=>check("starter"+i,c.label,picks.includes(i),`data-index="${i}"`)).join("")}</div>
       <div class="row" id="starterCount" aria-live="polite"></div>
       <label>${L("主持人","Chair")}<select id="starterChair"></select></label>
@@ -2412,7 +2451,23 @@
     syncStarter(chair);
   }
   const selectedIndices=()=>$$("#starterChoices input:checked").map(el=>Number(el.dataset.index));
+  function filterStarter() {
+    const search=$("#starterSearch");
+    if (!search) return;
+    firstUse.selection.query=search.value;
+    const query=search.value.trim().toLowerCase();
+    let hits=0, hidden=0;
+    $$("#starterChoices label").forEach(row=>{
+      row.hidden=!row.textContent.toLowerCase().includes(query);
+      if (!row.hidden) hits++;
+      else if ($("input",row).checked) hidden++;
+    });
+    $("#starterFilter").hidden=!query;
+    $("#starterHits").textContent=[hits?L(hits+" 个匹配",hits+" matches"):L("没有匹配的型号","No matches"),
+      hidden&&L("另有 "+hidden+" 位已选成员被隐藏",hidden+" selected outside this search")].filter(Boolean).join(" · ");
+  }
   function syncStarter(preferred) {
+    filterStarter();
     const state=firstUse.selection, picks=selectedIndices(), n=picks.length;
     const leader=preferred??Number($("#starterChair").value);
     const chair=picks.includes(leader)?leader:picks[0];
@@ -2499,6 +2554,8 @@
     const seq=++S.route, hash=location.hash.slice(1);
     const args=new URLSearchParams(hash);
     const previous=S.page;
+    if (previous==="new"&&(hash!=="new"||force)) rememberDraft();
+    pendingImport=null; importRequest++;
     const carry=hash==="new"&&previous==="topic"?nextQuestion:null;
     nextQuestion=null;
     const tab=hash.split("/")[1];
@@ -2533,8 +2590,16 @@
         if (!saved.read_only) reloadTeams();
         draft.chair_fallback??=[]; projects=data[2]?.projects||[];
         if (creating()) {
-          form={title:"",project_dir:"",brief_text:"",start:false,...carry};
-          if (carry) draft.mode="discuss";
+          const previousDraft=unsent;
+          resetComposer();
+          if (carry) {
+            Object.assign(form,carry);
+            draft.mode="discuss";
+          } else if (previousDraft) {
+            form=previousDraft.fields;
+            if (previousDraft.revision===saved.base_revision) draft=previousDraft.settings;
+            else toast(L("已恢复问题和目录。设置有变化，请核对新阵容和运行模式。","Question and folder restored. Settings changed. Check the team and mode."));
+          }
         }
       }
       if (creating()) newPage(); else settingsPage();
@@ -2603,11 +2668,7 @@
   document.addEventListener("input",e=>{
     const el=e.target;
     if (el.closest("#starterChoices")) return syncStarter();
-    if (el.id==="starterSearch") {
-      const query=el.value.trim().toLowerCase();
-      $$("#starterChoices label").forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(query));
-      return;
-    }
+    if (el.id==="starterSearch") return filterStarter();
     if (el.id==="useDesktopKey") {
       $("#envEntry").hidden=$("#env").disabled=el.checked;
       $("#keyGuide").hidden=!el.checked;
@@ -2638,6 +2699,33 @@
       else form[el.id]=el.value;
     }
   });
+  function setBrief(text) {
+    const target=$("#brief_text");
+    if (text.length>target.maxLength) throw Error(L("合计超过 120000 字符，请先精简正文或文件。","Combined text exceeds 120,000 characters. Shorten the brief or the file."));
+    target.value=form.brief_text=text;
+  }
+  async function importBrief(el) {
+    const file=el.files[0], request=++importRequest;
+    el.value=""; pendingImport=null;
+    if (file.size>256*1024) throw Error(L("文件超过 256 KiB","File exceeds 256 KiB"));
+    const bytes=await file.arrayBuffer();
+    if (request!==importRequest||!el.isConnected||modal.open) return;
+    let text;
+    try { text=new TextDecoder("utf-8",{fatal:true}).decode(bytes).replace(/\r\n?/g,"\n"); }
+    catch { throw Error(L("无法读取，请另存为 UTF-8 文本。","Save the file as UTF-8 text and try again.")); }
+    if (!text.trim()||text.includes("\0")) throw Error(L("请选择有内容的 UTF-8 文本文件。","Choose a non-empty UTF-8 text file."));
+    const max=$("#brief_text").maxLength;
+    if (text.length>max) throw Error(L("文件内容超过 120000 字符，请先精简。","File text exceeds 120,000 characters. Shorten it first."));
+    if (!form.brief_text) return setBrief(text);
+    pendingImport={el,text};
+    const tooLong=form.brief_text.length+2+text.length>max;
+    showDialog(L("如何导入文件？","Import text"),
+      `<p>${esc(file.name)} · ${text.length.toLocaleString()} ${L("字符","characters")}</p>
+       <p>${L("追加会保留已有正文，替换会删除原文。","Append keeps the existing brief. Replace removes it.")}</p>
+       ${tooLong?`<p class="warn">${L("追加后超过 120000 字符，请先精简正文。","Appending would exceed 120,000 characters. Shorten the brief first.")}</p>`:""}`,
+      button("cancel",no(),"btn")+gap+button("importReplace",L("替换正文","Replace"),"btn bad")+
+      button("importAppend",L("追加到末尾","Append"),"primary",tooLong?"disabled":""));
+  }
   document.addEventListener("change",async e=>{
     const el=e.target;
     try {
@@ -2650,16 +2738,24 @@
         h.tabIndex=-1; h.focus({preventScroll:true}); h.scrollIntoView();
       }
       if (el.id==="versions") {S.planPath=el.value; await renderTopic(S.view);}
-      if (el.id==="import"&&el.files[0]) {
-        if (el.files[0].size>256*1024) throw Error(L("文件超过 256 KiB","File exceeds 256 KiB"));
-        const text=await el.files[0].text();
-        if (el.isConnected) $("#brief_text").value=form.brief_text=text;
-      }
+      if (el.id==="import"&&el.files[0]) await importBrief(el);
     } catch(err) {report(err);}
   });
   async function action(el) {
     const act=el.dataset.act, value=el.dataset.value, v=S.view;
     switch (act) {
+      case "discardDraft":
+        return showDialog(L("清空这份草稿？","Clear this draft?"),
+          L("将清空问题和目录，恢复默认阵容和预算。此操作无法撤销。","This clears the question and folder and resets the team and budget. This cannot be undone."),
+          button("cancel",no(),"btn")+gap+button("clearDraft",L("确认清空","Clear draft"),"btn bad"));
+      case "clearDraft":
+        modal.close(); resetComposer(); newPage(); return $("#title").focus();
+      case "importAppend": case "importReplace": {
+        if (!pendingImport || !pendingImport.el.isConnected) return;
+        const {text}=pendingImport;
+        setBrief(act==="importAppend"?form.brief_text+"\n\n"+text:text);
+        pendingImport=null; modal.close(); return $("#brief_text").focus();
+      }
       case "pickParticipants": {
         const panel=$('#config details[data-fold="roles"]');
         if (panel) { panel.open=true; panel.querySelector("summary").focus(); panel.scrollIntoView({block:"start"}); }
@@ -2674,6 +2770,17 @@
       case "followDraft": return followDraft(value);
       case "performance": dismiss(); return performanceDialog(v);
       case "reportSave": return saveReport(v,value);
+      case "expandSummary": {
+        const expanded=el.getAttribute("aria-expanded")!=="true";
+        $(".takeaway").textContent=expanded?v.conclusion.summary:shortSummary(v.conclusion.summary);
+        el.setAttribute("aria-expanded",String(expanded));
+        el.textContent=expanded?L("收起摘要","Collapse summary"):L("展开摘要","Expand summary");
+        return;
+      }
+      case "copySummary":
+        try { await navigator.clipboard.writeText(v.conclusion.summary); toast(L("已复制摘要","Summary copied")); }
+        catch { showDialog(L("请手动复制摘要","Copy the summary manually"),`<textarea readonly rows="8">${esc(v.conclusion.summary)}</textarea>`); $("textarea",modal).select(); }
+        return;
       case "copyReport":
         await navigator.clipboard.writeText($("#reportBody").textContent);
         el.textContent=L("已复制","Copied"); return;
@@ -2682,6 +2789,8 @@
       case "starterTrio":
         $$("#starterChoices input").forEach(el=>el.checked=trio.includes(firstUse.selection.choices[el.dataset.index].id));
         return syncStarter();
+      case "showAllModels":
+        $("#starterSearch").value=""; filterStarter(); return $("#starterSearch").focus();
       case "starterBack": return showStarter();
       case "addInstalled": return addInstalled(value);
       case "teamReview": return reviewStarter();
@@ -2704,7 +2813,7 @@
       }
       case "lang": lang=L("en","zh"); localStorage.setItem("gs.lang",lang); chrome();
         refreshUpdates().catch(()=>{});
-        if (creating()) return newPage();
+        if (creating()) { dismiss(); newPage(); return $("#title").focus(); }
         return route();
       case "flow": S.flow=!S.flow; heading(v); return $('[data-act="flow"]').focus();
       case "phase": {
@@ -2831,7 +2940,7 @@
   document.addEventListener("keydown",e=>{
     if (e.key==="Tab"&&!modal.open&&!$("#veil").hidden) {
       const pane=$(app.classList.contains("show-left")?"#sidebar":"#rail");
-      const controls=$("button:enabled,a[href],summary,input",pane).filter(x=>x.getClientRects().length);
+      const controls=$$("button:enabled,a[href],summary,input:enabled,select:enabled,textarea:enabled",pane).filter(x=>x.getClientRects().length);
       if (document.activeElement===(e.shiftKey?controls[0]:controls.at(-1))) {
         e.preventDefault(); (e.shiftKey?controls.at(-1):controls[0])?.focus();
       }

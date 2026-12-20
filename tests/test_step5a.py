@@ -109,6 +109,21 @@ class Workbench(unittest.TestCase):
             self.assertFalse(p["start"])
         self.assertFalse(self.local.exists())
 
+    def test_proposal_preview_uses_deliberation_and_estimates_routes(self):
+        self.configure_proxy()
+        self.cfg["models"]["magpie"]["enabled"] = True
+        self.cfg["models"]["codex"].update(model=dict(deliberate="proposal-v2", review="review-v1"),
+                                           effort=dict(deliberate="high", review="low"))
+        over = dict(mode="discuss", brains=["codex", "magpie"], chair="codex", workers=[])
+        with patch.object(magpie, "list_models", return_value=["deepseek-v2"]):
+            preview = self.post("topics/preview", self.draft(overrides=over))
+        codex, gateway = preview["proposals"]
+        self.assertEqual(codex, dict(member="codex", model="proposal-v2", model_source="configured",
+                                     effort="high", effort_source="configured"))
+        self.assertEqual((gateway["model"], gateway["model_source"]), ("deepseek-v2", "estimated"))
+        self.assertNotIn("base_url", str(preview["proposals"]))
+        self.assertNotIn(SECRET, str(preview))
+
     def test_retry_controls_preview_freeze_and_validate(self):
         info = self.get("settings")
         over = dict(call_retries=0, invalid_json_retries=2, max_calls=7)
@@ -145,7 +160,7 @@ class Workbench(unittest.TestCase):
         data = self.post(route, request())
         self.assertEqual(set(data), {"ok", "title", "excerpt"})
         self.assertIn("未完全成功", data["excerpt"])
-        self.assertEqual(data["excerpt"].count("验证缓存"), 5)
+        self.assertEqual(data["excerpt"].count("验证缓存"), 1)
         for sentinel in (SECRET, BRIEF, str(self.project)):
             self.assertNotIn(sentinel, str(data))
         self.assertEqual(state, t.load_state())

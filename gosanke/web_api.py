@@ -229,6 +229,17 @@ def _topic_preview(cfg, args):
         result = _matches(effective, mid, mc, directory, rules)
         for key in result:
             preview[key].extend(result[key])
+    preview["proposals"] = []
+    for entry in preview["call_plan"]:
+        mid = entry["member"]
+        mc = effective["models"][mid]
+        requested = config.per_kind(mc.get("model"), "deliberate", "")
+        route = next((r["model"] for r in preview["matches"]
+                      if r["member"] == mid and r["rule"] == requested), "")
+        info = reports.identity(mc, "propose", {"resolved_model": route})
+        if info["model_source"] == "selected":
+            info["model_source"] = "estimated"
+        preview["proposals"].append(dict(member=mid, **info))
     return preview
 
 

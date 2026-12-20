@@ -190,9 +190,7 @@ def topic_stamp(t: Topic, pid: int | None = None) -> str:
 
 def topic_summary(t: Topic, st: dict, pid: int | None = None) -> dict:
     p = _obj(st.get("pending_human"))
-    final = _obj(_obj(st.get("results")).get("finalize"))
-    summary = final.get("summary") or _obj(final.get("data")).get("summary")
-    unconfirmed = st.get("phase") == "done" and not (final.get("ok") and isinstance(summary, str) and summary.strip())
+    unconfirmed = st.get("phase") == "done" and not reports.final_summary(st)
     return {"unconfirmed": unconfirmed, "name": t.dir.name, "title": str(st.get("title") or t.dir.name), "created": str(st.get("created") or ""),
             "finished": str(st.get("finished") or ""), "phase": str(st.get("phase") or ""),
             "outcome": str(st.get("outcome") or ""), "mode": str(st.get("mode") or ""),

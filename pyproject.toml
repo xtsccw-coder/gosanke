@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gosanke"
-version = "0.5.7"
+version = "0.5.8"
 description = "Coordinate configurable teams of CLI and HTTP models for independent proposals, peer review, voting and scoped execution with a local web workbench."
 readme = "README_EN.md"
 requires-python = ">=3.12"
