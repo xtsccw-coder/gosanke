@@ -39,6 +39,19 @@ DAY = 86400
 class UpdateError(Exception):
     """Only short, predefined codes may be shown to clients."""
 
+    def __init__(self, code, *, retry_at=0):
+        super().__init__(code)
+        self.retry_at = retry_at
+
+
+def _rate_limit(headers):
+    now = int(time.time())
+    def number(key):
+        raw = headers.get(key, "")
+        return int(raw) if isinstance(raw, str) and re.fullmatch(r"[0-9]{1,12}", raw) else 0
+    wait = max(number("Retry-After"), number("X-RateLimit-Reset") - now)
+    return UpdateError("rate_limit", retry_at=now + wait if 0 < wait <= DAY else 0)
+
 
 def _plain(path):
     return not path.is_symlink() and not path.is_junction()
@@ -103,6 +116,16 @@ def _fetch(url, limit):
             return bytes(buf)
     except urllib.error.HTTPError as e:
         e.close()
+        headers = e.headers or {}
+        if e.code == 429 or (e.code == 403 and (headers.get("X-RateLimit-Remaining") == "0"
+                                               or headers.get("Retry-After") is not None)):
+            raise _rate_limit(headers) from None
+        if e.code in (401, 403):
+            raise UpdateError("denied") from None
+        if 500 <= e.code < 600:
+            raise UpdateError("service") from None
+        if e.code == 404 and url != API:
+            raise UpdateError("no_package") from None
         raise UpdateError("unpublished" if e.code == 404 and url == API else "offline") from None
     except (OSError, HTTPException):
         raise UpdateError("offline") from None
@@ -340,6 +363,9 @@ class Manager:
             info.update(auto=state.get("auto") is True, checked=state.get("checked", 0),
                         latest=state.get("latest", ""), status=self.error or self.progress or state.get("status", "idle"),
                         busy=self.job.locked(), stale=_path(self.base, state["active"]) != self.root)
+            retry_at = state.get("retry_at")
+            if info["status"] == "rate_limit" and type(retry_at) is int and time.time() < retry_at <= time.time() + DAY:
+                info["retry_at"] = retry_at
             for attr in ("pending", "previous"):
                 if attr in state:
                     info[attr] = _slot_version(self.base, state[attr])
@@ -395,9 +421,14 @@ class Manager:
                 if action == "download" and (state.get("status") != "available" or state.get("latest") != expected):
                     raise UpdateError("changed")
                 now = int(time.time())
+                retry_at = state.get("retry_at")
+                if (state.get("status") == "rate_limit" and type(retry_at) is int
+                        and now < retry_at <= now + DAY):
+                    return
                 if action == "daily" and (not state.get("auto") or 0 <= now - state.get("checked", 0) < DAY):
                     return
                 state.update(checked=now, latest="")
+                state.pop("retry_at", None)
                 try:
                     release = latest()
                     version = release["version"]
@@ -413,6 +444,8 @@ class Manager:
                             state.update(pending=slot, status="ready")
                 except UpdateError as e:
                     state["status"] = str(e)
+                    if e.retry_at:
+                        state["retry_at"] = e.retry_at
                 except (ValueError, TypeError, KeyError, AttributeError, zipfile.BadZipFile, RuntimeError):
                     state["status"] = "invalid"
                 _write(self.base, state)

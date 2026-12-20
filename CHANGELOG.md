@@ -1,3 +1,9 @@
+# gosanke v0.5.1 · 更新检查与限流恢复
+
+区分 GitHub 限流、访问被拒、服务异常和离线。收到恢复时间后会显示本地时间，并在此之前暂停重复请求。可复制发布页网址手动下载。
+
+Update checks distinguish rate limits, access denial, service outages and network failures. A known reset time pauses requests until retry is allowed.
+
 # gosanke v0.5.0
 
 ## AI 讨论助手（gosanke）/ AI discussion assistant

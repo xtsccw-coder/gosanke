@@ -1233,6 +1233,9 @@
       invalid:L("更新信息或压缩包无效，未切换版本。","Invalid release details or archive. Version unchanged."),
       integrity:L("文件大小或 SHA-256 校验失败，已拒绝更新。","Size or SHA-256 mismatch. Update rejected."),
       offline:L("无法连接 GitHub，稍后可重试。","Cannot reach GitHub. Try again later."),
+      rate_limit:L("GitHub 暂时限制了检查次数。可以去发布页手动下载。","GitHub rate limit reached. You can still visit the releases page."),
+      denied:L("GitHub 拒绝访问。请核对网络访问权限。","GitHub denied access. Check your network permissions."),
+      service:L("GitHub 服务暂时异常，请稍后再试。","GitHub is temporarily unavailable. Please retry later."),
       busy:L("另一份工作台正在更新，请稍后重试。","Another workbench is updating. Try again later."),
       storage:L("请检查更新目录权限、可用空间和文件。","Check the update folder, permissions and free space."),
       changed:L("版本信息已变化，请重新检查。","Release changed. Check again.")
@@ -1242,7 +1245,11 @@
     if (u.stale) return heading+`<p>${L("已在另一个窗口切换版本。请关闭此窗口，从原目录重新启动。","Another window switched versions. Close this window and restart from the original folder.")}</p>`;
     const act=(key,label,cls="btn")=>button("updateAction",label,cls,attr(key)+(u.busy?" disabled":""));
     const when=u.checked?new Date(u.checked*1000).toLocaleString(lang):"—";
-    return heading+`<p>${esc(messages[u.status]||messages.idle)}</p>
+    const retryAt=u.retry_at?new Date(u.retry_at*1000).toLocaleString(lang):"";
+    const manual=["offline","service","denied","rate_limit","no_package","invalid","integrity"].includes(u.status);
+    return heading+`<p role="status">${esc(messages[u.status]||messages.idle)}</p>
+      ${retryAt?`<p>${L("可再次检查的时间","Check again after")} · ${esc(retryAt)}</p>`:""}
+      ${manual?cmdRow([L("复制发布页网址","Release page"),"https://github.com/xtsccw-coder/gosanke/releases/latest"]):""}
       <small>${L("上次检查","Last check")} · ${esc(when)}${u.latest?" · "+L("最新正式版","Latest release")+" "+esc(u.latest):""}</small>
       <div class="row updateActions">${u.pending?tag(L("待切换","Pending")+" "+u.pending)+act("cancel",L("取消切换","Cancel switch")):
         act("check",L("检查更新","Check for updates"))+

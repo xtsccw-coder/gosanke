@@ -15,6 +15,18 @@ from gosanke import __version__, config, updates as u
 
 
 class ReleaseTransport(unittest.TestCase):
+    def test_limit_denied_service_and_missing_asset(self):
+        for status, headers, code in [(403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1070"}, "rate_limit"),
+                                      (429, {"Retry-After": "70"}, "rate_limit"), (403, {}, "denied"),
+                                      (503, {}, "service"), (404, {}, "no_package")]:
+            with patch.object(urllib.request, "build_opener") as build, patch.object(u.time, "time", return_value=1000):
+                build.return_value.open.side_effect = urllib.error.HTTPError(u.API, status, "private", headers, None)
+                with self.assertRaises(u.UpdateError) as caught:
+                    u._fetch("https://github.com/asset", 2048)
+                self.assertEqual(str(caught.exception), code)
+                self.assertEqual(caught.exception.retry_at, 1070 if code == "rate_limit" else 0)
+        self.assertEqual(u._rate_limit({"Retry-After": "999999999999"}).retry_at, 0)
+
     def test_missing_public_release_is_distinct_from_network_failure(self):
         with patch.object(urllib.request, "build_opener") as build:
             opener = build.return_value
@@ -87,6 +99,17 @@ class Updates(unittest.TestCase):
         self.assertTrue(self.manager.job.acquire(timeout=5))
         self.manager.job.release()
         return self.manager.status()
+
+    def test_manual_check_respects_reset_and_recovers(self):
+        with patch.object(u.time, "time", return_value=1000):
+            self.fetch.side_effect = u.UpdateError("rate_limit", retry_at=1070)
+            self.assertEqual(self.run_job("check")["retry_at"], 1070)
+            self.assertEqual(self.run_job("check")["status"], "rate_limit")
+            self.assertEqual(self.fetch.call_count, 1)
+        with patch.object(u.time, "time", return_value=1070):
+            self.fetch.side_effect = self.fetch_fixture
+            self.assertEqual(self.run_job("check")["status"], "available")
+            self.assertNotIn("retry_at", self.manager.status())
 
     def test_opt_in_frequency_and_downgrades(self):
         self.manager.daily()
