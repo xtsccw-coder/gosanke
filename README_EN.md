@@ -24,6 +24,10 @@ gosanke is released under the [MIT License](LICENSE). You may use, modify, sell 
 
 ### Ollama and discussion tools
 
+Navigate within the same window to keep an unsent question, folder and team. Auto-start is cleared on return. Check the team and mode again if your settings changed. **Refreshing or closing the window discards the draft.** Import UTF-8 text by appending to the brief or replacing it.
+
+Preview lists requested proposal models and reasoning effort. Dynamic routes are estimates. Expand or copy the summary and check the vote for the current version. Reports include votes by version and wrap-up model details. Follow-ups include selected pending checks, disagreements and suggestions, with draft material marked.
+
 Start [Ollama](https://ollama.com/) and prepare two text models that can follow JSON instructions. Choose **Getting started → Choose Ollama models**, or add one under **Settings → Models & effort → Add model** and pair it with another service. The opt-in catalog reads `127.0.0.1:11434/api/tags`. It downloads no models and sends no prompt. The wizard uses [OpenAI-compatible chat completions](https://docs.ollama.com/api/openai-compatibility) without an API key. Known cloud entries are filtered. Verify your [Ollama configuration](https://docs.ollama.com/cloud) before sharing sensitive data. A local endpoint can forward requests. Set parallel calls to one if memory is limited.
 
 Quick skips critiques. Standard reviews all other proposals for up to four submissions and two each for larger teams. Full review covers every other proposal. Presets retain voting, rosters and limits, switch to discussion only and clear auto-start. Preview estimates individual calls. **Overview → Member performance** shows response counts, timing and reported usage. Response success does not measure quality. Unknown outcomes are excluded. On completed topics with a valid final summary, **Follow up** lets you edit the excerpt and choose a new folder. The new draft uses the current team and inherits no prior sessions or approvals.

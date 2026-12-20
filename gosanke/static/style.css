@@ -3721,3 +3721,7 @@ button.pathLink {flex-direction:row-reverse}
   .conclusionDetails > div.conclusionGroup {flex-direction:column;gap:3px}
   .compose .writing .writingPrompt textarea {height:170px}
 }
+
+.voteSummary {margin:10px 0 14px;color:var(--text-strong);font-size:14px;line-height:1.7}
+.conclusionCard .takeaway {white-space:pre-wrap;overflow-wrap:anywhere}
+.dialogBody .proposalRow b {overflow-wrap:anywhere}

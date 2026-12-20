@@ -1,3 +1,13 @@
+# gosanke v0.5.8 · 草稿保留，开会前核对型号
+
+- 在窗口内切换页面可保留草稿，回到草稿时关闭立即启动。清空草稿、用追问替换草稿都需要确认。刷新或关闭窗口会清除草稿。
+- 导入 UTF-8 文件可追加或替换，遇到空文件、乱码、超长文本会保留原文。组队搜索提示被隐藏的已选成员，返回修改时保留搜索和主持人。
+- 预览列出提案型号、思考强度和来源，动态线路标为预估。仅讨论时隐藏执行分工。
+- 结论支持展开和复制摘要，按草案版本显示票数。筛选后只统计可见发言。导出报告补上各版票数和收尾人的模型记录。
+- 追问兼容旧摘要，带入去重后的待核验事项、异议与建议。修复窄屏侧栏键盘操作和讨论结束时错过结论的问题。
+
+Keep drafts while navigating, import text without accidental replacement, and see hidden team selections. Review requested models and effort before starting. Expand and copy summaries, inspect votes per version, and export wrap-up details. Follow-ups recover legacy summaries and carry unresolved items. Fix keyboard navigation and scrolling on completion.
+
 # gosanke v0.5.7 · 开完会先看结论
 
 重新设计上手指南、讨论工作台和深色主题。新建讨论时可以同时查看问题、参会成员、主持人和预计调用次数。每份提案标明具体型号、思考强度和信息来源。已结束的讨论会显示结论、异议、待核验事项和参与情况。结论页可展开机器数据，报告保留核对记录和重复出现的待核验标记。明确报告受阻的提案与投票不计入结果。修复 PowerShell 模块冲突造成的验签误报，保留 Google 签名检查。Claude Code 在只读阶段禁用内置文件编辑工具，直接返回发言。只读 Codex 可接收随请求附上的议题材料。增加订阅应走官方客户端的提醒。
