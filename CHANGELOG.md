@@ -1,3 +1,11 @@
+# gosanke v0.5.9 · 重复启动时唤回已有工作台
+
+- 同一个 Windows 登录会话内，安装版、便携版、`Start.cmd` 和 `gosanke web` 共用一个工作台。跨目录、换端口或同时点击多个入口，都只启动一个服务。
+- 桌面窗口收进托盘后，再次启动可恢复原窗口。重复启动保留原来的设置和草稿，不会中断后台议题。默认浏览器和仅服务模式请使用原标签页或原控制台中的地址。
+- 完全退出或异常结束后可以重新启动。升级时请先退出所有旧版，旧版程序本身没有跨目录限制。
+
+Windows now runs a single workbench per sign-in session across installations, portable folders, browser launchers and ports. Launch again to restore the desktop window, including from the tray. Existing jobs keep running. Quit older releases before upgrading, as they do not share this safeguard.
+
 # gosanke v0.5.8 · 草稿保留，开会前核对型号
 
 - 在窗口内切换页面可保留草稿，回到草稿时关闭立即启动。清空草稿、用追问替换草稿都需要确认。刷新或关闭窗口会清除草稿。

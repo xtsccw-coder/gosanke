@@ -38,10 +38,16 @@ def main(mode=""):
         print("缺少必要文件，请完整解压到新目录。Extract the entire ZIP to a new folder.")
         return 2
     sys.path.insert(0, str(ROOT))
-    from gosanke import __version__, config, updates, webui
+    from gosanke import __version__, config, updates, webui, winutil
     desktop = mode == "--desktop"
     if desktop and not os.environ.get("GOSANKE_DESKTOP_ID"):
         return 22
+    # Do not switch update slots or load a different copy's settings on a repeat click.
+    # The atomic check in webui still covers concurrent cold starts and older launchers.
+    if mode in ("", "--desktop") and not (desktop and os.environ.get("GOSANKE_DESKTOP_TEST") == "1"):
+        if winutil.signal_window(winutil.WORKBENCH_EVENT):
+            print("工作台已在运行，请使用原窗口。Workbench already running. Use the existing window.")
+            return 0
     if not os.environ.get("GOSANKE_NO_LOCAL_CONFIG") and mode != "--probe":
         dispatched = updates.dispatch(ROOT, mode=mode)
         if dispatched is not None:
