@@ -18,7 +18,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import config, materials, reports, services, web_api, web_security
+from . import config, materials, reports, services, web_api, web_security, winutil
 from .config import ROOT, per_kind
 from .orchestrator import KIND_TEXT, reply_hint
 from .protocol import PHASE_INFO, canonical_id
@@ -369,6 +369,20 @@ def read_text(t: Topic, rel: str, tail: int = 0) -> dict | None:
 
 class ObserverServer(ThreadingHTTPServer):
     daemon_threads = True
+    gate = None
+    desktop_event = ""
+    browser_process = None
+
+    def service_actions(self):
+        # serve_forever polls this even while the main thread waits on the UI.
+        if self.gate is None or not self.gate.requested():
+            return
+        if self.desktop_event:
+            winutil.signal_window(self.desktop_event)
+        elif self.browser_process is not None and self.browser_process.poll() is None:
+            winutil.restore_process_window(self.browser_process.pid)
+        else:
+            _say(f"工作台已在运行 / Already running: http://127.0.0.1:{self.server_port}/")
 
     def __init__(self, addr, cfg: dict, *, include_local: bool | None = None, local_path=None):
         if addr[0] != "127.0.0.1":
@@ -564,7 +578,16 @@ def _desktop_status(topics, previous):
 
 
 def serve_desktop(cfg, *, isolated=False):
-    """One private loopback server per desktop process, stopped when the tray app exits."""
+    """Hold the same gate as Start.cmd, including while the window is in the tray."""
+    if isolated:  # The hidden --self-test must never disturb a real workbench.
+        return _serve_desktop(cfg, isolated=True, gate=None)
+    with winutil.WorkbenchGate() as gate:
+        if not gate.first:
+            return 0
+        return _serve_desktop(cfg, isolated=False, gate=gate)
+
+
+def _serve_desktop(cfg, *, isolated, gate):
     exe = ROOT / "desktop/gosanke-window.exe"
     if not exe.is_file():
         return 22
@@ -576,6 +599,8 @@ def serve_desktop(cfg, *, isolated=False):
     except OSError:
         server = ObserverServer(("127.0.0.1", 0), cfg, include_local=False if isolated else None)
     with server as srv:
+        srv.gate = gate
+        srv.desktop_event = "Local\\gosanke-show-" + key
         if not isolated and srv.api.local_path is not None:
             srv.api.credential_exe = exe
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -605,7 +630,7 @@ def serve_desktop(cfg, *, isolated=False):
 
 
 def _instance(cfg, local_path):
-    # 同一台机器可有多个解压目录。重复启动时不能误入另一份程序的设置。
+    # 兼容旧版工作台的端口探测。不同目录的设置不可混用。
     identity = [ROOT, local_path or "", expand(cfg.get("record_root", ""))]
     return hashlib.sha256(json.dumps([os.path.normcase(str(x)) for x in identity]).encode()).hexdigest()
 
@@ -625,25 +650,25 @@ def ping(port: int, instance: str | None = None) -> bool:
 def serve(cfg: dict, port: int = DEFAULT_PORT, open_mode: str = "window", *,
           include_local: bool | None = None, launcher: bool = False) -> int:
     """open_mode：window=独立窗口（关窗即退出）、browser=默认浏览器、none=只开服务。"""
+    with winutil.WorkbenchGate() as gate:
+        if not gate.first:
+            _say("工作台已在运行，请使用原窗口。Workbench already running. Use the existing window.")
+            return 0
+        return _serve_browser(cfg, port, open_mode, include_local, launcher, gate)
+
+
+def _serve_browser(cfg, port, open_mode, include_local, launcher, gate):
     profile = Path(expand(cfg.get("runtime_dir") or "~/.gosanke")) / "observer-window"
     isolated = include_local is False or (include_local is None and os.environ.get("GOSANKE_NO_LOCAL_CONFIG"))
     local_path = None if isolated else config._local_config_paths(config.DEFAULT_CONFIG)[-1]
-    if open_mode != "none" and ping(port, _instance(cfg, local_path)):
-        url = f"http://127.0.0.1:{port}/"
-        if open_mode == "window":
-            try:
-                open_window(url, profile)
-            except OSError:
-                _say(f"请在浏览器打开 / Open in a browser: {url}")
-                return 1
-        else:
-            webbrowser.open(url)
-        _say(f"工作台已在运行：{url}")
+    if ping(port, _instance(cfg, local_path)):
+        _say(f"工作台已在运行：http://127.0.0.1:{port}/")
         return 0
     try:
         srv = ObserverServer(("127.0.0.1", port), cfg, include_local=include_local)
     except OSError:
         srv = ObserverServer(("127.0.0.1", 0), cfg, include_local=include_local)
+    srv.gate = gate
     port = srv.server_address[1]
     url = f"http://127.0.0.1:{port}/"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -653,7 +678,7 @@ def serve(cfg: dict, port: int = DEFAULT_PORT, open_mode: str = "window", *,
     try:
         if open_mode == "window":
             try:
-                proc = open_window(url, profile)
+                proc = srv.browser_process = open_window(url, profile)
             except OSError:
                 _say(f"独立窗口无法启动，请在浏览器打开 / Open in a browser: {url}")
                 proc = None

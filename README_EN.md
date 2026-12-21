@@ -41,12 +41,14 @@ Quick skips critiques. Standard reviews all other proposals for up to four submi
 The GitHub source archive excludes desktop binaries. The MSI and portable instructions below apply to packaged builds. To build both from source, run `python tools/build_portable.py` followed by `python tools/build_msi.py` from the repository root. Look in `dist` for the output.
 
 1. On Windows 10/11 x64, run **`gosanke-setup-x64.msi`** for a per-user installation under `%LOCALAPPDATA%\Programs\gosanke`. Open gosanke from Start or the desktop. For portable use, **extract all of `gosanke-windows-x64.zip`** and double-click **`gosanke.exe`**. Both include Python.
-2. Closing the window sends it to the tray. Double-click the tray icon or launch the same copy again to restore it. Right-click the icon to see counts or quit the workbench. Background jobs continue independently. Notifications for completed topics and pending decisions omit topic content.
+2. Closing the window sends it to the tray. Double-click the tray icon or launch again to restore it. Right-click the icon to see counts or quit the workbench. Background jobs continue independently. Notifications for completed topics and pending decisions omit topic content.
 3. Click **Try a free demo**. The example uses prepared answers in Chinese. No login, API key or credits are needed. If you already have topics, use **Getting started** in the sidebar.
 
 ### Ask your first question
 
 Choose **Use installed tools** to select two or more tools and a chair, **Local catalogs → magpie** to read the local catalog on demand, or **API keys → Add model** for a provider key. Finding a program or a model name does not verify sign-in or credit. When Claude Code, Codex and Antigravity are detected, all three are preselected. The launcher checks Microsoft Store installations of Codex even outside PATH. Click **Review team → Save and write a question**. Saving starts no calls. For existing teams, select **Getting started → Check again → Add Codex to discussions → Save team**. Existing topics retain their original roster. Check **Review discussion** before starting. Starting a real discussion sends your question to the selected services and may incur charges.
+
+**One workbench per Windows sign-in session.** The installer, portable copies, `Start.cmd` and `gosanke web` share one workbench. Launching again tries to restore the original window and keeps its settings. To switch copies, quit from the tray or press Ctrl+C in the original browser-mode console. For the default browser or `--no-open`, use the original tab or the URL in that console. Background jobs continue independently.
 
 The desktop window needs the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). For browser mode or the smaller `gosanke-source.zip` (local Python 3.12+), use `Start.cmd`. Keep the console open and press Ctrl+C to exit. Before uninstalling the MSI through Windows Settings, quit from the tray and let jobs finish. Personal settings, update copies and topics are retained.
 

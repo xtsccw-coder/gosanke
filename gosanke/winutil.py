@@ -143,6 +143,91 @@ def topic_mutex_name(path: Path, purpose: str) -> str:
     return f"Local\\gosanke-{purpose}-{digest}"
 
 
+# Stable across installers, portable folders and update slots. Local\ scopes it
+# to this interactive Windows session. The OS releases it on crash as well.
+WORKBENCH_EVENT = r"Local\gosanke-workbench-v1"
+
+
+def _events():
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = ctypes.c_void_p
+    kernel.CreateEventW.argtypes = [handle, ctypes.c_int, ctypes.c_int, ctypes.c_wchar_p]
+    kernel.CreateEventW.restype = handle
+    kernel.OpenEventW.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_wchar_p]
+    kernel.OpenEventW.restype = handle
+    kernel.SetEvent.argtypes = kernel.CloseHandle.argtypes = [handle]
+    kernel.WaitForSingleObject.argtypes = [handle, ctypes.c_ulong]
+    return kernel
+
+
+def signal_window(name: str) -> bool:
+    """Notify an existing owner without creating an event or sharing any settings."""
+    if os.name != "nt":
+        return False
+    kernel = _events()
+    handle = kernel.OpenEventW(0x0002, False, name)  # EVENT_MODIFY_STATE
+    if not handle:
+        return False
+    try:
+        return bool(kernel.SetEvent(handle))
+    finally:
+        kernel.CloseHandle(handle)
+
+
+class WorkbenchGate:
+    """The first creator owns the server. Later launches only request activation."""
+
+    def __enter__(self):
+        self.handle = None
+        self.first = True
+        if os.name == "nt":
+            self.kernel = _events()
+            ctypes.set_last_error(0)
+            self.handle = self.kernel.CreateEventW(None, False, False, WORKBENCH_EVENT)
+            error = ctypes.get_last_error()
+            if not self.handle:
+                raise ctypes.WinError(error)
+            self.first = error != 183  # ERROR_ALREADY_EXISTS
+            if not self.first:
+                self.kernel.SetEvent(self.handle)
+        return self
+
+    def requested(self):
+        return bool(self.handle and self.kernel.WaitForSingleObject(self.handle, 0) == 0)
+
+    def __exit__(self, *args):
+        if self.handle:
+            self.kernel.CloseHandle(self.handle)
+            self.handle = None
+
+
+def restore_process_window(pid: int):
+    """Raise only the app-mode browser process we launched, never another browser."""
+    if os.name != "nt":
+        return
+    from ctypes import wintypes as w
+
+    user = ctypes.WinDLL("user32")
+    callback = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    user.EnumWindows.argtypes = [callback, w.LPARAM]
+    user.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+    user.IsWindowVisible.argtypes = user.IsIconic.argtypes = user.SetForegroundWindow.argtypes = [w.HWND]
+    user.ShowWindowAsync.argtypes = [w.HWND, ctypes.c_int]
+
+    @callback
+    def visit(hwnd, unused):
+        owner = w.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value != pid or not user.IsWindowVisible(hwnd):
+            return True
+        if user.IsIconic(hwnd):
+            user.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
+        user.SetForegroundWindow(hwnd)
+        return False
+
+    user.EnumWindows(visit, 0)
+
+
 class NamedMutex:
     """跨进程命名互斥量。持有它的进程崩溃时系统会自动释放（WAIT_ABANDONED 也算拿到）。只能在同一个线程里 acquire/release。"""
 

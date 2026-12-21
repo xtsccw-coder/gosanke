@@ -11,6 +11,7 @@ import tempfile
 import threading
 import unittest
 import urllib.parse
+import uuid
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -877,6 +878,7 @@ class TestWebUiAstraFixes(TestWebUiHttp):
                     srv_sock.close()
 
     def test_m7_serve_window_exit_idle_decision(self) -> None:
+        self.enterContext(patch.object(webui.winutil, "WORKBENCH_EVENT", "Local\\gosanke-test-" + uuid.uuid4().hex))
         # Astra 复审 N3 后，窗口退出判断拆成 _after_window 和 _idle_exit，这里用假时钟测时间边界（Claude 改写）
         from types import SimpleNamespace
 
