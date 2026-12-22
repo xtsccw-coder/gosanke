@@ -250,6 +250,17 @@ def conclusion(state):
 
 
 def markdown(state, cfg, *, demo=False):
+    def attribution(rec):
+        mid = rec.get("member")
+        mc = _obj(cfg.get("models", {}).get(mid)) if isinstance(mid, str) else {}
+        info = result_identity(cfg, rec)
+        if mc.get("interface") != "magpie":
+            return _text(identity_text(info))
+        # Keep the exact route (including its prefix) and label the gateway separately.
+        if info["model"].lower() == "magpie":
+            info = {**info, "model": "", "model_source": ""}
+        return _text(identity_text(info) + " · 经 magpie 中转")
+
     def name(mid):
         row = _obj(cfg.get("models", {}).get(mid)) if isinstance(mid, str) else {}
         return _text(row.get("display")) or _text(mid) or "未知成员"
@@ -289,10 +300,10 @@ def markdown(state, cfg, *, demo=False):
     for raw in results.values():
         rec = _obj(raw)
         if rec.get("phase") == "propose" and rec.get("ok") and _obj(rec.get("data")).get("status") != "blocked":
-            details = _text(identity_text(result_identity(cfg, rec)))
+            details = attribution(rec)
             lines.append(f"- 提案 · {name(rec.get('member'))} · {details}")
     if phase == "done" and final.get("ok") and final.get("member"):
-        details = _text(identity_text(result_identity(cfg, {**final, "phase": "finalize"})))
+        details = attribution({**final, "phase": "finalize"})
         lines.append(f"- 收尾 · {name(final['member'])} · {details}")
     for vote in info["ballots"]:
         lines.append("- 第 {version} 版表决 · 同意 {agree} · 建议修改 {amend} · 反对 {dissent} · 未计入 {excluded}".format(**vote))
@@ -315,7 +326,7 @@ def markdown(state, cfg, *, demo=False):
         elif vote == "同意" and not _items(data.get("checked")):
             vote = "同意（未说明核对内容）"
         label = f"{stage} · {name(rec.get('member'))}" + (f" · {vote}" if vote else "")
-        details = _text(identity_text(result_identity(cfg, rec)))
+        details = attribution(rec)
         entries.append(f"- **{label}**　{details}　{summary or '无摘要'}")
     lines.extend(entries or ["暂无发言。"])
     tasks = [_obj(t) for t in _obj(state.get("tasks")).values()]

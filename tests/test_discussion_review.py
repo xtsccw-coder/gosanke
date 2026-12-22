@@ -48,6 +48,19 @@ class DiscussionReview(unittest.TestCase):
         self.assertNotIn("第 3 版表决", report)
         self.assertNotIn("同意**", next(line for line in report.splitlines() if "受阻，未计入" in line))
 
+    def test_gateway_and_resolved_routes_stay_distinct_in_report(self):
+        models = {mid: dict(interface="magpie", model="pick:chat", display=mid) for mid in ("a", "b")}
+        results = {mid: dict(member=mid, phase="propose", ok=True, summary="ok",
+                             usage=dict(resolved_model=f"line-{mid}/chat")) for mid in models}
+        results["finalize"] = dict(member="a", phase="finalize", summary="ok", ok=True,
+                                   usage=dict(resolved_model="magpie"))
+        body = reports.markdown(dict(phase="done", results=results), dict(models=models))
+        for mid in models:
+            self.assertIn(f"型号 line-{mid}/chat（实际选型）", body)
+        self.assertIn("经 magpie 中转", body)
+        self.assertNotIn("型号 magpie", body)
+        self.assertNotIn("型号 pick:", body)
+
     def test_wrap_up_reports_review_settings_and_prefers_saved_identity(self):
         cfg = dict(models=dict(a=dict(model=dict(deliberate="writer", review="editor"),
                                       effort=dict(deliberate="low", review="high"))))

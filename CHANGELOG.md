@@ -1,3 +1,12 @@
+# gosanke v0.5.10 · 光轨工作台与自由组队
+
+- 上手页支持从本机工具、Ollama 和 magpie 中转站混选成员，可分别担任大脑、力工或兼任。新建讨论时可以直接调整分工，添加其他 API 或命令行模型。御三家只作推荐。
+- 预演跟随型号和思考强度更新。提案、结论和导出报告可核对型号及来源。magpie 单列为中转渠道，保留完整线路名。
+- 光轨按轮次展示讨论，缺时间的发言仍能跳转。多人或窄窗口改用独立名册，长时间线可横向滚动。支持按阶段折叠，取消按角色、任务筛选。
+- 保留首页未提交的问题，修复搜索和轮询时的键盘焦点、英文窄屏裁切、主题切换和离页后的监听器残留。刷新或关闭窗口仍会清除未提交内容。
+
+The new timeline separates revisions and keeps undated replies accessible. Mix installed tools, Ollama and specific model routes via the magpie gateway. Each connected model can be a brain, worker or both. Check proposal identities, effort and sources. Fix draft retention, keyboard focus, compact layouts, theme changes and cleanup on navigation. Role and task filters were retired.
+
 # gosanke v0.5.9 · 重复启动时唤回已有工作台
 
 - 同一个 Windows 登录会话内，安装版、便携版、`Start.cmd` 和 `gosanke web` 共用一个工作台。跨目录、换端口或同时点击多个入口，都只启动一个服务。

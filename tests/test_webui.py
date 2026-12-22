@@ -388,11 +388,6 @@ class TestWebUiHttp(unittest.TestCase):
         self.assertTrue(h_stage["content-type"].startswith("text/javascript"))
         self.assertIn(b"window.Beam", body_stage)
 
-        st_stage, h_stage, body_stage = self._request("GET", "/static/stage.js")
-        self.assertEqual(st_stage, 200)
-        self.assertTrue(h_stage["content-type"].startswith("text/javascript"))
-        self.assertIn(b"window.Beam", body_stage)
-
         st_css, h_css, body_css = self._request("GET", "/static/style.css")
         self.assertEqual(st_css, 200)
         self.assertTrue(h_css["content-type"].startswith("text/css"))

@@ -6,6 +6,10 @@
 
 **Brains** deliberate and decide. **Workers** help on request or take assigned tasks. Start with 2–3 brains and add workers as needed. Mix CLIs and APIs or select different models from one provider. The default trio is optional.
 
+In **New discussion → Choose brains & workers**, each enabled model can take either role or both. Pick at least two available brains. To register a model, select **Add other models** and save it in Settings. Text-only workers can analyze and write text. Editing project files requires separate permissions. Worker assistance uses extra calls.
+
+**magpie is a gateway.** Select a specific model by its full route ID. Two routes to the same model can take different roles. For `pick:` rules, compare the preview estimate with the selected route recorded for each reply.
+
 ![Propose, cross-review, synthesize, vote and conclude. Revisions go back to synthesis.](docs/assets/flow-en.svg)
 
 > **Try the offline demo** in Getting started. A bookstore needs new prices on its website within a minute. One simulated member suggests expiring cached prices. Another suggests clearing the cache on every price change. See how peer review handles a lost update.
