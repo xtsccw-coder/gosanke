@@ -17,7 +17,7 @@ header labor_agent_extra labor_read labor_requests labor_text propose review syn
 REQUIRED = (["gosanke.py", "config.json", "pyproject.toml", "gosanke/config.default.json"]
             + [f"gosanke/{m}.py" for m in MODULES]
             + [f"gosanke/prompts/{p}.md" for p in PROMPTS]
-            + [f"gosanke/static/{f}" for f in ("index.html", "app.js", "style.css", "icon.svg", "icon.ico")])
+            + [f"gosanke/static/{f}" for f in ("index.html", "app.js", "stage.js", "style.css", "icon.svg", "icon.ico")])
 
 
 def check_files(root):

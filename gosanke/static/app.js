@@ -337,10 +337,10 @@
     switch (s.kind) {
       case "propose": return [T("sec_propose"), T("sec_propose_sub")];
       case "critique": return [T("sec_critique"), T("sec_critique_sub")];
-      case "synth": return [`${T("sec_synth")} · ${T("version", s.rev + 1)}`, T("sec_synth_sub")];
+      case "synth": return [T("sec_synth"), T("version", s.rev + 1)];
       case "task": {
         const t = (v.tasks || []).find((x) => x.id === s.tid);
-        return [`${T("sec_task")} ${s.tid} · ${T("attempt", s.att)}`, t ? str(t.title) : ""];
+        return [s.tid, (t ? str(t.title) : "") + (s.att > 1 ? " · " + T("attempt", s.att) : "")];
       }
       case "finalize": return [T("sec_finalize"), T("sec_finalize_sub")];
       default: return [T("sec_other"), ""];
@@ -427,11 +427,10 @@
   const L = (zh, en) => lang === "zh" ? zh : en;
   const count = (n, zh, en) => L(`${n} ${zh}`, `${n} ${en}${n===1?"":"s"}`);
   const S = {topics: [], current: "", view: null, page: "", tab: "talk", filter: "", route: 0,
-    render: 0, detail: 0, planPath: "", online: true, unread: 0, flow: false};
+    render: 0, detail: 0, planPath: "", online: true, unread: 0};
   const app = $("#app"), scroll = $("#scroll"), modal = $("#modal");
   const system = matchMedia("(prefers-color-scheme: dark)");
   const theme = () => localStorage.getItem("gs.theme") || (system.matches ? "dark" : "light");
-  const narrow = () => matchMedia("(max-width:959px)").matches;
   const setTheme = () => document.documentElement.dataset.theme = theme();
   system.addEventListener("change", setTheme);
   setTheme();
@@ -523,7 +522,6 @@
   const tag = (s, cls = "") => `<span class="tag${cls ? " " + esc(cls) : ""}">${esc(s)}</span>`;
   const row = html => `<div class="row">${html}</div>`;
   const gap = '<span class="gap"></span>';
-  const sidebarButton = () => ib("sidebar","left",L("议题列表","Topics"));
   const settingsLabel = () => L("设置","Settings");
   const newLabel = () => L("新建讨论","New discussion");
   const roleLabel = k => k === "executors" ? L("可领执行任务","Eligible executors") : k === "brains" ? L("讨论成员","Participants") : T("labor");
@@ -538,10 +536,9 @@
     for (const c of str(id)) hash = (Math.imul(hash,31) + c.codePointAt(0)) >>> 0;
     return identityColors.get(id) ?? hash % 7;
   }
-  function avatar(id, name=memName(id)) {
-    const slot = seatSlot(id);
-    const glyph = id==="codex" ? "X" : id==="antigravity" ? "G" : Array.from(str(name||id))[0]?.toUpperCase();
-    return `<span aria-hidden="true" class="avatar c${slot}">${esc(glyph)}</span>`;
+  // 成员只用一道本色光标识，不画头像。
+  function avatar(id) {
+    return `<i aria-hidden="true" class="avatar c${seatSlot(id)}"></i>`;
   }
   function status(v) {
     if (v.phase === "cancelled") return ["stop","muted",T("st_cancelled")];
@@ -554,80 +551,195 @@
   }
   function chrome() {
     document.documentElement.lang=L("zh-CN","en");
-    $("#sidebar").ariaLabel=L("议题导航","Topic navigation");
+    $("#sidebar").ariaLabel=L("全部讨论","All discussions");
     $("#topics").ariaLabel=L("议题列表","Topics");
     $("#rail").ariaLabel=L("运行概况","Overview");
     $("#grip").setAttribute("aria-label",L("调整详情宽度","Resize details"));
     $("#detail").setAttribute("aria-label",L("详情","Details"));
-    $("#brand").innerHTML=`<img src="/static/icon.svg" alt="" width="28" height="28"><b>gosanke<small>${L("AI 讨论助手","AI discussion assistant")}</small></b>${gap}${sidebarButton()}`;
-    $("#tools").innerHTML=`<a class="primary" href="#new" title="${newLabel()}">${icon("add")}<span>${newLabel()}</span></a>
-      <label class="search">${icon("search")}<input id="q" type="search" placeholder="${T("search")}" aria-label="${T("search")}" value="${esc(S.filter)}"></label>`;
-    $("#foot").innerHTML=`<a href="#settings/models" title="${settingsLabel()}">${icon("settings")}<span>${settingsLabel()}</span></a>
-      <a href="#welcome">${icon("brief")}<span>${L("上手指南","Getting started")}</span></a>
-      <a href="#settings/updates" id="updateBadge" hidden></a>
-      <div class="row"><small id="conn"></small>${gap}${ib("theme",theme()==="dark"?"light":"dark",L("切换主题","Switch theme"))}
-      ${button("lang",L("EN","中"),"icon")}</div>`;
-    connection(S.online);
-    topics();
+    $("#bar").innerHTML=`<a class="mark" href="#" title="${L("首页","Home")}"><img src="/static/icon.svg" alt="" width="22" height="22"><b>gosanke</b></a>
+      <button type="button" class="switcher" data-act="sidebar" title="${L("全部讨论","All discussions")} (Ctrl+K)">${icon("search")}<span>${L("找一场讨论","Find a discussion")}</span><kbd>Ctrl K</kbd></button>${gap}
+      <span id="conn" role="status"></span><a href="#settings/updates" id="updateBadge" hidden></a>
+      <a class="nav" data-page="welcome" href="#welcome">${L("上手","Guide")}</a>
+      <a class="nav" data-page="settings" href="#settings/models">${settingsLabel()}</a>
+      ${button("lang",L("EN","中"),"nav",`title="${L("Switch to English","切换为中文")}"`)}
+      ${ib("theme",theme()==="dark"?"light":"dark",L("切换主题","Switch theme"))}
+      <a class="primary" data-page="new" href="#new">${newLabel()}</a>`;
+    $("#brand").innerHTML=`<label class="search">${icon("search")}<input id="q" type="search" placeholder="${T("search")}" aria-label="${T("search")}" value="${esc(S.filter)}"></label>${ib("dismiss","close",T("close"))}`;
+    connection(S.online); here(); topics();
+  }
+  function here() {
+    $$("#bar [data-page]").forEach(a=>a.dataset.page===S.page?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));
   }
   function connection(ok) {
     S.online=ok;
-    $("#conn").innerHTML=`<i class="dot ${ok?"ok":"bad"}"></i>${ok?L("已同步","Synced"):T("conn_lost")}`;
+    $("#conn").innerHTML=ok?"":`<span class="bad">${T("conn_lost")}</span>`;
   }
-  const foldedGroups=new Set(), foldedStages=new Set();
-  function topics() {
+  // 议题索引。首页和 Ctrl+K 面板用同一份列表。
+  function topicGroups(filter) {
     const groups=new Map([["pending",[]],["running",[]]]);
     const today=new Date(), yesterday=new Date();
     yesterday.setDate(today.getDate()-1);
     const labels=new Map([["pending",L("待决定","Needs decision")],["running",T("st_running")]]);
     for (const t of S.topics) {
-      if (!(t.name+" "+t.title).toLowerCase().includes(S.filter.toLowerCase())) continue;
+      if (!(t.name+" "+t.title).toLowerCase().includes(filter.toLowerCase())) continue;
       const day=t.created.slice(0,10);
       const key=t.phase==="await_human"?"pending":t.running?"running":day;
       if (!groups.has(key)) {
-        const date=new Date(parseTime(day+" 12:00:00")).toDateString();
-        const label=date===today.toDateString()?L("今天","Today"):date===yesterday.toDateString()?L("昨天","Yesterday"):day;
+        const at=new Date(parseTime(day+" 12:00:00")), date=at.toDateString();
         groups.set(key,[]);
-        labels.set(key,L("历史","History")+(label?" · "+label:""));
+        labels.set(key,date===today.toDateString()?L("今天","Today"):date===yesterday.toDateString()?L("昨天","Yesterday"):
+          isNaN(at)?L("更早","Earlier"):L(`${at.getMonth()+1} 月 ${at.getDate()} 日`,at.toLocaleDateString("en",{month:"short",day:"numeric"})));
       }
       groups.get(key).push(t);
     }
-    $("#topics").innerHTML=[...groups].map(([k,items])=>items.length?`<details data-group="${esc(k)}" ${S.filter||!foldedGroups.has(k)?"open":""}>
-      <summary>${esc(labels.get(k))}<span>${items.length}</span></summary>`+items.map(t=>{
-      const [sym,cls,label]=status(t), active=S.page==="topic"&&t.name===S.current;
-      return `<a class="topic ${active?"selected":""}" ${active?'aria-current="page"':""} href="#topic=${enc(t.name)}" title="${esc(t.name)}">
-        <span class="${cls}">${icon(sym)}</span><div><b>${esc(t.title)}</b><small>${esc(mdhm(t.created))} · ${esc(label)}</small></div></a>`;
-    }).join("")+"</details>":"").join("")||empty(S.filter?L("没找到相关讨论","No matching discussions"):L("讨论记录会出现在这里","Your discussions will appear here"));
+    return [...groups].filter(([,items])=>items.length).map(([k,items])=>`<section class="day ${esc(k)}"><h3>${esc(labels.get(k))}</h3><div>`+items.map(t=>{
+      const [,cls,label]=status(t), active=S.page==="topic"&&t.name===S.current;
+      const took=(parseTime(t.finished)-parseTime(t.created))/1000;
+      return `<a class="topic" ${active?'aria-current="page"':""} href="#topic=${enc(t.name)}" title="${esc(t.name)}">
+        <b>${esc(t.title)}</b><span class="${cls==="ok"?"muted":cls}">${esc(label)}</span>
+        <small>${esc([t.created.slice(11,16),took>0&&fmtDur(took),count(Number(t.calls)||0,"次调用","call")].filter(Boolean).join(" · "))}</small></a>`;
+    }).join("")+"</div></section>").join("");
   }
-  document.addEventListener("toggle",e=>{
-    const el=e.target;
-    if (!el.isConnected || !el.matches("details")) return;
-    const key=el.dataset.group??el.dataset.stage;
-    if (key===undefined || (el.dataset.group!==undefined&&S.filter)) return;
-    const set=el.dataset.group!==undefined?foldedGroups:foldedStages;
-    if (el.open) set.delete(key); else set.add(key);
-  },true);
+  function topics() {
+    $("#topics").innerHTML=topicGroups(S.filter)||empty(S.filter?L("没找到相关讨论","No matching discussions"):L("讨论记录会出现在这里","Your discussions will appear here"));
+    if ($("#homeList")) $("#homeList").innerHTML=topicGroups("");
+  }
+
+  // ---------- 光轨舞台 ----------
+  // 同一套图形画真实讨论、首页回顾、新讨论的预演和演示。
+  let stage=null, strip=null;
+  const kindOf={propose:"propose",critique:"critique",synthesize:"synth",vote:"synth",execute:"task",review:"task",finalize:"finalize"};
+  function actLabel(s) {
+    if (s.kind==="synth") return L("汇总","Synthesis")+(s.rev?" "+(s.rev+1):"");
+    if (s.kind==="task") return s.tid+(s.att>1?" · "+s.att:"");
+    return {propose:L("提案","Drafts"),critique:L("互评","Review"),finalize:L("收尾","Wrap-up")}[s.kind]||T("sec_other");
+  }
+  function beamOf(v) {
+    const seconds=s=>parseTime(s)/1000;
+    const acts=buildSections(v).filter(s=>s.kind!=="other").map(s=>({id:s.id,kind:s.kind,label:actLabel(s),
+      items:s.items.filter(i=>i.r&&seconds(i.r.time)).map(({r})=>({
+        key:r.key,member:r.member,phase:r.phase,t0:seconds(r.time)-Math.max(1,Number(r.elapsed)||1),t1:seconds(r.time),ok:!!r.ok,
+        vote:str(r.data?.vote),targets:asArr(r.data?.reviews).map(x=>str(x?.of)).filter(Boolean)}))})).filter(a=>a.items.length);
+    const now=Math.round(Date.now()/20000)*20;
+    for (const x of v.in_flight) {
+      const kind=kindOf[x.phase];
+      if (!kind) continue;
+      const t0=seconds(x.since)||now, item={key:"live:"+x.member,member:x.member,phase:x.phase,t0,t1:Math.max(t0+30,now),ok:true,live:true,targets:[]};
+      const last=acts.at(-1);
+      if (last?.kind===kind) last.items.push(item); else acts.push({id:"live",kind,label:kind==="task"?phaseName(x.phase):actLabel({kind,rev:0}),items:[item]});
+    }
+    const ids=[...new Set([...asArr(v.brains),...acts.flatMap(a=>a.items.map(i=>i.member))])];
+    return {members:ids.map(id=>({id,slot:seatSlot(id),absent:Object.hasOwn(v.absent,id)})),acts,
+      live:!!v.running,gate:!v.running&&v.phase!=="done"};
+  }
+  const stagePad=w=>w<480?{left:14,right:14,top:14,bottom:32}:w<760?{left:132,right:26,top:12,bottom:34}:{left:Math.min(250,w*.17),right:Math.max(40,w*.045),top:12,bottom:36};
+  function mountStage(host,lanes,clickable) {
+    return Beam.mount(host,{pad:stagePad,overlay(layer,lay,W,H,model) {
+      const spread=new Map(model.members.map((m,i)=>[m.id,(i-(model.members.length-1)/2)*Math.min(30,lay.room/lay.n*.6)]));
+      const merged=k=>k==="synth"||k==="finalize";
+      const px=n=>n.toFixed(1)+"px";
+      const names=W<480?"":model.members.map(m=>`<div class="laneName c${m.slot}" style="top:${px(lay.lane.get(m.id))}">${lanes(m)}</div>`).join("");
+      const acts=lay.acts.map(a=>{
+        const label=esc(a.label||(a.kind==="task"?T("ph_execute"):actLabel({kind:a.kind,rev:0})));
+        const style=`style="left:${px(a.x0)};width:${px(Math.max(20,a.x1-a.x0+4))}"`;
+        return clickable?`<button type="button" class="actName" data-act="phase" ${attr(a.id)} ${style}>${label}</button>`:`<span class="actName" ${style}>${label}</span>`;
+      }).join("");
+      const hits=!clickable?"":lay.acts.flatMap(a=>a.items.filter(i=>!i.live).map(i=>{
+        const vote=i.phase==="vote", y=merged(a.kind)?lay.mid+(vote?spread.get(i.member):0):lay.lane.get(i.member);
+        const h=merged(a.kind)?vote?Math.min(28,lay.room/lay.n*.56):lay.room*.5:Math.min(56,lay.room/lay.n*.8);
+        return `<button type="button" class="hit c${seatSlot(i.member)}" data-act="goto" ${attr(i.key)} aria-label="${esc(memName(i.member)+" · "+phaseName(i.phase)+" · "+fmtDur(i.t1-i.t0))}"
+          style="left:${px(i.x0)};width:${px(i.x1-i.x0)};top:${px(y-h/2)};height:${px(h)}"></button>`;
+      })).join("")+'<div class="tip" hidden></div>';
+      layer.innerHTML=names+acts+hits+(model.gate?`<i class="gate" style="left:${px(lay.end+26)}"></i>`:"");
+    }});
+  }
+  function showTip(el) {
+    const tip=$(".tip",el.closest(".beamLayer")), r=S.view?.results.find(x=>x.key===el.dataset.value);
+    if (!tip||!r) return;
+    tip.innerHTML=`<b class="who c${seatSlot(r.member)}">${esc(memName(r.member))}</b> ${esc(phaseName(r.phase))} · ${fmtDur(r.elapsed)}<p>${esc(Array.from(str(r.error||r.summary)).slice(0,72).join(""))}</p>`;
+    tip.hidden=false;
+    const w=tip.offsetWidth, x=el.offsetLeft+el.offsetWidth/2-w/2, top=el.offsetTop-tip.offsetHeight-8;
+    tip.style.left=Math.max(8,Math.min(tip.parentElement.clientWidth-w-8,x))+"px";
+    tip.style.top=(top<0?el.offsetTop+el.offsetHeight+8:top)+"px";
+  }
+  for (const [on,off] of [["pointerover","pointerout"],["focusin","focusout"]]) {
+    document.addEventListener(on,e=>{const el=e.target.closest?.(".hit"); if (el) showTip(el);});
+    document.addEventListener(off,e=>{const el=e.target.closest?.(".hit"), tip=el&&$(".tip",el.closest(".beamLayer")); if (tip) tip.hidden=true;});
+  }
+  const glide=top=>scroll.scrollTo({top,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
+  const topOf=el=>scroll.scrollTop+el.getBoundingClientRect().top-scroll.getBoundingClientRect().top;
+  // 跳到某条发言，并让它短暂亮起。
+  function goTo(key) {
+    const el=$$(".event").find(x=>x.dataset.key===key);
+    if (!el) return;
+    el.tabIndex=-1; el.focus({preventScroll:true});
+    glide(topOf(el)-96);
+    el.classList.remove("lit"); void el.offsetWidth; el.classList.add("lit");
+  }
+
+  // ---------- 首页 ----------
+  function homePage() {
+    const last=S.topics.find(t=>t.phase==="done")||S.topics[0];
+    $("#view").innerHTML=`<div class="home">
+      <form class="ask" id="askForm">${unsent?`<h1>${L("有一份还没提交的草稿","You have an unsent draft")}</h1>
+        <p class="askDraft">${esc(unsent.fields.title||unsent.fields.brief_text.slice(0,80)||unsent.fields.project_dir)}</p><a class="primary" href="#new">${L("接着写","Continue")}</a>`:
+        `<label for="ask"><h1>${L("这次想讨论什么？","What should they discuss?")}</h1></label>
+        <div><textarea id="ask" rows="1" maxlength="10000" placeholder="${L("写下一个问题，让几个模型各自作答、互相挑错","Write a question. Several models answer, then critique each other.")}"></textarea>
+        <button type="submit" class="primary">${L("组织讨论","Set it up")}</button></div>`}</form>
+      <section class="recent"><a href="#topic=${enc(last.name)}"><small>${L("最近一场","Latest")}</small><b>${esc(last.title)}</b></a><div class="beam" id="homeBeam"></div></section>
+      <div id="homeList">${topicGroups("")}</div></div>`;
+    const seq=S.route;
+    api(`/api/topic?name=${enc(last.name)}`).then(v=>{
+      if (seq!==S.route||!$("#homeBeam")) return;
+      const names=new Map(v.roster.map(m=>[m.id,m.display||m.id]));
+      stage=mountStage($("#homeBeam"),m=>`<b>${esc(names.get(m.id)||m.id)}</b>`,false);
+      stage.set(beamOf(v));
+    }).catch(()=>{});
+  }
+  function submitAsk() {
+    const text=$("#ask").value.trim();
+    if (!text) return $("#ask").focus();
+    nextQuestion={title:Array.from(text.split("\n")[0]).slice(0,60).join(""),brief_text:text,home:true};
+    location.hash="new";
+  }
+  document.addEventListener("submit",e=>{ if (e.target.id==="askForm") { e.preventDefault(); submitAsk(); } });
 
   // 议题、名册和时间线
   const tabs = ["talk","plan","result","brief","ledger","log"];
   const tabLink = (v,k) => `#topic=${enc(v.name)}&tab=${k}`;
   function heading(v) {
-    const [sym,cls,label]=status(v), steps=stepList(v);
+    const [,cls,label]=status(v), steps=stepList(v);
     const current=v.phase==="cancelled"?-1:currentStep(v,steps);
     const duration=(parseTime(v.finished)-parseTime(v.created))/1000;
-    const flow=steps.map((s,i)=>`<button type="button" ${s.skip?"disabled":""} data-act="phase" ${attr(s.k)} class="${s.skip?"muted":current===i?"info":current>i?"is-done":""}">${s.skip?"–":current>i?"✓":i+1} ${T("step_"+s.k)}${s.skip?" · "+(s.note||T("skipped")):""}</button>`).join("");
-    const state=`<span class="state ${cls}">${v.running?'<i class="spinner"></i>':icon(sym)}${esc(label)}</span>`;
-    const meta=[v.running && steps[current] && T("step_"+steps[current].k),v.plan_version && T("version",v.plan_version),
-      TM("mode",v.mode),v.mode==="work"&&TM("policy",v.policy),count(v.counters.total,"次调用","call"),duration>0 && L("历时 ","Elapsed ")+fmtClock(duration)].filter(Boolean);
-    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1 title="${esc(v.title)}">${esc(v.title)}</h1>${gap}
-      ${state}${ib("overview","right",L("运行概况","Overview"))}</div>
-      <div class="meta"><span class="metaFacts">${esc(meta.join(" · "))}</span><span class="metaTools">${button("flow",L("流程","Stages"),"link",`aria-expanded="${S.flow}"`,S.flow?"up":"down")}
-        ${button("reportPreview",L("导出报告","Export"),"link","","brief")}
-        ${v.phase==="done"&&v.conclusion?.summary?
-          button("followUp",L("继续追问","Follow up"),"link","","talk"):""}</span></div>
-      ${S.flow?`<nav class="flow" aria-label="${L("讨论流程","Stages")}">${flow}</nav>`:""}
-      <nav class="tabs">${tabs.map(k=>`<a class="${S.tab===k?"active":""}" href="${tabLink(v,k)}">${icon(k)}${k==="plan"&&v.mode==="discuss"?L("结论草案","Draft"):T("tab_"+k)}</a>`).join("")}</nav>`;
+    const meta=[v.running && steps[current] && T("step_"+steps[current].k),TM("mode",v.mode),v.mode==="work"&&TM("policy",v.policy),
+      duration>0&&fmtDur(duration),v.usage?.priced&&"$"+Number(v.usage.usd).toFixed(2)].filter(Boolean);
+    if ($("#head").dataset.name!==v.name||!$("#beam")) {
+      $("#head").dataset.name=v.name;
+      $("#head").innerHTML='<div id="headline"></div><div class="beam" id="beam"></div>';
+      stage=mountStage($("#beam"),laneName,true);
+      $("#strip").innerHTML='<nav class="tabs"></nav><div id="mini"></div>';
+      strip=Beam.mount($("#mini"),{mini:true});
+    }
+    const left=Math.max(0,v.max_calls-v.counters.total);
+    $("#headline").innerHTML=`<div><h1 title="${esc(v.title)}">${esc(v.title)}</h1>
+      <p><span class="state ${cls}">${esc(label)}</span>${meta.map(x=>`<span>${esc(x)}</span>`).join("")}</p></div>
+      <div class="headTools">${v.phase==="done"&&v.conclusion?.summary?button("followUp",L("继续追问","Follow up"),"btn"):""}
+        ${button("reportPreview",L("导出报告","Export"),"btn")}
+        <button type="button" class="calls ${left<=2&&v.phase!=="done"?"warn":""}" data-act="overview" title="${L("运行概况","Overview")}"><b>${esc(v.counters.total)}</b><span>/ ${esc(v.max_calls)} ${L("次调用","calls")}</span></button></div>`;
+    const names={plan:v.mode==="discuss"?L("草案","Draft"):T("tab_plan")};
+    $("#strip .tabs").innerHTML=tabs.map((k,i)=>`<a class="${i>2?"minor":""}" ${S.tab===k?'aria-current="page"':""} href="${tabLink(v,k)}">${names[k]||T("tab_"+k)}</a>`).join("");
+    $("#mini").title=L("点一下，跳到那一刻的发言","Click to jump to that moment");
+    const model=beamOf(v);
+    stage.set(model); strip.set(model);
     document.title=v.title+" · gosanke";
+  }
+  function laneName(m) {
+    const v=S.view, r=v.roster.find(x=>x.id===m.id)||{};
+    const spec=v.results.find(x=>x.member===m.id&&x.identity)?.identity;
+    const line=[spec?.model||r.resolved_model||r.model,spec?.effort||r.effort].filter(x=>typeof x==="string"&&x).join(" · ");
+    return `<button type="button" data-act="lane" ${attr(m.id)} aria-pressed="${filters.model===m.id}" title="${L("只看这位成员的发言","Show only this member")}"><b>${esc(memName(m.id))}</b>${m.id===v.chair?`<em>${T("chair")}</em>`:""}</button>
+      <small title="${esc(line)}">${esc(line)}</small>
+      ${m.absent?button("absence",T("m_absent")+L("，看原因",", why?"),"link warn",attr(m.id)):""}`;
   }
   function usageSummary(v) {
     const u=v.usage||{}, left=Math.max(0,v.max_calls-v.counters.total);
@@ -722,12 +834,12 @@
       const w=Math.min(100-offset, (100*countNum)/budgetMax);
       const x=offset;
       offset+=w;
-      const gapAdj=offset<100&&w>0.8?w-0.45:w;
+      const gapAdj=w;
       return `<rect class="meterSeg c${seatSlot(id)}" x="${x.toFixed(2)}" y="0" width="${gapAdj.toFixed(2)}" height="8"><title>${esc(memName(id))} · ${countNum}</title></rect>`;
     }).join("");
     const meterSvg=`<svg class="meterSvg" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="meterTrack" x="0" y="0" width="100" height="8"/>${segs}</svg>`;
     const record=(title,items,render,cls="")=>`<section>${heading(title,items.length)}${items.length?items.slice().reverse().map(x=>`<div class="record${cls?" "+cls:""}">${render(x)}</div>`).join(""):muted(L("暂无记录","No records"))}</section>`;
-    $("#rail").innerHTML=`<header class="row"><h2>${L("运行概况","Overview")}</h2>${gap}${ib("overview","close",T("close"))}</header>
+    $("#rail").innerHTML=`<header class="row"><h2>${L("运行概况","Overview")}</h2>${gap}${ib("dismiss","close",T("close"))}</header>
       <section>${heading(T("budget"),total+" / "+v.max_calls)}<div class="meter">${meterSvg}</div>
       ${usageSummary(v)}<small>${L("按模型分别计次，兼任多角色共用额度。","Dual roles share one call limit per model.")}</small>
       ${button("performance",L("查看成员表现","Member performance"),"link")}</section>
@@ -744,79 +856,75 @@
     return L("型号 ","Model ")+value(info.model,info.model_source)+" · "+
       L("思考强度 ","Reasoning effort ")+value(info.effort,info.effort_source);
   }
-  function result(r) {
+  function result(r,longest=0) {
     const d=r.data||{}, id=r.member;
     const hasPlan=d.approach||d.conclusion;
     const blocked=d.status==="blocked";
     const vote=!r.ok||blocked?"":["agree","amend","dissent"].includes(d.vote)?T("v_"+d.vote):str(d.vote);
-    const voteTone=d.vote==="agree"?"tag-ok":d.vote==="amend"?"tag-warn":d.vote==="dissent"?"tag-bad":"";
-    const verdictTone=d.verdict==="pass"?"tag-ok":d.verdict==="rework"?"tag-warn":d.verdict==="fail"?"tag-bad":"";
+    const tone={agree:"ok",amend:"warn",dissent:"bad",pass:"ok",rework:"warn",fail:"bad"};
     const badges=[
-      vote&&tag(vote,voteTone),
-      d.verdict&&tag(TM("verdict",d.verdict),verdictTone),
+      vote&&tag(vote,tone[d.vote]),
+      d.verdict&&tag(TM("verdict",d.verdict),tone[d.verdict]),
       r.reused&&tag(T("reused")),
-      blocked?tag(L("受阻","Blocked"),"tag-warn"):!r.ok&&tag(T("failed"),"tag-bad")
+      blocked?tag(L("受阻","Blocked"),"warn"):!r.ok&&tag(T("failed"),"bad")
     ].filter(Boolean).join("");
     const summary=r.error||r.summary||d.summary||T("empty");
     const numbers=[["tasks",T("tasks")],["risks",F("risks")],["questions_for_user",L("待确认","Questions")],["issues",F("issues")],["changed_files",T("changed")]]
       .filter(([k])=>asArr(d[k]).length).map(([k,label])=>button("field",label+" "+asArr(d[k]).length,"link",attr(r.key)+` data-field="${k}"`)).join("");
-    const reviewsList=asArr(d.reviews).filter(x=>x&&typeof x==="object").map(x=>`<div class="reviewLine"><b>→ ${esc(memName(x.of))}</b>${muted([T("agrees")+" "+asArr(x.agree).length,T("concerns")+" "+asArr(x.concerns).length,T("missing")+" "+asArr(x.missing).length].join(" · "))}</div>`).join("");
-    const reviews=reviewsList?`<div class="reviewList">${reviewsList}</div>`:"";
-    const role=asArr(S.view.brains).includes(id)?L("讨论成员","Participant"):asArr(S.view.workers).includes(id)?L("助手","Assistant"):"";
-    return `<article class="event" data-key="${esc(r.key)}" data-phase="${esc(r.phase)}">${avatar(id)}
-      <div class="eventText"><div class="row"><b>${esc(memName(id))}</b>${id===S.view.chair?tag(T("chair"),"tag-chair"):""}
-        ${muted([role,phaseName(r.phase)].filter(Boolean).join(" · "))}${badges}${gap}
-        <time>${esc(hms(r.time))} · ${fmtDur(r.elapsed)}</time></div>
-        ${r.identity?`<small class="modelLine">${esc(modelLine(r.identity))}</small>`:""}
-        <div class="summary ${r.ok?"":"bad"}">${inline(str(summary))}</div>${reviews}
-        ${r.warnings.map(w=>`<div class="warn">${esc(w)}</div>`).join("")}
-        <div class="eventFoot">${numbers}${gap}${hasPlan?button("unfold",L("展开方案","Show proposal"),"link","", "down"):""}
-        ${button("result",L("查看详情","Details"),"link",attr(r.key),"next")}</div>
-        ${hasPlan?`<div class="proposal md" hidden>${md(str(hasPlan))}</div>`:""}</div></article>`;
+    const reviews=asArr(d.reviews).filter(x=>x&&typeof x==="object").map(x=>`<li><b class="who c${seatSlot(x.of)}">${esc(memName(x.of))}</b>
+      <span>${T("agrees")} ${asArr(x.agree).length}</span><span>${T("concerns")} ${asArr(x.concerns).length}</span><span>${T("missing")} ${asArr(x.missing).length}</span></li>`).join("");
+    const share=longest?Math.max(4,Math.min(100,(Number(r.elapsed)||0)/longest*100)):100;
+    return `<article class="event c${seatSlot(id)}" data-key="${esc(r.key)}" data-phase="${esc(r.phase)}">
+      <i class="took" style="width:${share.toFixed(1)}%"></i>
+      <header><b class="who">${esc(memName(id))}</b>${id===S.view.chair?`<em>${T("chair")}</em>`:""}${badges}${gap}<time title="${esc(r.time)}">${fmtDur(r.elapsed)}</time></header>
+      <div class="summary ${r.ok?"":"bad"}">${inline(str(summary))}</div>
+      ${reviews?`<ul class="reviews">${reviews}</ul>`:""}
+      ${r.warnings.map(w=>`<div class="warn">${esc(w)}</div>`).join("")}
+      <footer>${hasPlan?button("unfold",L("展开方案","Show proposal"),"link","", "down"):""}${numbers}${gap}${button("result",L("全文","Full text"),"link",attr(r.key))}</footer>
+      ${hasPlan?`<div class="proposal md" hidden>${md(str(hasPlan))}</div>`:""}</article>`;
   }
-  function safeResult(r) {
-    try { return result(r); }
+  function safeResult(r,longest) {
+    try { return result(r,longest); }
     catch { return row(muted(T("render_fallback"))+esc(r.summary)); }
   }
   let filters={};
-  function timelineFilters(v,sections) {
-    const all=L("全部","All");
-    const field=(key,label,items)=>select("filter-"+key,label,filters[key]||"",{"":all,...items},`data-filter="${key}"`);
-    const models=Object.fromEntries([...new Set(v.results.map(r=>r.member))].filter(Boolean).map(id=>[id,memName(id)]));
-    const tasks=Object.fromEntries(sections.filter(s=>s.tid).map(s=>[s.tid,s.tid]));
-    const roles={brains:roleLabel("brains"),workers:roleLabel("workers"),chair:T("chair"),human:T("human")};
-    return `<div class="filters">${field("model",modelLabel(),models)}${field("role",L("角色","Role"),roles)}
-      ${field("task",T("tasks"),tasks)}${check("issuesOnly",L("仅异常","Issues only"),filters.issues,'data-filter="issues"')}
-      ${button("resetFilters",L("清除","Clear"),"link",Object.keys(filters).length?"":"disabled")}</div>`;
+  // 点光轨上的名字只看一位成员。这一行只在筛选生效或有异常时出现。
+  function timelineFilters(v) {
+    const odd=v.results.some(unusual);
+    if (!odd&&!filters.model&&!filters.issues) return "";
+    return `<div class="filters">${filters.model?`<span>${L("只看","Only")} <b class="who c${seatSlot(filters.model)}">${esc(memName(filters.model))}</b></span>`:""}
+      ${odd||filters.issues?check("issuesOnly",L("只看失败、反对和返工","Failures, dissent and rework only"),filters.issues,'data-filter="issues"'):""}
+      ${Object.keys(filters).length?button("resetFilters",L("看全部","Show all"),"link"):""}</div>`;
   }
-  function matchesItem(v,s,{r}) {
-    const {model,role,task,issues}=filters;
-    if (task&&s.tid!==task || model&&r?.member!==model) return false;
-    if (role==="human"&&r || role==="chair"&&r?.member!==v.chair) return false;
-    if (["brains","workers"].includes(role)&&!asArr(v[role]).includes(r?.member)) return false;
-    return !issues || !!r&&(!r.ok||r.error||r.warnings.length||r.data?.verdict==="fail"||
-      r.data?.status==="blocked"||r.data?.vote==="dissent"||asArr(r.data?.issues).length>0);
+  const unusual=r=>!r.ok||!!r.error||r.warnings.length>0||["fail","rework"].includes(r.data?.verdict)||
+    r.data?.status==="blocked"||r.data?.vote==="dissent"||asArr(r.data?.issues).length>0;
+  function matchesItem({r}) {
+    return (!filters.model||r?.member===filters.model)&&(!filters.issues||!!r&&unusual(r));
   }
+  // 每一幕按内容排版：提案和评审并排比较，汇总独占一行、表决列在下面，执行和审查成对。
   function discussion(v) {
     const sections=buildSections(v);
-    const html=sections.map((s,i)=>{
-      const items=s.items.filter(it=>matchesItem(v,s,it));
+    const html=sections.map(s=>{
+      const items=s.items.filter(matchesItem);
       if (!items.length) return "";
-      const [title,sub]=sectionTitle(s,v);
-      const votes=items.filter(it=>it.r?.phase==="vote").map(it=>it.r);
-      const tally=votes.length?["agree","amend","dissent"].map(k=>T("v_"+k)+" "+votes.filter(r=>r.ok&&r.data?.status!=="blocked"&&r.data?.vote===k).length).join(" · "):sub;
-      return `<details class="stage" data-stage="${esc(s.id)}" ${foldedStages.has(s.id)?"":"open"}>
-        <summary class="stageTitle">${icon("down")}<span class="stageIndex">${String(i+1).padStart(2,"0")}</span><strong>${esc(title)}</strong>${muted(tally)}${gap}${tag(items.length)}</summary>
-        ${items.map(({r,h})=>r?safeResult(r):`<article class="event humanEvent">${avatar("human")}<div class="eventText">${row(`<b>${T("human")}</b>${tag(TM("action",str(h.action)),"tag-chair")}${gap}${muted(hms(str(h.time)))}`)}<p>${inline(str(h.text||h.about))}</p></div></article>`).join("")}</details>`;
+      const [title,sub]=sectionTitle(s,v), said=items.filter(i=>i.r).map(i=>i.r);
+      const votes=said.filter(r=>r.phase==="vote");
+      const tally=votes.length?["agree","amend","dissent"].map(k=>[k,votes.filter(r=>r.ok&&r.data?.status!=="blocked"&&r.data?.vote===k).length])
+        .filter(([,n])=>n).map(([k,n])=>T("v_"+k)+" "+n).join(" · "):"";
+      const longest=Math.max(0,...said.map(r=>Number(r.elapsed)||0));
+      const lead=said.filter(r=>r.phase==="synthesize"||s.kind==="finalize"), rest=said.filter(r=>!lead.includes(r));
+      const human=items.filter(i=>i.h).map(({h})=>`<article class="humanEvent"><header><b>${T("human")}</b>${tag(TM("action",str(h.action)))}${gap}<time>${esc(str(h.time).slice(11,16))}</time></header>${str(h.text)?`<div class="md">${md(shortSummary(str(h.text)))}</div>`:""}</article>`).join("");
+      return `<section class="act ${s.kind}" data-stage="${esc(s.id)}"><header tabindex="-1"><h2>${esc(title)}</h2><p>${esc(sub)}</p>${tally?`<p>${esc(tally)}</p>`:""}</header>
+        <div class="actBody">${lead.map(r=>safeResult(r)).join("")}${rest.length?`<div class="cols" data-n="${Math.min(4,rest.length)}">${rest.map(r=>safeResult(r,longest)).join("")}</div>`:""}${human}</div></section>`;
     }).join("");
-    return (v.bad_records?muted(T("bad_records",v.bad_records)):"")+timelineFilters(v,sections)+
+    return (v.bad_records?muted(T("bad_records",v.bad_records)):"")+timelineFilters(v)+
       (html||empty(sections.length?L("没有符合条件的发言","No matching entries"):T("talk_empty")));
   }
   function filterTimeline(focus) {
     $("#view").innerHTML=discussion(S.view);
-    scroll.scrollTop=0;
-    $("#"+focus)?.focus({preventScroll:true});
-    latest();
+    stage?.repaint();
+    if (focus) $("#"+focus)?.focus({preventScroll:true});
+    latest(); track();
   }
   function taskTable(list,historical,v) {
     const cols=[T("tasks"),T("owner"),T("reviewer"),T("depends"),F("status")];
@@ -872,41 +980,27 @@
     const group=(key,label)=>{
       const items=c[key];
       if (!items.length) return "";
-      const source=c.draft.includes(key)?L("（草案）"," (draft)"):"";
-      const short=items[0].length>64?items[0].slice(0,64)+"…":items[0];
-      if (items.length===1&&short===items[0]) {
-        return `<div class="conclusionGroup"><span class="groupLabel">${label}${source}</span><span>${esc(short)}</span></div>`;
-      }
-      return `<details class="conclusionGroup" data-fold="conclusion-${key}"><summary><span class="groupLabel">${label}${source}</span><span class="groupPreview">${esc(short)}</span><small>${L("共 "+items.length+" 项",items.length+" items")}</small></summary>
-        <ul>${items.map(t=>`<li>${esc(t)}</li>`).join("")}</ul></details>`;
+      const list=xs=>`<ul>${xs.map(t=>`<li>${inline(t)}</li>`).join("")}</ul>`;
+      const brief=items.slice(0,2).map(t=>t.length>90?t.slice(0,90)+"…":t), more=items.length>2||items.some(t=>t.length>90);
+      return `<div><h3>${label}${c.draft.includes(key)?muted(L("草案","draft")):""}</h3>${list(brief)}
+        ${more?`<details data-fold="conclusion-${key}"><summary>${L("看全部 "+items.length+" 条","All "+items.length)}</summary>${list(items)}</details>`:""}</div>`;
     };
-    const proposals=v.results.filter(r=>r.phase==="propose" && r.ok && r.data?.status!=="blocked" && r.identity);
-    const authors=proposals.map(r=>`<div class="proposalRow"><div class="proposalWho">${avatar(r.member)}<b>${esc(memName(r.member))}</b></div><span class="proposalSpec">${esc(modelLine(r.identity))}</span></div>`).join("");
     const ballot=c.ballots?.find(b=>b.version===v.plan_version);
-    const tally=ballot?[L("第 "+ballot.version+" 版表决","Votes on v"+ballot.version),
-      ...["agree","amend","dissent"].map(k=>T("v_"+k)+" "+ballot[k]),
+    const tally=ballot?[...["agree","amend","dissent"].filter(k=>ballot[k]).map(k=>T("v_"+k)+" "+ballot[k]),
       ballot.excluded&&L("未计入 ","Excluded ")+ballot.excluded].filter(Boolean).join(" · "):"";
-    const ready=!!c.summary;
-    const title=ready?L("讨论结论","Conclusion"):L("收尾未确认","Wrap-up unconfirmed");
+    const ready=!!c.summary, [,tone,label]=status(v);
     const summary=c.summary||L("没有收到有效的最终摘要。请结合讨论记录核对草案。","No valid wrap-up summary was received. Review the discussion and treat any draft as provisional.");
     const excerpt=shortSummary(summary);
-    const [,tone,label]=status(v);
     const alerts=[note(c.absent,L("缺席","Absent")),note(c.blocked,L("遇到阻碍","Reported a blocker")),note(c.unchecked,L("同意但未写核对依据","Agreed without describing checks"))].filter(Boolean).join("");
     const groups=[group("open_disagreements",L("异议与取舍","Disagreements")),group("to_verify",L("待核验","To verify")),group("verified_by",L("核对记录","Verification"))].filter(Boolean).join("");
-    return `<section class="conclusionCard ${ready&&tone==="ok"?"":"incomplete"}">
-      <div class="conclusionHead"><span class="conclusionMark">${icon(ready&&tone==="ok"?"check":"wait")}</span><h2>${title}</h2>${ready&&tone!=="ok"?`<span class="conclusionStatus ${tone}">${esc(label)}</span>`:""}${gap}
-        <small>${L(`收到提案 ${c.proposals} 份`,`${c.proposals} proposals received`)}</small></div>
-      <div class="conclusionBody">
-        <p class="takeaway">${esc(excerpt)}</p>
+    return `<section class="conclusion">
+      <h2>${ready?L("结论","Conclusion"):L("收尾未确认","Wrap-up unconfirmed")}${ready&&tone!=="ok"?`<span class="${tone}">${esc(label)}</span>`:""}</h2>
+      <p class="takeaway">${esc(excerpt)}</p>
+      <div class="row">${v.files.conclusion?`<a class="primary" href="${tabLink(v,"result")}">${L("阅读完整结论","Read conclusion")}</a>`:""}
+        ${ready?button("copySummary",L("复制","Copy"),"btn"):""}
         ${excerpt!==summary?button("expandSummary",L("展开摘要","Expand summary"),"link",'aria-expanded="false"'):""}
-        ${tally?`<div class="voteSummary">${esc(tally)}</div>`:""}
-        ${alerts?`<div class="conclusionAlerts">${alerts}</div>`:""}
-        ${groups?`<div class="conclusionDetails">${groups}</div>`:""}
-        ${authors?`<div class="proposalSection"><div class="proposalTitle">${L("提案成员与模型","Proposal authors and models")}</div><div class="proposalModels">${authors}</div></div>`:""}
-        <div class="conclusionFoot">${v.files.conclusion?`<a class="primary" href="${tabLink(v,"result")}">${L("阅读完整结论","Read conclusion")}</a>`:""}
-          ${ready?button("copySummary",L("复制摘要","Copy summary"),"btn","","copy"):""}
-          ${button("reportPreview",L("导出报告","Export report"),"btn","","brief")}</div>
-      </div>
+        ${muted([L(c.proposals+" 份提案",count(c.proposals,"","proposal")),tally].filter(Boolean).join(" · "))}</div>
+      ${alerts?`<div class="row alerts">${alerts}</div>`:""}${groups?`<div class="findings">${groups}</div>`:""}
     </section>`;
   }
 
@@ -914,17 +1008,17 @@
     const p=v.pending_human;
     if (v.phase==="done") return conclusionCard(v);
     if (v.phase==="cancelled") return "";
-    if (v.running) return `<div class="live">${v.in_flight.map(x=>`<span>${esc(memName(x.member))} · ${esc(x.fixing?T("fixing"):phaseName(x.phase)||x.phase_name)} <time data-since="${esc(x.since)}"></time></span>`).join("")||L("正在推进讨论…","Discussion in progress…")}</div>`;
+    if (v.running) return `<div class="live">${v.in_flight.map(x=>`<span class="c${seatSlot(x.member)}"><b class="who">${esc(memName(x.member))}</b> ${esc(x.fixing?T("fixing"):phaseName(x.phase)||x.phase_name)} <time data-since="${esc(x.since)}"></time></span>`).join("")||`<span>${L("正在推进讨论…","Discussion in progress…")}</span>`}</div>`;
     const actions=["reject","skip","answer","approve"].filter(k=>v.pending_id&&v.actions.includes(k));
     const manage=["revive","cancel"].filter(k=>canManage(v,k));
     const more=details(L("复制等价命令","Copy CLI commands"),
       replyCmds(v,[...(p?actions:["start"]),...manage]).map(cmdRow).join(""),"commands");
     const controls=manage.map(k=>button("decide",decisionLabel(k,p),"link "+(k==="cancel"?"bad":""),attr(k))).join("");
-    if (!p) return `<section class="notice">${row(`<b>${T("idle_title")}</b>${gap}${controls}${button("start",decisionLabel("start"),"primary")}`)}${more}</section>`;
+    if (!p) return `<section class="decide">${row(`<h2>${T("idle_title")}</h2>${gap}${controls}${button("start",decisionLabel("start"),"primary")}`)}${more}</section>`;
     const todo=p.kind==="approve_plan"?L("等待批准第 "+v.plan_version+" 版计划","Approve plan v"+v.plan_version):TM("kind",p.kind);
     const tasks=asArr(v.plan?.tasks);
     const text=str(p.text);
-    return `<section class="notice"><div class="row warn">${icon("wait")}<h2>${esc(todo)}</h2>${gap}${tasks.length?T("tasks_n",tasks.length):""}</div>
+    return `<section class="decide"><h2>${esc(todo)}${tasks.length?muted(T("tasks_n",tasks.length)):""}</h2>
       ${text.length>220?details(text.slice(0,120)+"…",md(text),"pending"):md(text)}${p.options?renderValue(p.options):""}
       ${actions.includes("approve")?`<p>${approvalImpact(v)}</p>`:""}
       ${row(`${v.plan?`<a href="${tabLink(v,"plan")}">${T("see_plan")}</a>`:""}${gap}
@@ -1147,7 +1241,7 @@
     const added=newDiscussionBrains();
     const fields=[L("名称","Name"),ifaceLabel(),modelLabel(),effortLabel(),quotaLabel(),L("角色","Roles"),""];
     const rows=Object.entries(draft.models).map(([id,m])=>{
-      const who=`<div class="row">${avatar(id,nameOf(id))}<div>${link("edit",nameOf(id),id)}${id.toLowerCase()!==nameOf(id).toLowerCase()?muted(id):""}</div></div>`;
+      const who=`<div class="row">${avatar(id)}<div>${link("edit",nameOf(id),id)}${id.toLowerCase()!==nameOf(id).toLowerCase()?muted(id):""}</div></div>`;
       const roles=["brains","workers"].filter(k=>draft[k].includes(id)).map(k=>tag(roleLabel(k))).join(" ");
       return [who,esc(m.interface),esc(dict(m.model)?stagedLabel():m.model||L("跟随工具","CLI default")),
         link("edit",dict(m.effort)?stagedLabel():effort(m.effort),id),esc(m.max_calls??"∞"),
@@ -1449,26 +1543,23 @@
     if (data.busy) updateTimer=setTimeout(()=>refreshUpdates().catch(report),1200);
   }
   function settingsPage() {
-    const tabs=Object.entries(sections()).map(([k,label])=>`<a class="${S.tab===k?"active":""}" href="#settings/${k}">${label}</a>`).join("");
-    if (S.tab==="updates") {
-      $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${settingsLabel()}</h1></div><nav class="tabs">${tabs}</nav>`;
-      $("#view").innerHTML=`<div class="workspace"><h1>${sections().updates}</h1><section id="updatePanel" aria-live="polite" class="box">${updatePanel(updateState)}</section></div>`;
-      refreshUpdates().catch(report);
-      return;
-    }
-    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${settingsLabel()}</h1>${gap}
-      ${button("discard",L("放弃修改","Discard"),"btn")}${button("previewSave",L("预览并保存","Review & save"),"primary",saved.read_only?"disabled":"")}</div><nav class="tabs">${tabs}</nav>`;
-    $("#view").innerHTML=`<div class="workspace"><h1>${sections()[S.tab]}</h1><p class="muted">${scope()}</p>
+    const nav=`<nav class="index" aria-label="${settingsLabel()}">${Object.entries(sections()).map(([k,label])=>`<a ${S.tab===k?'aria-current="page"':""} href="#settings/${k}">${label}</a>`).join("")}</nav>`;
+    const updates=S.tab==="updates";
+    $("#view").innerHTML=`<div class="settings">${nav}<div class="sheet"><header><h1>${sections()[S.tab]}</h1>${updates?"":`<p>${scope()}</p>`}</header>
+      ${updates?`<section id="updatePanel" aria-live="polite">${updatePanel(updateState)}</section>`:`
       ${saved.read_only?`<p class="warn">${L("隔离模式未指定本机配置文件，无法保存。","No local settings file in isolated mode. Saving is disabled.")}</p>`:""}
-      <section class="box" id="config">${settingsContent()}</section>
-      ${riskSummary(saved)}
-      <div class="row"><small>${L("本机默认设置","Local defaults")} · config.local.json</small>${gap}<small id="dirty"></small></div></div>`;
+      <section id="config">${settingsContent()}</section>${riskSummary(saved)}`}</div>
+      ${updates?"":`<div class="saveBar"><span id="dirty"></span>${gap}${button("discard",L("放弃修改","Discard"),"btn")}${button("previewSave",L("预览并保存","Review & save"),"primary",saved.read_only?"disabled":"")}</div>`}</div>`;
+    if (updates) { refreshUpdates().catch(report); return; }
     if ($("#backupList")) loadBackups();
     dirty();
   }
   function dirty() {
     const node=$("#dirty");
-    if (node) node.textContent=Object.keys(patch()).length?L("有未保存的修改","Unsaved changes"):L("已与本机设置同步","Up to date");
+    if (!node) return;
+    const changed=Object.keys(patch()).length>0;
+    node.textContent=changed?L("有未保存的修改","Unsaved changes"):L("已与本机设置同步 · config.local.json","In sync with config.local.json");
+    node.closest(".saveBar").classList.toggle("changed",changed);
   }
   function checkRoles() {
     if (activeIds("brains").length<2) throw Error(L("至少需要两名有可用额度的讨论成员。","At least two brains need available calls."));
@@ -2061,13 +2152,11 @@
   ];
   function formatPicker() {
     const n=activeIds("brains").length;
-    return `<h3>${L("选择讨论方式","Discussion format")}</h3><div class="formatChoices">${formats().map(([id,title,description])=>{
+    return `<div class="formatChoices" role="group" aria-label="${L("讨论方式","Discussion format")}">${formats().map(([id,title,description])=>{
       const on=draft.mode==="discuss"&&(id==="quick"?!draft.critique:draft.critique&&
         (id==="full"?draft.critique_peers==="all":draft.critique_peers==null));
-      const calls=(id==="quick"?2:3)*n+1;
-      return `<button type="button" data-act="format" ${attr(id)} aria-pressed="${on}">
-        <strong>${title}</strong>${n>=2?tag(L(`约 ${calls} 次`,`~${calls} calls`)):""}<small>${description}</small></button>`;
-    }).join("")}</div><small>${L("选择任一方式后只讨论，保留成员和预算。全面互评可能增加费用。","Presets switch to discussion only and keep your team and limits. Full review may cost more tokens.")}</small>`;
+      return `<button type="button" data-act="format" ${attr(id)} aria-pressed="${on}"><b>${title}</b><small>${description}</small>${n>=2?`<i>${L(`约 ${(id==="quick"?2:3)*n+1} 次`,`~${(id==="quick"?2:3)*n+1} calls`)}</i>`:""}</button>`;
+    }).join("")}</div>`;
   }
   function chooseFormat(id) {
     if (!creating()||!formats().some(x=>x[0]===id)) return;
@@ -2079,43 +2168,52 @@
     refreshConfig();
     $(`[data-act=format][data-value="${id}"]`)?.focus({preventScroll:true});
   }
-  function lineup() {
+  // 预演：阵容或讨论方式一改，光轨跟着变。
+  function rehearse() {
+    const host=$("#rehearsal");
+    if (!host) return;
     const ids=activeIds("brains");
-    const member=id=>`<span class="seat">${avatar(id,nameOf(id))}<span>${esc(nameOf(id))}</span>${id===draft.chair?`<em>${T("chair")}</em>`:""}</span>`;
-    return `<div class="lineup"><div class="row"><h3>${L("参会成员","Participants")}</h3>${gap}
-       ${link("pickParticipants",L("调整成员","Edit team"),"")}</div>
-       <div class="seats">${ids.map(member).join("")||muted(L("还没有参会成员","No participants yet"))}</div>
-       <small>${ids.length<2?L("至少需要两位成员。","Select at least two participants."):L(`预计调用 ${roundCalls()} 次，重试和修订另计。`,`About ${roundCalls()} calls before retries and revisions.`)}</small></div>`;
+    if (stage?.host!==host) {
+      stage=mountStage(host,m=>{
+        const x=draft.models[m.id]||{};
+        return `<b>${esc(nameOf(m.id))}</b>${m.id===draft.chair?`<em>${T("chair")}</em>`:""}<small>${esc([dict(x.model)?stagedLabel():x.model,dict(x.effort)?"":x.effort].filter(Boolean).join(" · "))}</small>`;
+      },false);
+      stage.host=host;
+    }
+    stage.set(Beam.sketch(ids.map(id=>({id,slot:seatSlot(id),note:[nameOf(id),id===draft.chair]})),
+      {critique:draft.critique,peers:draft.critique_peers,chair:draft.chair,work:draft.mode==="work"}));
+    $("#castNote").innerHTML=ids.length<2?`<span class="warn">${L("至少需要两位成员","Select at least two participants")}</span>`:
+      L(`预计 <b>${roundCalls()}</b> 次调用，重试和修订另计`,`About <b>${roundCalls()}</b> calls before retries and revisions`);
   }
   function newConfig() {
-    return lineup()+`<div id="formatPicker">${formatPicker()}</div>
+    return `<div id="formatPicker">${formatPicker()}</div>
       <div class="topicOptions">${details(sections().roles,rolesForm(),"roles")}
       ${details(sections().models,modelsTable(),"models")}
-      ${details(L("运行、预算与重试","Mode, budget and retries"),defaultsForm(),"limits")}
+      ${details(L("模式、预算与重试","Mode, budget and retries"),defaultsForm(),"limits")}
       ${saved.read_only?"":details(teamLabel(),teamBar(),"teams")}</div>`;
   }
   function newPage() {
-    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${newLabel()}</h1>${gap}<span class="stepTrail">${L("填写问题　／　预览　／　确认","Compose　/　Review　/　Confirm")}</span></div>`;
     $("#view").innerHTML=`<div class="compose">
       <section class="writing">
-        <label class="writingTitle">${L("讨论主题","Topic")}<input id="title" value="${esc(form.title)}" required maxlength="200" placeholder="${L("这次想聊什么？","What should we discuss?")}"></label>
-        <label class="writingPrompt">${L("问题与背景","Brief and context")}<textarea id="brief_text" rows="8" required maxlength="120000" placeholder="${L("比如，下个版本只能做两项改进。请比较各个方案的收益和开发成本，给出推荐顺序。","For example, we can only build two features. Compare their impact and effort and recommend what to do first.")}">${esc(form.brief_text)}</textarea></label>
-        <div class="row"><label class="upload">${icon("brief")}${L("导入 Markdown 或文本","Import Markdown or text")}<input id="import" type="file" accept=".md,.txt"></label>${gap}
+        <input id="title" aria-label="${L("讨论主题","Topic")}" value="${esc(form.title)}" required maxlength="200" placeholder="${L("给这场讨论起个题目","Name this discussion")}">
+        <textarea id="brief_text" aria-label="${L("问题与背景","Brief and context")}" rows="9" required maxlength="120000" placeholder="${L("把问题和背景写在这里。比如：下个版本只能做两项改进，请比较各个方案的收益和开发成本，给出推荐顺序。","Write the question and its context. For example: we can only build two features. Compare their impact and effort and recommend what to do first.")}">${esc(form.brief_text)}</textarea>
+        <div class="row"><label class="upload">${L("导入 Markdown 或文本","Import Markdown or text")}<input id="import" type="file" accept=".md,.txt"></label>
           ${link("discardDraft",L("清空草稿","Clear draft"),"")}</div>
         <div class="projectField">
-          <div class="row"><label for="project_dir">${T("project")}</label>${gap}${link("validate",L("验证目录","Check folder"))}</div>
-          <input id="project_dir" value="${esc(form.project_dir)}" required list="projects" autocomplete="off" placeholder="${L("粘贴文件夹的完整路径","Paste the full folder path")}">
+          <label for="project_dir">${L("在哪个文件夹里讨论","Project folder")}</label>
+          <div><input id="project_dir" value="${esc(form.project_dir)}" required list="projects" autocomplete="off" placeholder="${L("粘贴完整路径，或从用过的文件夹里选","Paste the full path or pick a recent folder")}">${button("validate",L("检查","Check"),"btn")}</div>
           <datalist id="projects">${projects.map(p=>option(p,p)).join("")}</datalist>
-          ${projects.length?select("recent",L("最近的文件夹","Recent folders"),form.project_dir,{"":L("从最近使用中选择","Choose a recent folder"),...Object.fromEntries(projects.map(p=>[p,p]))}):""}
           <small>${L("请只选可信目录。第一次试用，可以新建一个空文件夹。","Use a trusted folder. An empty folder works for a first try.")}</small>
         </div>
       </section>
-      <section class="sessionPlan"><div id="config">${newConfig()}</div></section>
-      <div class="row actions">${check("launch",L("确认后立即开始，可能产生费用","Start after confirmation. Charges may apply."),form.start)}${gap}
-      <span class="modeNotice"></span>${button("preview",L("预览讨论","Review discussion"),"primary","","next")}</div></div>`;
+      <section class="cast"><div class="row"><h2>${L("预演","Rehearsal")}</h2>${gap}<span id="castNote"></span></div>
+        <div class="beam" id="rehearsal"></div><div id="config">${newConfig()}</div></section>
+      <div class="saveBar">${check("launch",L("确认后立即开始，可能产生费用","Start after confirmation. Charges may apply."),form.start)}${gap}
+      <span class="modeNotice"></span>${button("preview",L("预览讨论","Review discussion"),"primary")}</div></div>`;
     showCurrentMode();
   }
   function showCurrentMode() {
+    rehearse();
     const node=$(".modeNotice");
     if (node) node.textContent=draft.mode==="discuss"?L("仅讨论","Discuss only"):draft.policy==="auto"?L("自动执行，可能修改文件","Auto-execute · may edit files"):L("批准后可修改文件","May edit files after approval");
   }
@@ -2167,7 +2265,7 @@
   // 路由和轮询。跨页、跨版本的迟到响应不能替换当前内容。
   function dismiss() {
     app.classList.remove("show-left","show-right");
-    for (const el of [$("#sidebar"),$("main"),$("#rail"),$("#detail")]) el.inert=false;
+    for (const el of [$("#bar"),$("#sidebar"),$("main"),$("#rail"),$("#detail")]) el.inert=false;
     if (!$("#veil").hidden) S.sideOpener?.focus({preventScroll:true});
     $("#veil").hidden=true;
   }
@@ -2177,10 +2275,10 @@
     if (!open) {
       S.sideOpener=document.activeElement;
       const pane=$(side==="left"?"#sidebar":"#rail");
-      for (const el of [$("#sidebar"),$("main"),$("#rail"),$("#detail")]) el.inert=el!==pane;
+      for (const el of [$("#bar"),$("#sidebar"),$("main"),$("#rail"),$("#detail")]) el.inert=el!==pane;
       app.classList.add("show-"+side);
       $("#veil").hidden=false;
-      $("button",pane)?.focus();
+      (side==="left"?$("#q"):$("button",pane))?.focus();
     }
   }
   function tick() {
@@ -2188,11 +2286,22 @@
   }
   function latest() {
     const el=$("#latest");
-    el.hidden=!S.view||(!S.view.running&&!S.unread&&scroll.scrollTop<120)||S.tab!=="talk"||scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<120;
+    el.hidden=!S.view||(!S.view.running&&!S.unread)||S.tab!=="talk"||scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<120;
     el.textContent=S.unread?L("↓ 新发言 "+S.unread,"↓ "+count(S.unread,"","new message")):L("↓ 回到最新","↓ Latest");
     if (el.hidden) S.unread=0;
   }
-  scroll.onscroll=latest;
+  // 大图滚出视野后由小光轨接替，播放头标出正在读的发言。
+  function track() {
+    if (S.page!=="topic"||!strip) return;
+    const top=$("#strip").getBoundingClientRect().bottom;
+    app.classList.toggle("reading",($("#beam")?.getBoundingClientRect().bottom??0)<scroll.getBoundingClientRect().top+30);
+    if (S.tab!=="talk") return strip.play("");
+    let current="";
+    for (const e of $$(".event")) { if (e.getBoundingClientRect().top>top+170) break; current=e.dataset.key; }
+    strip.play(current);
+  }
+  scroll.onscroll=()=>{ latest(); track(); };
+  let switched=false;
   async function renderTopic(v,keep=false) {
     const seq=++S.render;
     const active=document.activeElement;
@@ -2216,12 +2325,15 @@
         active.id?x.id===active.id:active.tagName===x.tagName&&x.outerHTML===active.outerHTML);
       (next||scroll).focus({preventScroll:true});
     }
-    scroll.scrollTop=follow?scroll.scrollHeight:keep?y:0;
-    latest();
+    // 切换标签时停在标签行，不把光轨再推回眼前。
+    scroll.scrollTop=follow?scroll.scrollHeight:keep?y:switched?Math.min(y,$("#head").offsetHeight):0;
+    switched=false;
+    latest(); track();
   }
   function unfold(event) {
     const body=$(".proposal",event);
     body.hidden=!body.hidden;
+    event.classList.toggle("unfolded",!body.hidden);
     $('[data-act="unfold"]',event).innerHTML=icon(body.hidden?"down":"up")+(body.hidden?L("展开方案","Show proposal"):L("收起方案","Hide proposal"));
   }
   async function loadTopic(name,keep) {
@@ -2229,8 +2341,7 @@
     const old=keep?S.view:null;
     const v=await api(`/api/topic?name=${enc(name)}&stamp=${enc(old?.stamp||"")}`);
     if (seq!==S.fetchNo||S.page!=="topic"||name!==S.current||v.unchanged) return;
-    if (!old) S.flow=v.running&&!narrow();
-    else S.unread+=Math.max(0,v.results.length-old.results.length);
+    if (old) S.unread+=Math.max(0,v.results.length-old.results.length);
     const finished=old&&old.phase!=="done"&&v.phase==="done"&&S.tab==="talk";
     const following=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
     S.view=v;
@@ -2242,10 +2353,13 @@
     S.polling=true;
     try {
       const {topics:list}=await api("/api/topics");
-      if (!same(list,S.topics)) { S.topics=list; topics(); }
+      if (!same(list,S.topics)) {
+        const first=!S.topics.length&&S.page==="welcome"&&!location.hash&&!modal.open;
+        S.topics=list;
+        if (first) await route(); else topics();
+      }
       if (S.page==="topic") {
-        if (!S.current&&list.length) await route();
-        else if (S.current) await loadTopic(S.current,true);
+        await loadTopic(S.current,true);
       }
       connection(true);
     } catch { connection(false); }
@@ -2253,60 +2367,12 @@
   }
   let firstUse, starterPreview;
   const trio=["claude","codex","antigravity"];
-  // Three interlocking line families. Vary the control points to draw each fold.
-  function roundtablePrint() {
-    const ribbon=(start,end,cls)=>{
-      const paths=Array.from({length:23},(_,i)=>{
-        const t=i/22, coords=start.map((x,j)=>+(x+(end[j]-x)*t).toFixed(2));
-        return `<path d="M${coords.slice(0,2)}C${coords.slice(2)}"/>`;
-      }).join("");
-      return `<g class="${cls}">${paths}</g>`;
-    };
-    return `<svg class="roundPrint" viewBox="0 0 442 246" aria-hidden="true" focusable="false">
-      <g class="registration" fill="none" stroke-width=".65">
-        <path d="M28 123H414M221 2V244" stroke-dasharray="2 5"/>
-        <circle cx="221" cy="123" r="104" stroke-dasharray="1 4"/>
-        <path d="M42 26h10m-5-5v10M390 26h10m-5-5v10M42 220h10m-5-5v10M390 220h10m-5-5v10"/>
-      </g>
-      <g fill="none" stroke-width="0.76" stroke-linecap="round">
-        ${ribbon([223,125,185,131,62,198,56,115,50,33,141,22,202,77,252,124,216,215,273,218],
-                 [223,125,161,204,111,176,111,114,111,47,210,33,232,109,247,150,188,226,273,218],"weaveGreen")}
-        ${ribbon([201,107,155,37,210,12,258,29,325,52,317,162,234,169,157,176,126,86,100,80],
-                 [201,107,192,63,258,41,292,80,347,140,253,201,203,145,161,104,127,54,100,80],"weaveDark")}
-        ${ribbon([164,151,190,226,287,234,359,170,410,125,377,46,306,70,219,101,216,218,128,179],
-                 [164,151,247,171,304,222,337,139,364,68,281,64,246,118,218,161,174,213,128,179],"weaveGold")}
-      </g>
-    </svg>`;
-  }
-  function welcomeVisual() {
-    const t1=L("独立提案","Draft"), s1=L("先各自作答","Blind proposals");
-    const t2=L("交叉评审","Cross-review"), s2=L("找出分歧","Critique & revise");
-    const t3=L("整理结论","Consensus"), s3=L("保留异议","Verified brief");
-    return `<div class="welcomeDiagram"><svg viewBox="0 0 360 220" role="img" aria-label="${esc(L("多位 AI 独立提案、交叉评审并汇流成结论的示意图","Diagram showing multiple AIs proposing independently, cross-reviewing and converging on a conclusion"))}">
-      <circle class="svgRing" cx="180" cy="96" r="52"/>
-      <circle class="svgRingInner" cx="180" cy="96" r="28"/>
-      <path class="svgFlow c0" d="M 60 44 C 104 44, 122 68, 154 78"/>
-      <path class="svgFlow c1" d="M 60 96 C 104 96, 126 96, 150 96"/>
-      <path class="svgFlow c2" d="M 60 148 C 104 148, 122 124, 154 114"/>
-      <path class="svgArc" d="M 166 62 A 38 38 0 0 1 208 82"/>
-      <path class="svgArc" d="M 208 110 A 38 38 0 0 1 166 130"/>
-      <path class="svgArc" d="M 152 116 A 38 38 0 0 1 152 76"/>
-      <path class="svgMerge" d="M 208 96 L 284 96"/>
-      <circle class="svgNode c0" cx="52" cy="44" r="11"/><circle class="svgNodeCore c0" cx="52" cy="44" r="4"/>
-      <circle class="svgNode c1" cx="52" cy="96" r="11"/><circle class="svgNodeCore c1" cx="52" cy="96" r="4"/>
-      <circle class="svgNode c2" cx="52" cy="148" r="11"/><circle class="svgNodeCore c2" cx="52" cy="148" r="4"/>
-      <circle class="svgCenter" cx="180" cy="96" r="13"/>
-      <circle class="svgNodeCore c1" cx="180" cy="96" r="4.5"/>
-      <circle class="svgSealOuter" cx="306" cy="96" r="20"/>
-      <circle class="svgSealCore" cx="306" cy="96" r="13"/>
-      <path class="svgSealCheck" d="M 300.5 96 L 304.5 100 L 312 92"/>
-      <text class="svgLabel" x="52" y="186" text-anchor="middle">${esc(t1)}</text>
-      <text class="svgSub" x="52" y="201" text-anchor="middle">${esc(s1)}</text>
-      <text class="svgLabel" x="180" y="186" text-anchor="middle">${esc(t2)}</text>
-      <text class="svgSub" x="180" y="201" text-anchor="middle">${esc(s2)}</text>
-      <text class="svgLabel" x="306" y="186" text-anchor="middle">${esc(t3)}</text>
-      <text class="svgSub" x="306" y="201" text-anchor="middle">${esc(s3)}</text>
-    </svg></div>`;
+  function showDemoBeam() {
+    const host=$("#demoBeam"), names={claude:"Claude",codex:"Codex",antigravity:"Antigravity"};
+    if (!host) return;
+    const b=mountStage(host,m=>`<b>${names[m.id]}</b>`,false);
+    b.set(Beam.sketch(trio.map(id=>({id,slot:seatSlot(id)})),{chair:"antigravity"}));
+    return b;
   }
   function welcomePage(w) {
     firstUse=w;
@@ -2331,38 +2397,28 @@
       [L("助手","Assistants"),L("按需协助查资料或执行具体子任务的成员，可留空不配。","Optional helpers for research or concrete subtasks.")],
       [L("讨论和执行有什么区别？","Discuss vs work mode"),L("仅讨论时，AI 只给建议。选「讨论并执行」前，请确认审批方式和文件权限。","Discussion mode returns a conclusion only. Enable work mode in Settings after checking permissions if you want file edits.")]
     ];
-    $("#head").innerHTML=`<div class="headline"><span class="mobile">${sidebarButton()}</span><h1>${L("上手指南","Getting started")}</h1>${gap}${tag("gosanke "+w.version)}</div>`;
     $("#view").innerHTML=`<div class="welcome">
-      <section class="welcomeHero">
-        <div class="welcomeLead">
-          <h2>${L("一个问题，<br>听听不同的答案。","One question.<br>Different perspectives.")}</h2>
-          <p class="welcomeSub">${L("让几位 AI 先各自回答，再互相评审。主持人会整理出结论，标明分歧和需要核实的地方。","Each AI proposes an answer and reviews the others. The chair sums up the decision and any disagreements.")}</p>
-          <div class="row welcomeStart">
-            ${w.configured?`<a class="primary" href="#new">${newLabel()} ${icon("next")}</a>`:fresh&&tools.length>=2?button("starterTeam",L("用已安装的 AI 组队","Use installed tools"),"primary",attr("local"),"add"):""}
-            ${button("welcomeDemo",L("看一次免费演示","Try the offline demo"),w.configured||fresh&&tools.length>=2?"btn":"primary","","play")}
-          </div>
-          <small>${L("演示在本机运行，无需账号，不消耗额度。","The demo runs locally without an account or credits.")}</small>
-        </div>
-        <div class="artPanel">${roundtablePrint()}</div>
-      </section>
-      <div class="welcomeSectionHead"><h2>${w.configured?L("我的讨论组","My team"):L("选择接入方式","Connect your models")}</h2>
-        ${button("welcomeRefresh",L("重新检测","Check again"),"link","","scan")}</div>
-
-      ${w.configured?`<section class="box welcomeReady"><h3>${L("已保存的成员","Saved participants")}</h3>
-        <div class="readyRoster">${w.brains.length?w.brains.map(id=>`<span class="readyChip">${avatar(id,w.member_names[id]||id)}${esc(w.member_names[id]||id)}</span>`).join(""):muted("—")}</div>
-        <div class="row"><a class="primary" href="#new">${icon("add")}${newLabel()}</a>${localLink}</div>
-        ${!w.read_only&&additions.length?`<div class="row startRow">${additions.map(t=>
+      <section class="hero"><h1>${L("让几个模型争一争，<br>再听它们的共同结论","Let several models argue,<br>then hear what they agree on")}</h1>
+        <p>${L("每位成员先独自作答，再互相挑错。主持人汇总，其余成员投票。同意就合成一束，反对会留在外面让你看见。","Each member answers alone, then critiques the others. The chair synthesizes and the rest vote. Agreement merges. Dissent stays visible.")}</p>
+        <div class="row">
+          ${w.configured?`<a class="primary" href="#new">${newLabel()}</a>`:fresh&&tools.length>=2?button("starterTeam",L("用已安装的 AI 组队","Use installed tools"),"primary",attr("local")):""}
+          ${button("welcomeDemo",L("看一次离线演示","Try the offline demo"),w.configured||fresh&&tools.length>=2?"btn":"primary")}
+          ${muted(L("演示不需要账号，不花额度","No account or credits needed"))}</div>
+        <div class="beam" id="demoBeam"></div></section>
+      <div class="guide">
+      <div class="row"><h2>${w.configured?L("现在的成员","Current team"):L("接上你的模型","Connect your models")}</h2>${gap}
+        ${button("welcomeRefresh",L("重新检测","Check again"),"link")}</div>
+      ${w.configured?`<section class="welcomeReady">
+        <div class="row">${w.brains.length?w.brains.map(id=>`<span class="readyChip">${avatar(id)}${esc(w.member_names[id]||id)}</span>`).join(""):muted("—")}${gap}${localLink}</div>
+        ${!w.read_only&&additions.length?`<div class="row">${additions.map(t=>
           button("addInstalled",L(`把 ${t.label} 加入讨论`,`Add ${t.label} to discussions`),"btn",attr(t.id),"add")).join("")}</div>`:""}</section>`:""}
-
       <div class="connectPaths">
         <section>
-          <span class="pathIcon">${icon("computer")}</span>
           <div><h3>${L("已安装的工具","Installed tools")}</h3>
           <p>${esc(installed?L("已找到 "+installed+"。"+(tools.length===1?"再添加一个模型即可讨论。":"请先确认已登录。"),"Found "+installed+(tools.length===1?". Add a second model to start.":". Check that you’re signed in.")):L("未检测到常用工具。可以使用本地模型或 API。","No tools detected. Try a local model or an API."))}</p></div>
           ${w.read_only?muted(L("只读模式","Read only")):fresh&&tools.length>=2?button("starterTeam",L("选择成员","Choose members"),"pathLink",attr("local"),"next"):tools.length<2&&!w.configured?`<a href="#settings/models/add" class="pathLink">${L("添加模型","Add model")} ${icon("next")}</a>`:localLink}
         </section>
         <section>
-          <span class="pathIcon">${icon("layers")}</span>
           <div><h3>${L("本地模型目录","Local catalogs")}</h3>
           <p>${w.magpie_listener?L("检测到 magpie 端口。连接后可按型号选择成员。","The magpie port is open. Connect to choose models."):L("从运行中的 Ollama 或 magpie 选择具体型号。","Choose exact models from a running Ollama or magpie service.")}</p></div>
           ${w.read_only?"":`<div class="row">${["ollama","magpie"].map(id=>{
@@ -2371,7 +2427,6 @@
           }).join("")}</div>`}
         </section>
         <section>
-          <span class="pathIcon">${icon("key")}</span>
           <div><h3>${L("API 密钥","API keys")}</h3>
           <p>${L("支持 OpenAI、Anthropic 和兼容接口，也可以混用。","Combine OpenAI, Anthropic and compatible providers.")}</p></div>
           ${w.read_only?"":`<a href="#settings/models/add" class="pathLink">${L("添加模型","Add model")} ${icon("next")}</a>`}
@@ -2382,14 +2437,15 @@
         <p>${icon("info")}<span>${L("检测和组队免费。开始讨论后，问题会发给所选服务，可能收费。建议先选 2～3 位。","Checks and setup are free. Starting a discussion sends your question to the selected services and may incur charges. Start with 2–3 participants.")}</span></p>
       </div>
 
-      <details class="box welcomeHelp"><summary>${L("第一次用？一分钟看懂几个词","New here? Key terms at a glance")}</summary>
+      <details class="welcomeHelp"><summary>${L("第一次用？一分钟看懂几个词","New here? Key terms at a glance")}</summary>
         <div class="welcomeGlossary">${glossary.map(([k,desc])=>`<div class="glossaryItem"><b>${esc(k)}</b><span>${esc(desc)}</span></div>`).join("")}</div>
         <a href="#settings/roles">${L("前往「成员与分工」查看配置","View roles and members")} ${icon("next")}</a></details>
 
-      <details class="box welcomeHelp"><summary>${L("查看本机检测结果","View local checks")}</summary>
+      <details class="welcomeHelp"><summary>${L("查看本机检测结果","View local checks")}</summary>
         <div class="welcomeChecks">${checks.map(([label,value,ok])=>`<div class="checkItem"><small>${esc(label)}</small><b class="${ok?"ok":"warn"}"><i class="checkDot"></i>${esc(value)}</b></div>`).join("")}</div>
         <small>${L("此处仅检查程序路径、商店安装记录与本机端口。如需核对登录或接口认证，请前往「设置 → 接口与连接」。","Checks local paths, Store registrations and ports only. Verify sign-in or provider auth under Settings → Connections.")}</small></details>
-    </div>`;
+    </div></div>`;
+    showDemoBeam();
   }
   async function starterTeam(source) {
     const seq=S.route, info=firstUse;
@@ -2543,7 +2599,7 @@
     const dialog=$(".dialogBody",modal);
     const result=await post("demo",{});
     if (seq!==S.route||!modal.open||!dialog.isConnected) return;
-    showDialog(L("离线演示完成","Offline demo complete"),`${welcomeVisual()}<pre class="welcomeReport">${esc(result.report.split("\n").slice(0,-1).join("\n"))}</pre>`,
+    showDialog(L("离线演示完成","Offline demo complete"),`<pre class="welcomeReport">${esc(result.report.split("\n").slice(0,-1).join("\n"))}</pre>`,
       button("sampleReport",L("查看示例报告","View sample report"),"btn")+gap+button("cancel",L("返回上手指南","Back to getting started"),"primary"));
     $("#modal [data-act=sampleReport]").onclick=()=>showDialog(L("示例报告","Sample report"),
       `<pre id="reportBody" class="welcomeReport">${esc(result.markdown)}</pre>`,
@@ -2556,24 +2612,27 @@
     const previous=S.page;
     if (previous==="new"&&(hash!=="new"||force)) rememberDraft();
     pendingImport=null; importRequest++;
-    const carry=hash==="new"&&previous==="topic"?nextQuestion:null;
+    const carry=hash==="new"&&["topic","home"].includes(previous)?nextQuestion:null;
     nextQuestion=null;
     const tab=hash.split("/")[1];
-    const name=args.get("topic")||S.topics[0]?.name||"";
+    const name=args.get("topic")||"";
     const next=hash.startsWith("settings/")||hash==="settings"?"settings":hash==="new"?"new":
-      hash==="welcome"||!name?"welcome":"topic";
+      name?"topic":hash==="welcome"||!S.topics.length?"welcome":"home";
     dismiss(); closeDetail(); modal.close(); S.render++; S.fetchNo++;
     const sameTopic=next==="topic"&&name===S.current&&S.view;
     S.page=next;
     S.tab=next==="settings"?(Object.hasOwn(sections(),tab)?tab:"models"):tabs.includes(args.get("tab"))?args.get("tab"):"talk";
     S.current=name;
     S.planPath=""; S.unread=0;
-    app.classList.toggle("workspaceMode",next!=="topic");
-    $("#foot a").classList.toggle("selected",next==="settings");
-    $('#foot a[href="#welcome"]').classList.toggle("selected",next==="welcome");
-    $("#banner").innerHTML=""; $("#head").innerHTML=""; $("#latest").hidden=true;
-    $("#view").innerHTML=empty(T("loading")); scroll.scrollTop=0;
+    app.dataset.page=next; here();
+    $("#latest").hidden=true;
+    if (!sameTopic) {
+      stage=strip=null; delete $("#head").dataset.name; app.classList.remove("reading");
+      $("#banner").innerHTML=""; $("#head").innerHTML=""; $("#strip").innerHTML="";
+      $("#view").innerHTML=empty(T("loading")); scroll.scrollTop=0;
+    }
     topics(); document.title=T("app_name");
+    if (next==="home") { S.view=null; return homePage(); }
     if (next==="welcome") {
       S.view=null;
       const info=await post("welcome",{});
@@ -2593,8 +2652,9 @@
           const previousDraft=unsent;
           resetComposer();
           if (carry) {
-            Object.assign(form,carry);
-            draft.mode="discuss";
+            const {home,...fields}=carry;
+            Object.assign(form,fields);
+            if (!home) draft.mode="discuss";
           } else if (previousDraft) {
             form=previousDraft.fields;
             if (previousDraft.revision===saved.base_revision) draft=previousDraft.settings;
@@ -2613,8 +2673,8 @@
       }
       return;
     }
-    if (!sameTopic) { filters={}; foldedStages.clear(); S.view=null; $("#rail").innerHTML=""; }
-    if (sameTopic) await renderTopic(S.view);
+    if (!sameTopic) { filters={}; S.view=null; $("#rail").innerHTML=""; }
+    if (sameTopic) { switched=true; await renderTopic(S.view); }
     else await loadTopic(name,false);
     if (seq===S.route&&args.get("open")) await inspect({type:"result",key:args.get("open")});
   }
@@ -2654,7 +2714,7 @@
       normalizeRoles(); refreshConfig();
     } else if (k==="critique_peers") {
       draft[k]=el.value===""?null:el.value==="all"?"all":Number(el.value);
-      if (creating()) $("#formatPicker").innerHTML=formatPicker();
+      if (creating()) { $("#formatPicker").innerHTML=formatPicker(); rehearse(); }
     } else if (["call_retries","invalid_json_retries"].includes(k)) {
       draft[k]=Number(el.value);
     } else if (["mode","policy","chair","finalizer","team_name","critique","max_calls","max_parallel"].includes(k)) {
@@ -2691,8 +2751,6 @@
       $("#probe").replaceChildren(); $("#error").textContent="";
     }
     if (el.id==="q") { S.filter=el.value; topics(); }
-    if (el.id==="recent"&&el.value) $("#project_dir").value=form.project_dir=el.value;
-    if (el.id==="project_dir"&&$("#recent")) $("#recent").value=projects.includes(el.value)?el.value:"";
     if (el.closest("#config")) changeConfig(el);
     if (creating()&&["title","brief_text","project_dir","launch"].includes(el.id)) {
       if (el.id==="launch") form.start=el.checked;
@@ -2741,6 +2799,14 @@
       if (el.id==="import"&&el.files[0]) await importBrief(el);
     } catch(err) {report(err);}
   });
+  // 从光轨跳转前，先回到没有筛选的完整讨论。
+  async function wholeTalk(v) {
+    if (S.tab==="talk"&&!Object.keys(filters).length) return;
+    filters={}; S.tab="talk";
+    history.replaceState(null,"",tabLink(v,"talk"));
+    await renderTopic(v,true);
+    stage?.repaint();
+  }
   async function action(el) {
     const act=el.dataset.act, value=el.dataset.value, v=S.view;
     switch (act) {
@@ -2797,51 +2863,42 @@
       case "teamSave": return saveStarter();
       case "updateAction": return refreshUpdates(value);
       case "welcomeRefresh": return route(true);
-      case "sidebar": return narrow()?showSide("left"):app.classList.toggle("collapsed");
-      case "overview":
-        if (innerWidth<1280) {closeDetail();return showSide("right");}
-        if (S.ref) {closeDetail();app.classList.remove("noRail");return;}
-        return app.classList.toggle("noRail");
+      case "sidebar": return showSide("left");
+      case "overview": closeDetail(); return showSide("right");
+      case "goto": await wholeTalk(v); return goTo(value);
+      case "lane":
+        if (S.tab!=="talk") await wholeTalk(v);
+        if (filters.model===value) delete filters.model; else filters.model=value;
+        filterTimeline();
+        return $$(".laneName button").find(b=>b.dataset.value===value)?.focus({preventScroll:true});
       case "dismiss": return dismiss();
       case "theme": {
         const inConfig=!!el.closest("#config");
         localStorage.setItem("gs.theme",theme()==="dark"?"light":"dark");
         setTheme(); chrome();
         if (S.page==="settings"&&S.tab==="appearance") refreshConfig();
-        (inConfig?$("#config [data-act=theme]"):$("#foot [data-act=theme]"))?.focus();
+        stage?.repaint(); strip?.repaint();
+        (inConfig?$("#config [data-act=theme]"):$("#bar [data-act=theme]"))?.focus();
         return;
       }
       case "lang": lang=L("en","zh"); localStorage.setItem("gs.lang",lang); chrome();
         refreshUpdates().catch(()=>{});
         if (creating()) { dismiss(); newPage(); return $("#title").focus(); }
         return route();
-      case "flow": S.flow=!S.flow; heading(v); return $('[data-act="flow"]').focus();
       case "phase": {
-        const key=value==="approve"?"plan":"talk";
-        history.replaceState(null,"",tabLink(v,key)); S.tab=key;
-        filters={};
-        await renderTopic(v,true);
-        const target=$$(".event").find(e=>e.dataset.phase===value);
-        if (target) {
-          const stage=target.closest(".stage");
-          stage.open=true;
-          const anchor=value==="vote"?target:$("summary",stage);
-          anchor.tabIndex=0; anchor.focus({preventScroll:true}); anchor.scrollIntoView();
-        } else scroll.scrollTop=0;
+        await wholeTalk(v);
+        const target=$$(".act").find(e=>e.dataset.stage===value);
+        if (target) { $("header",target).focus({preventScroll:true}); glide(topOf(target)-72); }
         return;
       }
-      case "latest": {
-        const last=$$(".stage").at(-1);
-        if (last) last.open=true;
-        scroll.scrollTop=scroll.scrollHeight; return;
-      }
+      case "latest": return glide(scroll.scrollHeight);
       case "unfold": return unfold(el.closest("article"));
       case "field":
         await inspect({type:"result",key:value});
         $$("#detailBody .kv-item").find(x=>x.dataset.field===el.dataset.field)?.scrollIntoView({block:"start"});
         return;
       case "absence": dismiss(); return inspect({type:"absence",id:value});
-      case "resetFilters": filters={}; return filterTimeline("filter-model");
+      case "resetFilters": filters={}; return filterTimeline();
       case "docTop": scroll.scrollTop=0; $("#chapters").selectedIndex=0; return;
       case "result": return inspect({type:"result",key:value});
       case "task": dismiss(); return inspect({type:"task",tid:value});
@@ -2945,9 +3002,20 @@
         e.preventDefault(); (e.shiftKey?controls.at(-1):controls[0])?.focus();
       }
     }
+    if ((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&!modal.open) {
+      e.preventDefault();
+      if (!app.classList.contains("show-left")) showSide("left");
+    }
+    if (e.target.id==="ask"&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing) { e.preventDefault(); submitAsk(); }
+    if (e.target.id==="q"&&e.key==="Enter"&&!e.isComposing) $("#topics a")?.click();
     if (e.key==="Escape"&&!modal.open) { if (!$("#veil").hidden) dismiss(); else closeDetail(); }
   });
   addEventListener("resize",dismiss);
+  $("#strip").addEventListener("click",e=>{
+    if (!e.target.closest("#mini")||!strip) return;
+    const key=strip.near(e.clientX-$("#mini").getBoundingClientRect().left);
+    if (key) action({dataset:{act:"goto",value:key}}).catch(report);
+  });
   addEventListener("hashchange",()=>route().catch(routeError));
   chrome();
   refreshUpdates().catch(()=>{});
