@@ -152,7 +152,7 @@ jobs:
           assert actual_prompts == expected_prompts, f"prompt mismatch: {actual_prompts ^ expected_prompts}"
           for name in sorted(expected_prompts):
               assert template(name[:-3]).strip(), f"empty prompt: {name}"
-          expected_static = {"index.html", "style.css", "app.js", "icon.svg", "icon.ico"}
+          expected_static = {"index.html", "style.css", "app.js", "stage.js", "icon.svg", "icon.ico"}
           actual_static = {p.name for p in STATIC.iterdir() if p.is_file()}
           assert expected_static.issubset(actual_static), f"missing static: {expected_static - actual_static}"
           assert all((STATIC / name).stat().st_size for name in expected_static)

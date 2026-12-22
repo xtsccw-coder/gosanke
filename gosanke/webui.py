@@ -29,7 +29,8 @@ from .winutil import expand
 
 APP_ID = "gosanke-observer"
 STATIC = Path(__file__).resolve().parent / "static"
-STATIC_FILES = {"index.html": "text/html", "app.js": "text/javascript", "style.css": "text/css",
+STATIC_FILES = {"index.html": "text/html", "app.js": "text/javascript",
+                "stage.js": "text/javascript", "style.css": "text/css",
                 "icon.svg": "image/svg+xml", "icon.ico": "image/x-icon"}
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".log"}
 MAX_FILE = 1_000_000

@@ -5,12 +5,27 @@ import zlib
 
 STATIC = Path(__file__).resolve().parents[1] / "gosanke" / "static"
 SIZES = (16, 24, 32, 48, 64, 128, 256)
-# Three slanted speech marks in the same palette as the workbench.
-RECTS = [(1, 15, "80B7A7"), (2, 14, "104B43")]
+# 三束光从左侧进入，在中间合成一束白光，和工作台里的光轨是同一个意思。
+RECTS = [(1, 14, "0B0C11")]
+
+
+def beam(start, half=3.6, merge=40, center=32):
+    """从 (6, start) 平滑汇入中线的一条光带。"""
+    top, bottom = [], []
+    for i in range(17):
+        u = i / 16
+        y = start + (center - start) * u * u * (3 - 2 * u)
+        x, h = 6 + (merge - 6) * u, half - 0.6 * u
+        top.append((round(x, 2), round(y - h, 2)))
+        bottom.append((round(x, 2), round(y + h, 2)))
+    return top + bottom[::-1]
+
+
 POLYGONS = [
-    ("F8F4DE", [(12, 15), (29, 15), (29, 29), (19, 39), (23, 29), (12, 29)]),
-    ("91DEC1", [(34, 15), (51, 15), (51, 29), (41, 39), (45, 29), (34, 29)]),
-    ("F6AE78", [(12, 43), (48, 43), (42, 49), (12, 49)]),
+    ("FF5A36", beam(15)),
+    ("4668FF", beam(49)),
+    ("18D680", beam(32)),
+    ("F1F3F8", [(35, 27.6), (58, 27.6), (58, 36.4), (35, 36.4), (31, 32)]),
 ]
 
 
