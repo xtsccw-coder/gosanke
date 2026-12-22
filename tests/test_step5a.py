@@ -411,6 +411,47 @@ class Workbench(unittest.TestCase):
         self.assertEqual(existing.path("config.snapshot.json").read_bytes(), before)
         self.assertEqual(self.post("topics/preview", self.draft())["discussion_calls"], 10)
 
+    def test_every_supported_interface_can_be_brain_worker_or_both(self):
+        from gosanke.agents import make_members
+        from gosanke.registry import INTERFACES, ModelRegistry
+
+        models = {
+            "chat": dict(interface="openai-api", model="openai-test", base_url="https://api.openai.com/v1",
+                         api_key_env="OPENAI_API_KEY", enabled=True),
+            "messages": dict(interface="anthropic-api", model="anthropic-test", base_url="https://api.anthropic.com",
+                             api_key_env="ANTHROPIC_API_KEY", enabled=True),
+            "local": dict(interface="openai-api", model="local:8b", base_url=magpie.OLLAMA_URL,
+                          allow_empty_key=True, enabled=True),
+            "route": dict(interface="magpie", model="line-a/alpha", base_url=magpie.DEFAULT_URL, enabled=True),
+        }
+        ids = [*models, "claude", "codex", "antigravity"]
+        roles = dict(brains=ids, workers=ids, chair="local", chair_fallback=["route"], mode="discuss",
+                     labor={"enabled": True})
+        revision = self.get("settings")["base_revision"]
+        preview = self.post("settings/preview", dict(base_revision=revision, changes=dict(models=models, **roles)))
+        self.post("settings/save", dict(base_revision=revision, preview_id=preview["preview_id"]), "mixed-roles")
+        saved = self.get("settings")["settings"]
+        self.assertEqual(saved["brains"], ids)
+        self.assertEqual(saved["workers"], ids)
+        self.assertTrue(saved["labor"]["enabled"])
+        self.assertEqual({saved["models"][mid]["interface"] for mid in ids}, set(INTERFACES))
+        config_after = self.server.cfg
+        for i in range(len(ids)):
+            ordered = ids[i:] + ids[:i]
+            changes = dict(brains=ordered[:2], workers=ordered[1:], chair=ordered[0], chair_fallback=[ordered[1]])
+            result = self.post("topics/preview", self.draft(overrides=changes))
+            self.assertEqual(result["brains"], ordered[:2])
+            self.assertEqual(result["workers"], ordered[1:])
+            self.assertEqual(result["chair"], ordered[0])
+            self.assertEqual(result["discussion_calls"], 7)
+            effective = config.apply_overrides(config_after, changes)
+            reg = ModelRegistry.from_config(effective)
+            self.assertEqual(set(reg.participants), set(ids))
+            self.assertEqual(set(make_members(effective)), set(ids))
+            for mid in models:
+                self.assertEqual(reg.models[mid].capabilities, {"text"})
+        self.assertFalse(self.server.topics())
+
     def test_first_use_pair_cannot_overwrite_a_changed_file(self):
         info = self.post("welcome", {})
         changes = dict(mode="discuss", brains=["claude", "codex"], chair="claude",

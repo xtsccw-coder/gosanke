@@ -432,7 +432,7 @@
   const system = matchMedia("(prefers-color-scheme: dark)");
   const theme = () => localStorage.getItem("gs.theme") || (system.matches ? "dark" : "light");
   const setTheme = () => document.documentElement.dataset.theme = theme();
-  system.addEventListener("change", setTheme);
+  system.addEventListener("change", ()=>{ setTheme(); repaintBeams(); });
   setTheme();
 
   // 凭据仅保存在闭包。写请求使用每次确认独有的键，网络重试沿用同一键。
@@ -524,14 +524,35 @@
   const gap = '<span class="gap"></span>';
   const settingsLabel = () => L("设置","Settings");
   const newLabel = () => L("新建讨论","New discussion");
-  const roleLabel = k => k === "executors" ? L("可领执行任务","Eligible executors") : k === "brains" ? L("讨论成员","Participants") : T("labor");
+  const roleLabel = k => k === "executors" ? L("可领执行任务","Eligible executors") : k === "brains" ? L("大脑 · 讨论成员","Brains") : L("力工 · 助手","Workers");
   const no = () => L("取消","Cancel");
   const back = () => L("返回修改","Back to edit");
   const details = (label,html,id="") => `<details data-fold="${esc(id)}"><summary>${esc(label)}</summary>${html}</details>`;
   const file = (v,path,tail=0) => api(`/api/file?name=${enc(v.name)}&path=${enc(path)}&tail=${tail}`);
-  const memName = id => id === "human" ? T("human") : S.view?.roster.find(m=>m.id===id)?.display || str(id);
+  const viaMagpie=()=>L("经 magpie 中转","via magpie");
+  function memberName(id,m) {
+    const label=m?.display||str(id);
+    if (m?.interface!=="magpie") return label;
+    const variants=dict(m.model)?Object.values(m.model):[m.model];
+    const names=[...new Set(variants.filter(s=>typeof s==="string"&&s&&s.toLowerCase()!=="magpie"))];
+    const route=names.map(s=>s.startsWith("pick:")?L("按规则选型 ","Model rule ")+s:s).join(" / ");
+    const alias=label!==id&&!/^magpie\d*$/i.test(label)&&!names.includes(label)?label:"";
+    return [alias,route||L("待核对型号","Model pending")].filter(Boolean).join(" · ");
+  }
+  const memName = id => id === "human" ? T("human") : memberName(id,S.view?.roster.find(m=>m.id===id));
   const identityColors=new Map([["claude",0],["codex",1],["antigravity",2]]);
+  let palette=new Map();
+  function assignColors(ids) {
+    palette=new Map(ids.filter(id=>identityColors.has(id)).map(id=>[id,identityColors.get(id)]));
+    const used=new Set(palette.values());
+    for (const id of ids) if (!palette.has(id)) {
+      let slot=seatSlot(id);
+      while (used.size<7&&used.has(slot)) slot=(slot+1)%7;
+      palette.set(id,slot); used.add(slot);
+    }
+  }
   function seatSlot(id) {
+    if (palette.has(id)) return palette.get(id);
     let hash = 0;
     for (const c of str(id)) hash = (Math.imul(hash,31) + c.codePointAt(0)) >>> 0;
     return identityColors.get(id) ?? hash % 7;
@@ -608,6 +629,16 @@
   // ---------- 光轨舞台 ----------
   // 同一套图形画真实讨论、首页回顾、新讨论的预演和演示。
   let stage=null, strip=null;
+  function disposeBeams() {
+    stage?.destroy(); strip?.destroy();
+    stage=strip=null;
+  }
+  function repaintBeams() {
+    stage?.repaint(); strip?.repaint();
+  }
+  function durationText(sec) {
+    return Number.isFinite(sec)&&sec>0?fmtDur(sec):L("时长未知","Duration unknown");
+  }
   const kindOf={propose:"propose",critique:"critique",synthesize:"synth",vote:"synth",execute:"task",review:"task",finalize:"finalize"};
   function actLabel(s) {
     if (s.kind==="synth") return L("汇总","Synthesis")+(s.rev?" "+(s.rev+1):"");
@@ -617,49 +648,88 @@
   function beamOf(v) {
     const seconds=s=>parseTime(s)/1000;
     const acts=buildSections(v).filter(s=>s.kind!=="other").map(s=>({id:s.id,kind:s.kind,label:actLabel(s),
-      items:s.items.filter(i=>i.r&&seconds(i.r.time)).map(({r})=>({
-        key:r.key,member:r.member,phase:r.phase,t0:seconds(r.time)-Math.max(1,Number(r.elapsed)||1),t1:seconds(r.time),ok:!!r.ok,
-        vote:str(r.data?.vote),targets:asArr(r.data?.reviews).map(x=>str(x?.of)).filter(Boolean)}))})).filter(a=>a.items.length);
-    const now=Math.round(Date.now()/20000)*20;
+      items:s.items.filter(i=>i.r).map(({r})=>{
+        const end=seconds(r.time), elapsed=Number(r.elapsed);
+        const t1=Number.isFinite(end)?end:null;
+        return {key:r.key,member:r.member,phase:r.phase,t1,t0:t1===null?null:t1-(elapsed>0?elapsed:1),
+          elapsed,ok:!!r.ok&&r.data?.status!=="blocked",vote:str(r.data?.vote),
+          targets:asArr(r.data?.reviews).map(x=>str(x?.of)).filter(Boolean)};
+      })})).filter(a=>a.items.length);
+    const now=Math.floor(Date.now()/1000);
     for (const x of v.in_flight) {
       const kind=kindOf[x.phase];
-      if (!kind) continue;
-      const t0=seconds(x.since)||now, item={key:"live:"+x.member,member:x.member,phase:x.phase,t0,t1:Math.max(t0+30,now),ok:true,live:true,targets:[]};
-      const last=acts.at(-1);
-      if (last?.kind===kind) last.items.push(item); else acts.push({id:"live",kind,label:kind==="task"?phaseName(x.phase):actLabel({kind,rev:0}),items:[item]});
+      if (!Object.hasOwn(kindOf,x.phase)) continue;
+      const t0=seconds(x.since)||now;
+      const item={key:"live:"+x.phase+":"+x.member,member:x.member,phase:x.phase,t0,t1:Math.max(t0+1,now),ok:true,live:true,targets:[]};
+      // The log only exposes a phase and member, never a task ID or attempt.
+      const rev=v.revision||0;
+      const id=kind==="synth"?"synth-"+rev:kind==="task"?"live-"+x.phase:kind;
+      const act=acts.find(a=>a.id===id);
+      if (act) act.items.push(item);
+      else acts.push({id,kind,label:kind==="task"?phaseName(x.phase):actLabel({kind,rev}),items:[item]});
+    }
+    // Preserve undated replies as ordered slots, without presenting invented clock times.
+    for (const act of acts) {
+      const dated=act.items.filter(i=>i.t1!==null);
+      let cursor=dated.length?Math.max(...dated.map(i=>i.t1)):0;
+      const step=dated.length?Math.max(1,(cursor-Math.min(...dated.map(i=>i.t0)))/dated.length):1;
+      for (const i of act.items) if (i.t1===null) {
+        i.undated=true; i.t0=cursor; cursor+=step; i.t1=cursor;
+      }
     }
     const ids=[...new Set([...asArr(v.brains),...acts.flatMap(a=>a.items.map(i=>i.member))])];
-    return {members:ids.map(id=>({id,slot:seatSlot(id),absent:Object.hasOwn(v.absent,id)})),acts,
-      live:!!v.running,gate:!v.running&&v.phase!=="done"};
+    assignColors(ids);
+    return {members:ids.map(id=>({id,slot:seatSlot(id),absent:Object.hasOwn(v.absent,id),
+      note:[v.chair===id, v.roster.find(m=>m.id===id)?.display, v.results.find(r=>r.member===id&&r.identity)?.identity]})),acts,
+      live:!!v.running,gate:!v.running&&!["done","cancelled"].includes(v.phase)};
   }
   const stagePad=w=>w<480?{left:14,right:14,top:14,bottom:32}:w<760?{left:132,right:26,top:12,bottom:34}:{left:Math.min(250,w*.17),right:Math.max(40,w*.045),top:12,bottom:36};
   function mountStage(host,lanes,clickable) {
-    return Beam.mount(host,{pad:stagePad,overlay(layer,lay,W,H,model) {
+    const legend=document.createElement("div");
+    legend.className="beamLegend";
+    host.after(legend);
+    const compactAt=(w,h,m)=>w<480||(h-48)/Math.max(1,m.members.length)<56||m.members.some(x=>x.absent);
+    const instance=Beam.mount(host,{pad:(w,h,m)=>compactAt(w,h,m)?
+      {left:14,right:14,top:14,bottom:34}:stagePad(w),overlay(layer,lay,W,H,model) {
       const spread=new Map(model.members.map((m,i)=>[m.id,(i-(model.members.length-1)/2)*Math.min(30,lay.room/lay.n*.6)]));
       const merged=k=>k==="synth"||k==="finalize";
       const px=n=>n.toFixed(1)+"px";
-      const names=W<480?"":model.members.map(m=>`<div class="laneName c${m.slot}" style="top:${px(lay.lane.get(m.id))}">${lanes(m)}</div>`).join("");
+      const compact=compactAt(W,H,model);
+      const active=document.activeElement;
+      const ref=layer.contains(active)||legend.contains(active)?active.dataset:null;
+      const labels=model.members.map(m=>`<div class="laneName c${m.slot}" ${compact?"":`style="top:${px(lay.lane.get(m.id))}"`}>${lanes(m)}</div>`).join("");
+      legend.hidden=!compact;
+      legend.innerHTML=compact?labels:"";
+      const names=compact?"":labels;
       const acts=lay.acts.map(a=>{
         const label=esc(a.label||(a.kind==="task"?T("ph_execute"):actLabel({kind:a.kind,rev:0})));
         const style=`style="left:${px(a.x0)};width:${px(Math.max(20,a.x1-a.x0+4))}"`;
-        return clickable?`<button type="button" class="actName" data-act="phase" ${attr(a.id)} ${style}>${label}</button>`:`<span class="actName" ${style}>${label}</span>`;
+        return clickable&&a.items.some(i=>!i.live)?`<button type="button" class="actName" data-act="phase" ${attr(a.id)} ${style}>${label}</button>`:`<span class="actName" ${style}>${label}</span>`;
       }).join("");
       const hits=!clickable?"":lay.acts.flatMap(a=>a.items.filter(i=>!i.live).map(i=>{
         const vote=i.phase==="vote", y=merged(a.kind)?lay.mid+(vote?spread.get(i.member):0):lay.lane.get(i.member);
         const h=merged(a.kind)?vote?Math.min(28,lay.room/lay.n*.56):lay.room*.5:Math.min(56,lay.room/lay.n*.8);
-        return `<button type="button" class="hit c${seatSlot(i.member)}" data-act="goto" ${attr(i.key)} aria-label="${esc(memName(i.member)+" · "+phaseName(i.phase)+" · "+fmtDur(i.t1-i.t0))}"
+        return `<button type="button" class="hit c${seatSlot(i.member)}" data-act="goto" ${attr(i.key)} aria-label="${esc(memName(i.member)+" · "+phaseName(i.phase)+" · "+durationText(i.elapsed)+(i.undated?L(" · 时间未知"," · Time unknown"):""))}"
           style="left:${px(i.x0)};width:${px(i.x1-i.x0)};top:${px(y-h/2)};height:${px(h)}"></button>`;
       })).join("")+'<div class="tip" hidden></div>';
       layer.innerHTML=names+acts+hits+(model.gate?`<i class="gate" style="left:${px(lay.end+26)}"></i>`:"");
+      if (ref) {
+        const next=[...$$("button",legend),...$$("button",layer)].find(el=>el.dataset.act===ref.act&&el.dataset.value===ref.value);
+        next?.focus({preventScroll:true});
+      }
     }});
+    const release=instance.destroy;
+    instance.destroy=()=>{ release(); legend.remove(); };
+    return instance;
   }
   function showTip(el) {
     const tip=$(".tip",el.closest(".beamLayer")), r=S.view?.results.find(x=>x.key===el.dataset.value);
     if (!tip||!r) return;
-    tip.innerHTML=`<b class="who c${seatSlot(r.member)}">${esc(memName(r.member))}</b> ${esc(phaseName(r.phase))} · ${fmtDur(r.elapsed)}<p>${esc(Array.from(str(r.error||r.summary)).slice(0,72).join(""))}</p>`;
+    tip.innerHTML=`<b class="who c${seatSlot(r.member)}">${esc(memName(r.member))}</b> ${esc(phaseName(r.phase))} · ${durationText(r.elapsed)}${Number.isFinite(parseTime(r.time))?"":L(" · 时间未知"," · Time unknown")}<p>${esc(Array.from(str(r.error||r.summary)).slice(0,72).join(""))}</p>`;
     tip.hidden=false;
     const w=tip.offsetWidth, x=el.offsetLeft+el.offsetWidth/2-w/2, top=el.offsetTop-tip.offsetHeight-8;
-    tip.style.left=Math.max(8,Math.min(tip.parentElement.clientWidth-w-8,x))+"px";
+    const host=tip.closest(".beam");
+    tip.style.left=Math.max(host.scrollLeft+8,Math.min(host.scrollLeft+host.clientWidth-w-8,x))+"px";
     tip.style.top=(top<0?el.offsetTop+el.offsetHeight+8:top)+"px";
   }
   for (const [on,off] of [["pointerover","pointerout"],["focusin","focusout"]]) {
@@ -669,32 +739,56 @@
   const glide=top=>scroll.scrollTo({top,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
   const topOf=el=>scroll.scrollTop+el.getBoundingClientRect().top-scroll.getBoundingClientRect().top;
   // 跳到某条发言，并让它短暂亮起。
+  const folded=new Set();
+  function foldAct(section,collapse) {
+    if (!section) return;
+    const id=section.dataset.stage;
+    if (collapse) folded.add(id); else folded.delete(id);
+    section.classList.toggle("folded",collapse);
+    $(".actBody",section).hidden=collapse;
+    $(".actToggle",section).setAttribute("aria-expanded",String(!collapse));
+  }
   function goTo(key) {
     const el=$$(".event").find(x=>x.dataset.key===key);
     if (!el) return;
+    foldAct(el.closest(".act"),false);
     el.tabIndex=-1; el.focus({preventScroll:true});
     glide(topOf(el)-96);
     el.classList.remove("lit"); void el.offsetWidth; el.classList.add("lit");
   }
 
   // ---------- 首页 ----------
+  let homeText="", recentStamp="", recentName="";
   function homePage() {
-    const last=S.topics.find(t=>t.phase==="done")||S.topics[0];
     $("#view").innerHTML=`<div class="home">
       <form class="ask" id="askForm">${unsent?`<h1>${L("有一份还没提交的草稿","You have an unsent draft")}</h1>
         <p class="askDraft">${esc(unsent.fields.title||unsent.fields.brief_text.slice(0,80)||unsent.fields.project_dir)}</p><a class="primary" href="#new">${L("接着写","Continue")}</a>`:
         `<label for="ask"><h1>${L("这次想讨论什么？","What should they discuss?")}</h1></label>
-        <div><textarea id="ask" rows="1" maxlength="10000" placeholder="${L("写下一个问题，让几个模型各自作答、互相挑错","Write a question. Several models answer, then critique each other.")}"></textarea>
+        <div><textarea id="ask" rows="1" maxlength="10000" placeholder="${L("写下一个问题，让几个模型各自作答、互相挑错","Write a question. Several models answer, then critique each other.")}">${esc(homeText)}</textarea>
         <button type="submit" class="primary">${L("组织讨论","Set it up")}</button></div>`}</form>
-      <section class="recent"><a href="#topic=${enc(last.name)}"><small>${L("最近一场","Latest")}</small><b>${esc(last.title)}</b></a><div class="beam" id="homeBeam"></div></section>
+      <section class="recent"><a id="recentTopic"><small>${L("最近一场","Latest")}</small><b></b></a><div class="beam" id="homeBeam"></div></section>
       <div id="homeList">${topicGroups("")}</div></div>`;
-    const seq=S.route;
-    api(`/api/topic?name=${enc(last.name)}`).then(v=>{
-      if (seq!==S.route||!$("#homeBeam")) return;
-      const names=new Map(v.roster.map(m=>[m.id,m.display||m.id]));
-      stage=mountStage($("#homeBeam"),m=>`<b>${esc(names.get(m.id)||m.id)}</b>`,false);
-      stage.set(beamOf(v));
-    }).catch(()=>{});
+    recentName=recentStamp="";
+    refreshRecent().catch(()=>{});
+  }
+  async function refreshRecent() {
+    const last=S.topics[0], host=$("#homeBeam"), link=$("#recentTopic");
+    if (!host||!last) return;
+    if (recentName!==last.name) {
+      disposeBeams(); host.replaceChildren();
+      recentName=last.name; recentStamp="";
+    }
+    link.href="#topic="+enc(last.name);
+    $("b",link).textContent=last.title;
+    const request=++S.fetchNo;
+    const v=await api(`/api/topic?name=${enc(last.name)}&stamp=${enc(recentStamp)}`);
+    if (request!==S.fetchNo||!host.isConnected||v.unchanged) return;
+    recentStamp=v.stamp;
+    const names=new Map(v.roster.map(m=>[m.id,memberName(m.id,m)]));
+    if (!stage) stage=mountStage(host,m=>`<b>${esc(m.name)}</b>`,false);
+    const model=beamOf(v);
+    for (const m of model.members) m.name=names.get(m.id)||m.id;
+    stage.set(model);
   }
   function submitAsk() {
     const text=$("#ask").value.trim();
@@ -714,15 +808,23 @@
     const meta=[v.running && steps[current] && T("step_"+steps[current].k),TM("mode",v.mode),v.mode==="work"&&TM("policy",v.policy),
       duration>0&&fmtDur(duration),v.usage?.priced&&"$"+Number(v.usage.usd).toFixed(2)].filter(Boolean);
     if ($("#head").dataset.name!==v.name||!$("#beam")) {
-      $("#head").dataset.name=v.name;
+      disposeBeams(); $("#head").dataset.name=v.name;
       $("#head").innerHTML='<div id="headline"></div><div class="beam" id="beam"></div>';
       stage=mountStage($("#beam"),laneName,true);
       $("#strip").innerHTML='<nav class="tabs"></nav><div id="mini"></div>';
       strip=Beam.mount($("#mini"),{mini:true});
     }
     const left=Math.max(0,v.max_calls-v.counters.total);
+    const flow=steps.map(({k,skip},i)=>{
+      const record=v.results.find(r=>r.phase===k||k==="execute"&&r.phase==="review");
+      const title=T("step_"+k)+(skip?" · "+T("skipped"):"");
+      return button(k==="approve"?"planStep":"goto",title,"",(!skip&&(record||k==="approve"&&v.plan)?
+        attr(record?.key||""):"disabled")+(i===current?' aria-current="step"':""));
+    }).join("");
+    const showFlow=!!$("#headline details")?.open;
     $("#headline").innerHTML=`<div><h1 title="${esc(v.title)}">${esc(v.title)}</h1>
-      <p><span class="state ${cls}">${esc(label)}</span>${meta.map(x=>`<span>${esc(x)}</span>`).join("")}</p></div>
+      <p><span class="state ${cls}">${esc(label)}</span>${meta.map(x=>`<span>${esc(x)}</span>`).join("")}</p>
+      <details class="flow" ${showFlow?"open":""}><summary>${L("讨论流程","Stages")}</summary><div class="flowList">${flow}</div></details></div>
       <div class="headTools">${v.phase==="done"&&v.conclusion?.summary?button("followUp",L("继续追问","Follow up"),"btn"):""}
         ${button("reportPreview",L("导出报告","Export"),"btn")}
         <button type="button" class="calls ${left<=2&&v.phase!=="done"?"warn":""}" data-act="overview" title="${L("运行概况","Overview")}"><b>${esc(v.counters.total)}</b><span>/ ${esc(v.max_calls)} ${L("次调用","calls")}</span></button></div>`;
@@ -735,9 +837,10 @@
   }
   function laneName(m) {
     const v=S.view, r=v.roster.find(x=>x.id===m.id)||{};
-    const spec=v.results.find(x=>x.member===m.id&&x.identity)?.identity;
-    const line=[spec?.model||r.resolved_model||r.model,spec?.effort||r.effort].filter(x=>typeof x==="string"&&x).join(" · ");
-    return `<button type="button" data-act="lane" ${attr(m.id)} aria-pressed="${filters.model===m.id}" title="${L("只看这位成员的发言","Show only this member")}"><b>${esc(memName(m.id))}</b>${m.id===v.chair?`<em>${T("chair")}</em>`:""}</button>
+    const spec=v.results.find(x=>x.member===m.id&&x.phase==="propose"&&x.identity)?.identity;
+    const title=r.interface==="magpie"&&spec?.model&&spec.model.toLowerCase()!=="magpie"?spec.model:memName(m.id);
+    const line=[r.interface==="magpie"?viaMagpie():spec?.model||r.resolved_model||r.model,spec?.effort||r.effort].filter(x=>typeof x==="string"&&x).join(" · ");
+    return `<button type="button" data-act="lane" ${attr(m.id)} aria-pressed="${filters.model===m.id}" title="${esc(title)} · ${L("只看这位成员的发言","Show only this member")}"><b>${esc(title)}</b>${m.id===v.chair?`<em>${T("chair")}</em>`:""}</button>
       <small title="${esc(line)}">${esc(line)}</small>
       ${m.absent?button("absence",T("m_absent")+L("，看原因",", why?"),"link warn",attr(m.id)):""}`;
   }
@@ -817,7 +920,7 @@
       return `<section>${heading(roleLabel(k),ids.length)}${ids.map(id=>{
         const m=roster.get(id)||{}, dual=names("brains").includes(id)&&names("workers").includes(id);
         const proposal=v.results.find(r=>r.member===id && r.phase==="propose" && r.ok && r.data?.status!=="blocked");
-        const detail=proposal?.identity?L("提案 · ","Proposal · ")+modelLine(proposal.identity):
+        const detail=proposal?.identity?L("提案 · ","Proposal · ")+replyModel(proposal):
           [m.interface,m.resolved_model||m.model,m.effort].filter(Boolean).join(" · ");
         return `<div class="person">${avatar(id)}<div><div class="row"><b>${esc(memName(id))}</b>${id===v.chair?tag(T("chair"),"tag-chair"):""}${dual?tag(L("兼任","Dual")):""}${gap}
           <span class="num">${Number(counts[id])||0}${m.max_calls!=null?muted(" / "+m.max_calls):""}</span></div>
@@ -849,11 +952,16 @@
       ${record(L("协助记录","Worker requests"),v.labor,x=>`<small>${esc([x.worker||x.requester,laborState(x,v)].join(" · "))}</small>${inline(str(x.why||x.prompt).slice(0,180))}`)}
       <section>${heading(T("project"),"")}<code class="railPath">${esc(v.project_dir)}</code>${row(link("snapshot",L("查看议题快照","View topic snapshot")))}</section>`;
   }
-  function modelLine(info,previewing=false) {
+  function replyModel(r) {
+    return modelLine(r.identity,false,S.view?.roster.find(m=>m.id===r.member)?.interface);
+  }
+  function modelLine(info,previewing=false,iface="") {
     if (!info) return "";
     const source=s=>({estimated:L("预估","Estimate"),reported:L("工具记录","CLI"),selected:L("实际选型","Selected"),configured:L("配置","Configured")})[s]||"";
     const value=(v,s)=>v?(source(s)?L(v+"（"+source(s)+"）",v+" ("+source(s)+")"):v):previewing?L("未指定","Unspecified"):L("未记录","Not recorded");
-    return L("型号 ","Model ")+value(info.model,info.model_source)+" · "+
+    const relay=iface==="magpie";
+    const model=relay&&/^magpie$/i.test(info.model)?"":info.model;
+    return L("型号 ","Model ")+value(model,info.model_source)+(relay?" · "+viaMagpie():"")+" · "+
       L("思考强度 ","Reasoning effort ")+value(info.effort,info.effort_source);
   }
   function result(r,longest=0) {
@@ -876,7 +984,8 @@
     const share=longest?Math.max(4,Math.min(100,(Number(r.elapsed)||0)/longest*100)):100;
     return `<article class="event c${seatSlot(id)}" data-key="${esc(r.key)}" data-phase="${esc(r.phase)}">
       <i class="took" style="width:${share.toFixed(1)}%"></i>
-      <header><b class="who">${esc(memName(id))}</b>${id===S.view.chair?`<em>${T("chair")}</em>`:""}${badges}${gap}<time title="${esc(r.time)}">${fmtDur(r.elapsed)}</time></header>
+      <header><b class="who">${esc(memName(id))}</b>${id===S.view.chair?`<em>${T("chair")}</em>`:""}${badges}${gap}<time title="${esc(r.time)}">${durationText(r.elapsed)}</time></header>
+      ${r.identity?`<small class="modelLine">${esc(replyModel(r))}</small>`:""}
       <div class="summary ${r.ok?"":"bad"}">${inline(str(summary))}</div>
       ${reviews?`<ul class="reviews">${reviews}</ul>`:""}
       ${r.warnings.map(w=>`<div class="warn">${esc(w)}</div>`).join("")}
@@ -914,8 +1023,10 @@
       const longest=Math.max(0,...said.map(r=>Number(r.elapsed)||0));
       const lead=said.filter(r=>r.phase==="synthesize"||s.kind==="finalize"), rest=said.filter(r=>!lead.includes(r));
       const human=items.filter(i=>i.h).map(({h})=>`<article class="humanEvent"><header><b>${T("human")}</b>${tag(TM("action",str(h.action)))}${gap}<time>${esc(str(h.time).slice(11,16))}</time></header>${str(h.text)?`<div class="md">${md(shortSummary(str(h.text)))}</div>`:""}</article>`).join("");
-      return `<section class="act ${s.kind}" data-stage="${esc(s.id)}"><header tabindex="-1"><h2>${esc(title)}</h2><p>${esc(sub)}</p>${tally?`<p>${esc(tally)}</p>`:""}</header>
-        <div class="actBody">${lead.map(r=>safeResult(r)).join("")}${rest.length?`<div class="cols" data-n="${Math.min(4,rest.length)}">${rest.map(r=>safeResult(r,longest)).join("")}</div>`:""}${human}</div></section>`;
+      const closed=folded.has(s.id);
+      return `<section class="act ${s.kind}${closed?" folded":""}" data-stage="${esc(s.id)}"><header tabindex="-1"><h2>
+        <button type="button" class="actToggle" data-act="foldAct" ${attr(s.id)} aria-expanded="${!closed}">${icon("down")}${esc(title)}</button></h2><p>${esc(sub)}</p>${tally?`<p>${esc(tally)}</p>`:""}</header>
+        <div class="actBody" ${closed?"hidden":""}>${lead.map(r=>safeResult(r)).join("")}${rest.length?`<div class="cols" data-n="${Math.min(4,rest.length)}">${rest.map(r=>safeResult(r,longest)).join("")}</div>`:""}${human}</div></section>`;
     }).join("");
     return (v.bad_records?muted(T("bad_records",v.bad_records)):"")+timelineFilters(v)+
       (html||empty(sections.length?L("没有符合条件的发言","No matching entries"):T("talk_empty")));
@@ -988,6 +1099,7 @@
     const ballot=c.ballots?.find(b=>b.version===v.plan_version);
     const tally=ballot?[...["agree","amend","dissent"].filter(k=>ballot[k]).map(k=>T("v_"+k)+" "+ballot[k]),
       ballot.excluded&&L("未计入 ","Excluded ")+ballot.excluded].filter(Boolean).join(" · "):"";
+    const proposals=v.results.filter(r=>r.phase==="propose"&&r.ok&&r.data?.status!=="blocked"&&r.identity);
     const ready=!!c.summary, [,tone,label]=status(v);
     const summary=c.summary||L("没有收到有效的最终摘要。请结合讨论记录核对草案。","No valid wrap-up summary was received. Review the discussion and treat any draft as provisional.");
     const excerpt=shortSummary(summary);
@@ -1000,6 +1112,8 @@
         ${ready?button("copySummary",L("复制","Copy"),"btn"):""}
         ${excerpt!==summary?button("expandSummary",L("展开摘要","Expand summary"),"link",'aria-expanded="false"'):""}
         ${muted([L(c.proposals+" 份提案",count(c.proposals,"","proposal")),tally].filter(Boolean).join(" · "))}</div>
+      ${proposals.length?details(L("提案型号、思考强度与来源","Proposal models, effort & sources"),
+        proposals.map(r=>`<div class="proposalRow"><b class="who c${seatSlot(r.member)}">${esc(memName(r.member))}</b><span class="proposalSpec">${esc(replyModel(r))}</span></div>`).join(""),"authors"):""}
       ${alerts?`<div class="row alerts">${alerts}</div>`:""}${groups?`<div class="findings">${groups}</div>`:""}
     </section>`;
   }
@@ -1118,6 +1232,7 @@
     S.detail++; S.ref=null;
     $("#detail").hidden=true;
     app.classList.remove("inspecting","full");
+    $("#bar").inert=$("main").inert=false;
     $(".chosen")?.classList.remove("chosen");
     if (S.returnTo) (S.returnTo.isConnected?S.returnTo:scroll).focus({preventScroll:true});
     S.returnTo=null;
@@ -1136,8 +1251,8 @@
     app.classList.add("inspecting");
     $$(".event").forEach(e=>e.classList.toggle("chosen",e.dataset.key===ref.key&&!!r));
     $("#detailTop").innerHTML=`<div class="row">${avatar(spec.member)}<h2>${esc(spec.title)}</h2>${gap}${nav}${ib("full","expand",L("切换全屏","Toggle full screen"))}${ib("close","close",T("close"))}</div>
-      ${r?.identity?`<small class="modelLine">${esc(modelLine(r.identity))}</small>`:""}
-      <small>${esc(r?[r.time,fmtDur(r.elapsed),usageText(r.usage)].filter(Boolean).join(" · "):spec.sub)}</small>
+      ${r?.identity?`<small class="modelLine">${esc(replyModel(r))}</small>`:""}
+      <small>${esc(r?[r.time,durationText(r.elapsed),usageText(r.usage)].filter(Boolean).join(" · "):spec.sub)}</small>
       <nav class="tabs">${spec.tabs.map((t,i)=>button("file",t.label,i===index?"active":"",attr(i))).join("")}</nav>`;
     $('#detailTop [data-act="close"]').focus({preventScroll:true});
     const area=$("#detailBody");
@@ -1187,12 +1302,9 @@
   const number = (id,label,n,min=1) => input(id,label,n,`type="number" min="${min}" step="1"`);
   const enabled = m => m?.enabled!==false;
   const effort = level => ({none:L("无","None"),low:L("低","Low"),medium:L("中","Medium"),high:L("高","High"),xhigh:L("极高","Extra high"),max:L("最高","Maximum")})[level]||L("默认","Default");
-  const nameOf = id => draft.models[id]?.display||id;
+  const nameOf = id => memberName(id,draft.models[id]);
   function rosterName(id) {
-    const m=draft.models[id], label=nameOf(id);
-    if (m?.interface!=="magpie") return label;
-    const names=dict(m.model)?[...new Set(Object.values(m.model).filter(Boolean))].join(" / "):m.model;
-    return names&&names!==label?label+" · "+names:label;
+    return nameOf(id)+(draft.models[id]?.interface==="magpie"?" · "+viaMagpie():"");
   }
   const pretty = obj => `<pre>${esc(JSON.stringify(obj,null,2))}</pre>`;
   const dict = v => v!==null && typeof v==="object" && !Array.isArray(v);
@@ -1239,11 +1351,11 @@
   }
   function modelsTable() {
     const added=newDiscussionBrains();
-    const fields=[L("名称","Name"),ifaceLabel(),modelLabel(),effortLabel(),quotaLabel(),L("角色","Roles"),""];
+    const fields=[L("名称","Name"),L("接入渠道","Connection"),modelLabel(),effortLabel(),quotaLabel(),L("角色","Roles"),""];
     const rows=Object.entries(draft.models).map(([id,m])=>{
       const who=`<div class="row">${avatar(id)}<div>${link("edit",nameOf(id),id)}${id.toLowerCase()!==nameOf(id).toLowerCase()?muted(id):""}</div></div>`;
       const roles=["brains","workers"].filter(k=>draft[k].includes(id)).map(k=>tag(roleLabel(k))).join(" ");
-      return [who,esc(m.interface),esc(dict(m.model)?stagedLabel():m.model||L("跟随工具","CLI default")),
+      return [who,esc(m.interface==="magpie"?viaMagpie():m.interface),esc(dict(m.model)?stagedLabel():m.model||L("跟随工具","CLI default")),
         link("edit",dict(m.effort)?stagedLabel():effort(m.effort),id),esc(m.max_calls??"∞"),
         enabled(m)?roles||muted("—"):muted(L("已停用","Disabled")),
         row(ib("edit","edit",L("编辑","Edit"),attr(id))+(creating()||saved.read_only?"":ib("clone","copy",L("复制模型","Duplicate model"),attr(id))))];
@@ -1414,10 +1526,11 @@
     }).join("")}</div>`).join("");
     const order=d.chair_fallback||[];
     const remaining=brains.filter(id=>id!==d.chair&&!order.includes(id));
-    return `<small>${L("建议从 2～3 位讨论成员开始，助手按需添加。可以混用不同接口，也可以选同一服务的不同型号。","Start with 2–3 brains and add workers as needed. Mix interfaces or choose different models from one service.")}</small>
+    return `<div class="row roleIntro"><span>${L("每个已启用的模型都能当大脑、力工或兼任。建议先选 2～3 位大脑。","Any enabled model can be a brain, a worker, or both. Start with 2–3 brains.")}</span>
+      ${saved.read_only?"":`<a href="#settings/models/add">${L("接入其他模型","Connect another model")}</a>`}</div>
       <div class="grid roleChoices">${choices}</div>
-      ${check("laborEnabled",L("允许讨论成员在讨论时向助手求助","Allow brains to ask workers for help during discussion"),d.labor.enabled)}
-      <small>${L("求助会额外调用模型。关闭后，助手仍可按权限接手执行任务。","Assistance uses extra calls. Workers can still take eligible tasks when this is off.")}</small>
+      ${check("laborEnabled",L("讨论时允许大脑向力工求助","Allow brains to ask workers for help during discussion"),d.labor.enabled)}
+      <small>${L("求助会额外调用模型。纯文本力工可分析和写作，修改文件需要相应权限。关闭求助时，力工仍可按权限执行任务。","Assistance uses extra calls. Workers can still take eligible tasks when this is off.")}</small>
       ${check("allExecutors",L("允许讨论成员和助手执行任务","Allow all brains and workers by default"),d.executors==null)}
       <small>${L("至少两名可用讨论成员。兼任共用额度。自选执行者时，工作模式至少需要一位可写成员。审查人另按审查名单确定。","At least two available brains. Dual roles share a budget. A custom list needs a writer in work mode. Reviewers are selected separately.")}</small>
       ${check("allReviewers",L("默认由所有讨论成员审查任务","Use all brains as task reviewers by default"),d.reviewers==="brains")}
@@ -1549,7 +1662,7 @@
       ${updates?`<section id="updatePanel" aria-live="polite">${updatePanel(updateState)}</section>`:`
       ${saved.read_only?`<p class="warn">${L("隔离模式未指定本机配置文件，无法保存。","No local settings file in isolated mode. Saving is disabled.")}</p>`:""}
       <section id="config">${settingsContent()}</section>${riskSummary(saved)}`}</div>
-      ${updates?"":`<div class="saveBar"><span id="dirty"></span>${gap}${button("discard",L("放弃修改","Discard"),"btn")}${button("previewSave",L("预览并保存","Review & save"),"primary",saved.read_only?"disabled":"")}</div>`}</div>`;
+      ${updates?"":`<div class="saveBar"><span id="dirty"></span>${unsent?`<a href="#new">${L("返回讨论草稿","Return to draft")}</a>`:""}${gap}${button("discard",L("放弃修改","Discard"),"btn")}${button("previewSave",L("预览并保存","Review & save"),"primary",saved.read_only?"disabled":"")}</div>`}</div>`;
     if (updates) { refreshUpdates().catch(report); return; }
     if ($("#backupList")) loadBackups();
     dirty();
@@ -1584,11 +1697,13 @@
   }
   function refreshConfig() {
     const y=scroll.scrollTop;
+    const input=$("#config").contains(document.activeElement)?document.activeElement.id:"";
     const folds=$$("#config details[open]").map(x=>x.dataset.fold);
     $("#config").innerHTML=creating()?newConfig():settingsContent();
     if (creating()) showCurrentMode();
     $$("#config details").forEach(x=>x.open=folds.includes(x.dataset.fold));
     scroll.scrollTop=y;
+    if (input) document.getElementById(input)?.focus({preventScroll:true});
     dirty();
   }
 
@@ -1623,7 +1738,7 @@
   const providers = () => ({
     "openai-api":["OpenAI API",L("Chat Completions 或兼容服务","Chat Completions or compatible services"),"https://api.openai.com/v1","OPENAI_API_KEY"],
     "anthropic-api":["Anthropic API",L("Messages 或兼容服务","Messages or compatible services"),"https://api.anthropic.com","ANTHROPIC_API_KEY"],
-    "magpie":["magpie",L("手动填写完整型号或自定义地址","Enter an exact model ID or custom endpoint"),"http://127.0.0.1:3425",""],
+    "magpie":[L("magpie 中转站","magpie gateway"),L("填写中转站地址和具体型号的完整线路名","Enter the gateway address and the full route for a specific model"),"http://127.0.0.1:3425",""],
     "claude-cli":["Claude Code",L("已登录的 claude 命令行","Signed-in claude CLI")],
     "codex-cli":["Codex",L("通过 codex exec 直接运行","Run directly with codex exec")],
     "agy":["Google Antigravity",L("仅使用经过签名验证的 agy","Google-signed agy only")]
@@ -1640,7 +1755,7 @@
       (copyId?`<p>${L("复制自","Based on")} ${esc(nameOf(copyId))} · ${L("不会复制地址、密钥或工具权限。","Endpoints, credentials and tool permissions are not copied.")}</p>`:"")+
       `<h3>${L("文字接口","Text interfaces")}</h3><small>${L("可以讨论和写文本，不能直接修改项目。","Discuss and write text without changing project files.")}</small>
       ${choices(["openai-api","anthropic-api","magpie"])}
-      ${copyId?"":button("mpOpen",L("从本机 magpie 目录选择一个或多个型号","Choose one or more local magpie models"),"btn mpOpen","","search")}
+      ${copyId?"":button("mpOpen",L("从 magpie 中转站选择具体型号","Choose models via the local magpie gateway"),"btn mpOpen","","search")}
       ${copyId?"":button("ollamaOpen",L("从本机 Ollama 选择型号（无需密钥）","Choose Ollama models without an API key"),"btn mpOpen","","search")}
       <h3>${L("本机命令行","Local CLIs")}</h3><small>${L("需要安装并登录相应工具。可读写文件、运行命令，请使用可信项目。","Install and sign in to the tool. It may read and edit files and run commands. Use trusted projects only.")}</small>
       <p>${officialNotice()}</p>
@@ -1654,8 +1769,8 @@
   async function openMagpie(ollama=false) {
     const previous=$("#mpList")&&modal.open&&edit?.ollama===ollama?new Map(mpSelection().map(e=>[e.m.model,e.roles])):new Map();
     const view=edit={ollama};
-    showDialog(ollama?L("从本机 Ollama 选择型号","Choose Ollama models"):L("从本机 magpie 选择型号","Choose local magpie models"),
-      `<div id="mpForm"><p>${L("每行是一个独立成员。勾选讨论成员、助手或两者，可一次添加多个型号。","Each row is one member. Select Brain, Worker or both for one or more models.")}</p>
+    showDialog(ollama?L("从本机 Ollama 选择型号","Choose Ollama models"):L("从 magpie 中转站选择型号","Choose models via magpie"),
+      `<div id="mpForm"><p>${L("每行对应一个具体型号和线路。可选择多个型号，分别指派为大脑、力工或兼任。","Each row is one member. Select Brain, Worker or both for one or more models.")}</p>
       <div class="row"><code>${esc(ollama?ollamaURL:providers().magpie[2])}</code>${gap}${link(ollama?"ollamaOpen":"mpOpen",L("重新读取","Reload"),"")}</div>
       <small>${ollama?ollamaNote():L("只读本机目录，不发送议题或密钥。自定义地址请用手动填写。","Reads the local catalog without topic data or personal keys. Enter custom endpoints manually.")}</small>
       ${ollama?"":`<p>${officialNotice()}</p>`}
@@ -1680,7 +1795,7 @@
       (m.base_url||view.url).replace(/\/+$/,"")===view.url).map(m=>m.model));
     $("#mpBody").innerHTML=`<div class="mpSearch">${icon("search")}<input type="search" id="mpSearch"
       aria-label="${L("搜索型号或线路","Search models or routes")}" placeholder="${L("搜索型号或线路","Search models or routes")}"></div>
-      <div class="mpLine mpHeader"><b id="mpCount"></b><b>${L("讨论","Discuss")}</b><b>${L("助手","Assistant")}</b></div>
+      <div class="mpLine mpHeader"><b id="mpCount"></b><b>${L("大脑","Brain")}</b><b>${L("力工","Worker")}</b></div>
       <div id="mpList">${view.rows.map(({model,blocked,risks},i)=>{
         const known=existing.has(model);
         const mark=blocked?L("本机禁止","Blocked"):known?L("已登记","Registered"):risks.length?L("风险提示","Warning"):"";
@@ -1999,7 +2114,7 @@
       }
       const label=m.allow_empty_key&&!m.api_key_env&&!m.use_desktop_key&&state!=="external"?L("无需密钥","No key needed"):
         m.use_desktop_key?(labels[state]||L("请在桌面版管理","Manage on desktop")):m.api_key_env||labels[state]||"—";
-      return [esc(m.display||id),esc(m.interface)+(api?`<small>${esc(m.base_url)}</small>`:""),esc(label),`<div class="row connectionActions">${actions.join("")}</div>`];
+      return [esc(memberName(id,m)),esc(m.interface==="magpie"?viaMagpie():m.interface)+(api?`<small>${esc(m.base_url)}</small>`:""),esc(label),`<div class="row connectionActions">${actions.join("")}</div>`];
     });
     return `<p>${L("本机检查只看配置和密钥来源。查型号会向已保存的服务地址发送认证请求，不发送问题，也不生成回答。","Local checks inspect configuration and key availability. A catalog check authenticates with the saved provider without sending a question or generating an answer.")}</p>`+
       (Object.values(saved.settings.models).some(m=>["agy","claude-cli","magpie"].includes(m.interface))?`<p>${officialNotice()}</p>`:"")+
@@ -2174,25 +2289,33 @@
     if (!host) return;
     const ids=activeIds("brains");
     if (stage?.host!==host) {
+      stage?.destroy();
       stage=mountStage(host,m=>{
         const x=draft.models[m.id]||{};
-        return `<b>${esc(nameOf(m.id))}</b>${m.id===draft.chair?`<em>${T("chair")}</em>`:""}<small>${esc([dict(x.model)?stagedLabel():x.model,dict(x.effort)?"":x.effort].filter(Boolean).join(" · "))}</small>`;
+        const requested=v=>dict(v)?v.deliberate??v.default:v;
+        return `<b title="${esc(nameOf(m.id))}">${esc(nameOf(m.id))}</b>${m.id===draft.chair?`<em>${T("chair")}</em>`:""}<small>${esc([x.interface==="magpie"?viaMagpie():requested(x.model),requested(x.effort)].filter(Boolean).join(" · "))}</small>`;
       },false);
-      stage.host=host;
     }
-    stage.set(Beam.sketch(ids.map(id=>({id,slot:seatSlot(id),note:[nameOf(id),id===draft.chair]})),
+    assignColors(ids);
+    stage.set(Beam.sketch(ids.map(id=>({id,slot:seatSlot(id),note:[nameOf(id),id===draft.chair,draft.models[id].model,draft.models[id].effort,lang]})),
       {critique:draft.critique,peers:draft.critique_peers,chair:draft.chair,work:draft.mode==="work"}));
     $("#castNote").innerHTML=ids.length<2?`<span class="warn">${L("至少需要两位成员","Select at least two participants")}</span>`:
       L(`预计 <b>${roundCalls()}</b> 次调用，重试和修订另计`,`About <b>${roundCalls()}</b> calls before retries and revisions`);
   }
   function newConfig() {
-    return `<div id="formatPicker">${formatPicker()}</div>
+    const workers=activeIds("workers");
+    return `<div class="rosterActions"><div class="row">${link("pickParticipants",L("选择大脑和力工","Choose brains & workers"),"")}
+      ${saved.read_only?"":`<a href="#settings/models/add">${L("添加其他模型","Add other models")}</a>`}</div>
+      <small>${L("御三家可选。可直接接入 CLI、API 或 Ollama，也可通过 magpie 中转站选择具体型号。","Mix CLIs, APIs and Ollama, or select specific models via the magpie gateway. The trio is optional.")}</small>
+      ${workers.length?`<small>${esc(L("力工","Workers")+" · "+workers.map(rosterName).join(", "))} · ${draft.labor.enabled?L("已允许讨论求助","Assistance on"):L("讨论求助已关闭","Assistance off")}</small>`:""}</div>
+      <div id="formatPicker">${formatPicker()}</div>
       <div class="topicOptions">${details(sections().roles,rolesForm(),"roles")}
       ${details(sections().models,modelsTable(),"models")}
       ${details(L("模式、预算与重试","Mode, budget and retries"),defaultsForm(),"limits")}
       ${saved.read_only?"":details(teamLabel(),teamBar(),"teams")}</div>`;
   }
   function newPage() {
+    disposeBeams();
     $("#view").innerHTML=`<div class="compose">
       <section class="writing">
         <input id="title" aria-label="${L("讨论主题","Topic")}" value="${esc(form.title)}" required maxlength="200" placeholder="${L("给这场讨论起个题目","Name this discussion")}">
@@ -2241,7 +2364,7 @@
       ${p.discussion_calls>p.max_calls?`<p class="warn">${L("预计调用量超过本次上限，议题可能中途暂停。","The estimate exceeds your call limit. The topic may pause partway through.")}</p>`:""}
       <h3>${L("提案型号与思考强度","Proposal models and reasoning effort")}</h3>
       <div class="proposalModels">${p.proposals.map(info=>`<div class="proposalRow"><b>${esc(nameOf(info.member))}${info.member===p.chair?" · "+T("chair"):""}</b>
-        <span class="proposalSpec">${esc(modelLine(info,true))}</span></div>`).join("")}</div>
+        <span class="proposalSpec">${esc(modelLine(info,true,draft.models[info.member]?.interface))}</span></div>`).join("")}</div>
       <small>${L("未指定的项目由工具决定。动态线路可能变化，开会后可在发言中核对工具记录。","Unspecified values follow tool defaults. Routes may change. Check tool records after launch.")}</small>
       <h3>${L("每位成员预计调用次数","Expected calls per brain")}</h3>
       ${p.call_plan.map(item=>`<div class="row">${esc(rosterName(item.member))}${gap}${item.limit!=null&&item.expected>item.limit?
@@ -2270,6 +2393,7 @@
     $("#veil").hidden=true;
   }
   function showSide(side) {
+    if (S.ref) closeDetail();
     const open=app.classList.contains("show-"+side);
     dismiss();
     if (!open) {
@@ -2282,7 +2406,10 @@
     }
   }
   function tick() {
-    $$("[data-since]").forEach(el=>el.textContent=fmtClock((Date.now()-parseTime(el.dataset.since))/1000));
+    $$("[data-since]").forEach(el=>{
+      const since=parseTime(el.dataset.since);
+      el.textContent=Number.isFinite(since)?fmtClock(Math.max(0,(Date.now()-since)/1000)):"—";
+    });
   }
   function latest() {
     const el=$("#latest");
@@ -2297,7 +2424,7 @@
     app.classList.toggle("reading",($("#beam")?.getBoundingClientRect().bottom??0)<scroll.getBoundingClientRect().top+30);
     if (S.tab!=="talk") return strip.play("");
     let current="";
-    for (const e of $$(".event")) { if (e.getBoundingClientRect().top>top+170) break; current=e.dataset.key; }
+    for (const e of $$(".event")) { if (!e.getClientRects().length) continue; if (e.getBoundingClientRect().top>top+170) break; current=e.dataset.key; }
     strip.play(current);
   }
   scroll.onscroll=()=>{ latest(); track(); };
@@ -2305,7 +2432,7 @@
   async function renderTopic(v,keep=false) {
     const seq=++S.render;
     const active=document.activeElement;
-    const focused=keep&&(scroll.contains(active)||$("#head").contains(active)||$("#rail").contains(active));
+    const focused=(keep||switched)&&(scroll.contains(active)||$("#rail").contains(active));
     const y=scroll.scrollTop, follow=keep&&S.tab==="talk"&&scroll.scrollHeight-y-scroll.clientHeight<80;
     const expanded=new Set($$(".proposal:not([hidden])").map(x=>x.closest("article").dataset.key));
     const folds=$$("#scroll details[open]").map(x=>x.dataset.fold);
@@ -2322,7 +2449,10 @@
     }
     if (focused&&!active.isConnected&&document.activeElement===document.body) {
       const next=$$("main button,main summary,main input,main select,main a,#rail button").find(x=>
-        active.id?x.id===active.id:active.tagName===x.tagName&&x.outerHTML===active.outerHTML);
+        active.id?x.id===active.id:active.dataset.act&&active.hasAttribute("data-value")?
+          x.dataset.act===active.dataset.act&&x.dataset.value===active.dataset.value&&x.dataset.field===active.dataset.field:
+          active.matches("a[href]")?x.getAttribute("href")===active.getAttribute("href"):
+          active.tagName===x.tagName&&x.outerHTML===active.outerHTML&&x.closest(".event")?.dataset.key===active.closest(".event")?.dataset.key);
       (next||scroll).focus({preventScroll:true});
     }
     // 切换标签时停在标签行，不把光轨再推回眼前。
@@ -2356,8 +2486,9 @@
       if (!same(list,S.topics)) {
         const first=!S.topics.length&&S.page==="welcome"&&!location.hash&&!modal.open;
         S.topics=list;
-        if (first) await route(); else topics();
+        if (first||(!list.length&&S.page==="home")) await route(); else topics();
       }
+      if (S.page==="home") await refreshRecent();
       if (S.page==="topic") {
         await loadTopic(S.current,true);
       }
@@ -2370,7 +2501,7 @@
   function showDemoBeam() {
     const host=$("#demoBeam"), names={claude:"Claude",codex:"Codex",antigravity:"Antigravity"};
     if (!host) return;
-    const b=mountStage(host,m=>`<b>${names[m.id]}</b>`,false);
+    const b=stage=mountStage(host,m=>`<b>${esc(names[m.id])}</b>`,false);
     b.set(Beam.sketch(trio.map(id=>({id,slot:seatSlot(id)})),{chair:"antigravity"}));
     return b;
   }
@@ -2390,7 +2521,7 @@
       ...Object.entries(w.tools).map(([id,ok])=>[names[w.tool_types[id]]||id,ok?found:missing,ok])
     ];
     const fresh=!w.read_only&&!w.configured;
-    const localLink=`<a class="btn" href="#settings/roles">${L("调整成员","Adjust participants")} ${icon("next")}</a>`;
+    const localLink=`<a class="btn" href="#settings/roles">${L("选择大脑和力工","Choose brains & workers")} ${icon("next")}</a>`;
     const glossary=[
       [L("议题","Topic"),L("你想交给 AI 讨论的一个具体问题或方案评估任务。","A specific question or decision you ask the AIs to evaluate.")],
       [L("讨论成员与主持人","Participants & chair"),L("讨论成员独立提案、相互评审并投票。主持人也会提案，最后负责汇总。两位成员就能开始。","Brains propose, critique and vote; the chair synthesizes and wraps up. Two brains are enough to start.")],
@@ -2401,9 +2532,10 @@
       <section class="hero"><h1>${L("让几个模型争一争，<br>再听它们的共同结论","Let several models argue,<br>then hear what they agree on")}</h1>
         <p>${L("每位成员先独自作答，再互相挑错。主持人汇总，其余成员投票。同意就合成一束，反对会留在外面让你看见。","Each member answers alone, then critiques the others. The chair synthesizes and the rest vote. Agreement merges. Dissent stays visible.")}</p>
         <div class="row">
-          ${w.configured?`<a class="primary" href="#new">${newLabel()}</a>`:fresh&&tools.length>=2?button("starterTeam",L("用已安装的 AI 组队","Use installed tools"),"primary",attr("local")):""}
-          ${button("welcomeDemo",L("看一次离线演示","Try the offline demo"),w.configured||fresh&&tools.length>=2?"btn":"primary")}
+          ${w.configured?`<a class="primary" href="#new">${newLabel()}</a>`:fresh?button("starterTeam",L("选择大脑和力工","Choose brains & workers"),"primary",attr("local")):""}
+          ${button("welcomeDemo",L("看一次离线演示","Try the offline demo"),w.configured||fresh?"btn":"primary")}
           ${muted(L("演示不需要账号，不花额度","No account or credits needed"))}</div>
+        <div class="demoCaption">${L("御三家示例 · 可换成你接入的任意模型","Example trio · Choose any models you connect")}</div>
         <div class="beam" id="demoBeam"></div></section>
       <div class="guide">
       <div class="row"><h2>${w.configured?L("现在的成员","Current team"):L("接上你的模型","Connect your models")}</h2>${gap}
@@ -2412,17 +2544,19 @@
         <div class="row">${w.brains.length?w.brains.map(id=>`<span class="readyChip">${avatar(id)}${esc(w.member_names[id]||id)}</span>`).join(""):muted("—")}${gap}${localLink}</div>
         ${!w.read_only&&additions.length?`<div class="row">${additions.map(t=>
           button("addInstalled",L(`把 ${t.label} 加入讨论`,`Add ${t.label} to discussions`),"btn",attr(t.id),"add")).join("")}</div>`:""}</section>`:""}
+      <div class="roleIntro row"><span>${L("御三家只是推荐。每个接入的模型都能当大脑、力工或兼任。","The trio is optional. Each connected model can be a brain, a worker, or both.")}</span>
+        ${w.read_only?"":`<a href="#settings/models/add">${L("添加其他模型","Add other models")}</a> <a href="#settings/roles">${L("分配大脑和力工","Assign roles")}</a>`}</div>
       <div class="connectPaths">
         <section>
           <div><h3>${L("已安装的工具","Installed tools")}</h3>
           <p>${esc(installed?L("已找到 "+installed+"。"+(tools.length===1?"再添加一个模型即可讨论。":"请先确认已登录。"),"Found "+installed+(tools.length===1?". Add a second model to start.":". Check that you’re signed in.")):L("未检测到常用工具。可以使用本地模型或 API。","No tools detected. Try a local model or an API."))}</p></div>
-          ${w.read_only?muted(L("只读模式","Read only")):fresh&&tools.length>=2?button("starterTeam",L("选择成员","Choose members"),"pathLink",attr("local"),"next"):tools.length<2&&!w.configured?`<a href="#settings/models/add" class="pathLink">${L("添加模型","Add model")} ${icon("next")}</a>`:localLink}
+          ${w.read_only?muted(L("只读模式","Read only")):fresh&&tools.length>=1?button("starterTeam",L("选择成员","Choose members"),"pathLink",attr("local"),"next"):tools.length<2&&!w.configured?`<a href="#settings/models/add" class="pathLink">${L("添加模型","Add model")} ${icon("next")}</a>`:localLink}
         </section>
         <section>
-          <div><h3>${L("本地模型目录","Local catalogs")}</h3>
-          <p>${w.magpie_listener?L("检测到 magpie 端口。连接后可按型号选择成员。","The magpie port is open. Connect to choose models."):L("从运行中的 Ollama 或 magpie 选择具体型号。","Choose exact models from a running Ollama or magpie service.")}</p></div>
+          <div><h3>${L("本地模型与中转站","Local models and gateways")}</h3>
+          <p>${w.magpie_listener?L("检测到 magpie 中转站。请按完整线路名选择具体型号。","The magpie gateway is available. Select models by their full route IDs."):L("选择本机 Ollama 型号，或通过 magpie 中转站选择具体型号。","Choose local Ollama models or specific models via the magpie gateway.")}</p></div>
           ${w.read_only?"":`<div class="row">${["ollama","magpie"].map(id=>{
-            const label=id==="ollama"?"Ollama":"magpie";
+            const label=id==="ollama"?"Ollama":L("magpie 中转站","magpie gateway");
             return fresh?button("starterTeam",label,"pathLink",attr(id),"next"):`<a href="#settings/models/${id}" class="pathLink">${label} ${icon("next")}</a>`;
           }).join("")}</div>`}
         </section>
@@ -2470,53 +2604,76 @@
       loading.textContent=L("设置刚刚变了，请返回并重新检查。","Settings changed. Go back and check again.");
       return;
     }
-    const choices=gateway?catalog.entries.filter(x=>!x.blocked&&!x.risks.length&&!/^(auto|openai)\/|gemini|google|antigravity|vertex/i.test(x.model)).map(x=>({label:x.model})):
-      Object.entries(info.tools).filter(([,ok])=>ok).map(([id])=>{
-        const tool=providers()[info.tool_types[id]][0];
-        return {id,label:trio.includes(id)?tool:tool+" · "+(data.settings.models[id]?.display||id)};
+    const local=Object.entries(data.settings.models).filter(([id,m])=>enabled(m)&&m.max_calls!==0&&
+      (!Object.hasOwn(info.tools,id)||info.tools[id])).map(([id,m])=>{
+        const tool=providers()[m.interface]?.[0]||m.interface;
+        const model=dict(m.model)?m.model.deliberate??m.model.default:m.model;
+        const label=trio.includes(id)&&["claude-cli","codex-cli","agy"].includes(m.interface)?tool:memberName(id,m);
+        return {id,label,source:[tool!==label&&tool,model!==label&&model].filter(Boolean).join(" · ")};
       });
-    if (choices.length<2) {
-      loading.textContent=ollama?L("快速组队需要两个可用的文字型号。如果只有一个，可在「设置 → 模型与强度 → 添加模型」将它和其他 AI 搭配。","Two text models are needed here. Add a single model under Settings → Models & effort → Add model to pair it with another AI."):
-        L("还没找到两位合适的 AI。可以先免费体验，或者到设置里添加其他型号。","Fewer than two choices found. Try the free demo or add more models in Settings.");
-      return;
-    }
+    const choices=gateway?[...starterCatalog(catalog,ollama),...local]:local;
     const preferred=["workbuddy/deepseek-v4.1-flash","workbuddy/kimi-k3.1-pro"];
-    const hasTrio=!gateway&&trio.every(id=>choices.some(c=>c.id===id));
+    const hasTrio=trio.every((id,i)=>choices.some(c=>c.id===id)&&info.tool_types[id]===["claude-cli","codex-cli","agy"][i]);
     const ordered=[...new Set([...preferred.map(m=>choices.findIndex(c=>c.label===m)),...choices.keys()])].filter(i=>i>=0);
-    const picks=hasTrio?trio.map(id=>choices.findIndex(c=>c.id===id)):ordered.slice(0,2);
+    const picks=!gateway&&hasTrio?trio.map(id=>choices.findIndex(c=>c.id===id)):
+      ordered.filter(i=>!gateway||!choices[i].id).slice(0,2);
     const leader=choices.findIndex(c=>c.id===data.settings.chair);
-    firstUse.selection={choices,revision:data.base_revision,models:data.settings.models,ollama,gateway,hasTrio,
+    firstUse.selection={choices,revision:data.base_revision,models:data.settings.models,hasTrio,
+      catalogs:new Set(gateway?[source]:[]),workers:choices.flatMap((c,i)=>c.id&&data.settings.workers.includes(c.id)?[i]:[]),
       critique:data.settings.critique!==false,picks,chair:picks.includes(leader)?leader:picks[0]};
     showStarter();
   }
+  function starterCatalog(catalog,ollama) {
+    return catalog.entries.filter(x=>!x.blocked&&!x.risks.length&&
+      (ollama||!/^(auto|openai)\/|gemini|google|antigravity|vertex/i.test(x.model)))
+      .map(x=>({label:x.model,ollama,source:ollama?"Ollama":viaMagpie()}));
+  }
+  async function addStarterCatalog(source) {
+    const state=firstUse.selection, el=$("#starterChoices"), ollama=source==="ollama";
+    if (!el||state.catalogs.has(source)) return;
+    const catalog=await post(ollama?"models/ollama":"models/magpie",{});
+    if (!el.isConnected||!modal.open||state!==firstUse.selection) return;
+    const rows=starterCatalog(catalog,ollama);
+    if (!rows.length) throw Error(L("没有可加入的型号，请在设置中核对目录。","No eligible models. Check the catalog in Settings."));
+    state.chair=Number(val("starterChair"));
+    state.choices.push(...rows); state.catalogs.add(source); state.query="";
+    showStarter();
+  }
+  const starterName=c=>[c.label,c.source].filter(Boolean).join(" · ");
   function showStarter() {
-    const {choices,picks,chair,gateway,ollama,hasTrio}=firstUse.selection;
+    const {choices,picks,workers,chair,catalogs,hasTrio}=firstUse.selection;
     starterPreview=null;
     showDialog(L("选择参会成员","Choose participants"),
       `<p>${L("至少选 2 位，建议先用 2～3 位。主持人也参与讨论，负责整理结论。","Pick at least two. We recommend 2–3. The chair also participates and summarizes the discussion.")}</p>
-      ${ollama?"":`<small>${officialNotice()}</small>`}
+      <small>${officialNotice()}</small>
       ${hasTrio?`<div class="row">${button("starterTrio",L("选中御三家","Select the trio"),"btn")}${muted("Claude Code · Codex · Antigravity")}</div>`:""}
+      <div class="row">${["ollama","magpie"].filter(s=>!catalogs.has(s)).map(s=>button("starterCatalog","+ "+(s==="ollama"?"Ollama":L("magpie 中转站","magpie gateway")),"btn",attr(s))).join("")}
+        <a href="#settings/models/add">${L("添加 API 或其他模型","Add API or other models")}</a></div>
       ${choices.length>6?input("starterSearch",L("搜索型号","Search models"),firstUse.selection.query||"",'type="search"')+
         `<div class="row" id="starterFilter" hidden><small id="starterHits" role="status"></small>${gap}${link("showAllModels",L("显示全部","Show all"),"")}</div>`:""}
-      <div id="starterChoices">${choices.map((c,i)=>check("starter"+i,c.label,picks.includes(i),`data-index="${i}"`)).join("")}</div>
+      ${catalogs.has("magpie")?`<small>${L("magpie 负责转发。请按完整线路名选择模型。快速组队仅列出未触发风险提示的线路，其余可在设置中核对。","magpie routes requests. Choose a full route ID. Review flagged routes separately in Settings.")}</small>`:""}
+      <div class="starterRow starterHeader"><span>${modelLabel()}</span><span>${L("大脑","Brain")}</span><span>${L("力工","Worker")}</span></div>
+      <div id="starterChoices">${!choices.length?muted(L("未检测到可用成员。请从上方选择目录，或添加 API 型号。","No members detected. Choose a catalog above or add an API model.")):""}${choices.map((c,i)=>`<div class="starterRow"><div><b>${esc(c.label)}</b><small>${esc(c.source)}</small></div>
+        ${["brain","worker"].map((role,j)=>check((j?"worker":"starter")+i,"",(j?workers:picks).includes(i),
+          `data-index="${i}" data-side="${role}" aria-label="${esc(c.label+" · "+roleLabel(j?"workers":"brains"))}"`)).join("")}</div>`).join("")}</div>
       <div class="row" id="starterCount" aria-live="polite"></div>
       <label>${L("主持人","Chair")}<select id="starterChair"></select></label>
-      ${ollama?`<p>${ollamaNote()}</p>`:""}
-      <small>${gateway?L("这里只列出未触发风险提示的具体型号。请核对完整线路名，名单不代表可用额度。","Only exact model routes without risk flags are shown. The catalog does not confirm availability."):L("请只选自己已登录的工具。找到程序不代表已经登录或有可用额度。","Choose tools you’ve signed in to. Installation does not guarantee sign-in or credit.")}</small>`,
+      ${catalogs.has("ollama")?`<small>${ollamaNote()}</small>`:""}
+      <small>${L("大脑参与讨论和投票，力工按需协助。可兼任，求助会额外消耗额度。仅选已登录的工具，目录中的型号需自行确认额度。","Brains discuss and vote. Workers assist on request. Both roles can be selected. Assistance uses extra calls. Check sign-in and available credit.")}</small>`,
       button("cancel",back(),"btn")+gap+button("teamReview",L("确认成员","Review team"),"primary"));
     syncStarter(chair);
   }
-  const selectedIndices=()=>$$("#starterChoices input:checked").map(el=>Number(el.dataset.index));
+  const selectedIndices=(side="brain")=>$$(`#starterChoices input[data-side="${side}"]:checked`).map(el=>Number(el.dataset.index));
   function filterStarter() {
     const search=$("#starterSearch");
     if (!search) return;
     firstUse.selection.query=search.value;
     const query=search.value.trim().toLowerCase();
     let hits=0, hidden=0;
-    $$("#starterChoices label").forEach(row=>{
+    $$("#starterChoices .starterRow").forEach(row=>{
       row.hidden=!row.textContent.toLowerCase().includes(query);
       if (!row.hidden) hits++;
-      else if ($("input",row).checked) hidden++;
+      else if ($("input:checked",row)) hidden++;
     });
     $("#starterFilter").hidden=!query;
     $("#starterHits").textContent=[hits?L(hits+" 个匹配",hits+" matches"):L("没有匹配的型号","No matches"),
@@ -2527,39 +2684,48 @@
     const state=firstUse.selection, picks=selectedIndices(), n=picks.length;
     const leader=preferred??Number($("#starterChair").value);
     const chair=picks.includes(leader)?leader:picks[0];
-    state.picks=picks; state.chair=chair;
-    $("#starterChair").innerHTML=picks.map(i=>option(i,state.choices[i].label,chair)).join("");
+    state.picks=picks; state.chair=chair; state.workers=selectedIndices("worker");
+    $("#starterChair").innerHTML=picks.map(i=>option(i,starterName(state.choices[i]),chair)).join("");
     $("#starterChair").disabled=!n;
     const calls=n*(state.critique?3:2)+1;
     $("#starterCount").textContent=n<2?L("至少选择两位成员","Choose at least two members"):
       L(`已选 ${n} 位 · 整场预计 ${calls} 次调用`,`${n} selected · about ${calls} calls including wrap-up`);
-    $("#starterCount").classList.toggle("warn",n<2||n>3);
+    if (state.workers.length) $("#starterCount").textContent+=L(` · 力工 ${state.workers.length} 位，求助另计`,` · ${state.workers.length} workers, assistance extra`);
+    $("#starterCount").classList.toggle("warn",n<2||n>3||state.workers.length>3);
     $('[data-act="teamReview"]').disabled=n<2;
   }
   async function reviewStarter() {
     const state=firstUse.selection, picks=selectedIndices(), chair=Number(val("starterChair"));
     if (picks.length<2||!picks.includes(chair)) throw Error(L("请至少选择两位成员并指定主持人。","Choose at least two members and a chair."));
+    const workers=selectedIndices("worker");
     const selected=picks.map(i=>state.choices[i]);
     const models={}, used=new Set(Object.keys(state.models).map(k=>k.toLowerCase()));
     let n=1;
-    const ids=selected.map(c=>{
+    const assignments=new Map();
+    function member(i) {
+      const c=state.choices[i];
       if (c.id) return c.id;
-      const prefix=state.ollama?"ollama":"magpie";
+      if (assignments.has(i)) return assignments.get(i);
+      const prefix=c.ollama?"ollama":"magpie";
       while (used.has(prefix+n)) n++;
       const id=prefix+n++;
-      models[id]=catalogMember(c.label,state.ollama);
+      models[id]=catalogMember(c.label,c.ollama);
+      assignments.set(i,id);
       return id;
-    });
-    const leader=ids[picks.indexOf(chair)];
-    const changes={brains:ids,workers:[],mode:"discuss",chair:leader,chair_fallback:ids.filter(id=>id!==leader),finalizer:"",labor:{enabled:false}};
+    }
+    const ids=picks.map(member), leader=member(chair);
+    const changes={brains:ids,workers:workers.map(member),mode:"discuss",chair:leader,chair_fallback:ids.filter(id=>id!==leader),finalizer:"",labor:{enabled:!!workers.length}};
     if (Object.keys(models).length) changes.models=models;
     const form=$("#starterChair");
     const result=await post("settings/preview",{base_revision:state.revision,changes});
-    if (!modal.open||!form.isConnected||Number(form.value)!==chair||!same(picks,selectedIndices())) return;
+    if (!modal.open||!form.isConnected||Number(form.value)!==chair||!same(picks,selectedIndices())||!same(workers,selectedIndices("worker"))) return;
     state.chair=chair;
     starterPreview={base_revision:result.base_revision,preview_id:result.preview_id};
-    showDialog(L("确认参会成员","Confirm team"),`<p>${esc(selected.map(c=>c.label).join(" + "))}</p>
-      <b>${L("主持人","Chair")} · ${esc(state.choices[chair].label)}</b>
+
+    showDialog(L("确认参会成员","Confirm team"),`<p>${L("大脑","Brains")} · ${esc(selected.map(starterName).join(" + "))}</p>
+      ${workers.length?`<p>${L("力工","Workers")} · ${esc(workers.map(i=>starterName(state.choices[i])).join(" + "))}</p>
+        <small>${L("将开启讨论求助，实际求助时会额外调用力工。","Assistance will be enabled. Each worker request uses extra calls.")}</small>`:""}
+      <b>${L("主持人","Chair")} · ${esc(starterName(state.choices[chair]))}</b>
       <p>${L("保存为默认讨论组，只讨论，不派任务。其他模型仍在清单中。保存不会启动 AI。","Save these participants for discussion only. Other models stay registered. Saving makes no model calls.")}</p>
       ${riskSummary(result,true)}${details(L("查看设置变化","View settings changes"),diffTable(result.changes))}`,
       button("starterBack",back(),"btn")+gap+button("teamSave",L("保存并提问","Save and write a question"),"primary",result.risk_blocks.length?"disabled":""));
@@ -2627,7 +2793,7 @@
     app.dataset.page=next; here();
     $("#latest").hidden=true;
     if (!sameTopic) {
-      stage=strip=null; delete $("#head").dataset.name; app.classList.remove("reading");
+      disposeBeams(); delete $("#head").dataset.name; app.classList.remove("reading");
       $("#banner").innerHTML=""; $("#head").innerHTML=""; $("#strip").innerHTML="";
       $("#view").innerHTML=empty(T("loading")); scroll.scrollTop=0;
     }
@@ -2654,7 +2820,8 @@
           if (carry) {
             const {home,...fields}=carry;
             Object.assign(form,fields);
-            if (!home) draft.mode="discuss";
+            if (home) homeText="";
+            else draft.mode="discuss";
           } else if (previousDraft) {
             form=previousDraft.fields;
             if (previousDraft.revision===saved.base_revision) draft=previousDraft.settings;
@@ -2673,7 +2840,7 @@
       }
       return;
     }
-    if (!sameTopic) { filters={}; S.view=null; $("#rail").innerHTML=""; }
+    if (!sameTopic) { filters={}; folded.clear(); S.view=null; $("#rail").innerHTML=""; }
     if (sameTopic) { switched=true; await renderTopic(S.view); }
     else await loadTopic(name,false);
     if (seq===S.route&&args.get("open")) await inspect({type:"result",key:args.get("open")});
@@ -2702,6 +2869,7 @@
     const k=el.id;
     if (k==="laborEnabled") {
       draft.labor.enabled=el.checked;
+      if (creating()) refreshConfig();
     } else if (k==="allReviewers") {
       draft.reviewers=el.checked?"brains":[...activeIds("brains")];
       refreshConfig();
@@ -2750,6 +2918,7 @@
     if (modal.open&&el.closest("#modelFields,#effortFields,#remote,#interface")) {
       $("#probe").replaceChildren(); $("#error").textContent="";
     }
+    if (el.id==="ask") homeText=el.value;
     if (el.id==="q") { S.filter=el.value; topics(); }
     if (el.closest("#config")) changeConfig(el);
     if (creating()&&["title","brief_text","project_dir","launch"].includes(el.id)) {
@@ -2852,8 +3021,9 @@
         el.textContent=L("已复制","Copied"); return;
       case "welcomeDemo": return welcomeDemo();
       case "starterTeam": return starterTeam(value);
+      case "starterCatalog": return addStarterCatalog(value);
       case "starterTrio":
-        $$("#starterChoices input").forEach(el=>el.checked=trio.includes(firstUse.selection.choices[el.dataset.index].id));
+        $$('#starterChoices input[data-side="brain"]').forEach(el=>el.checked=trio.includes(firstUse.selection.choices[el.dataset.index].id));
         return syncStarter();
       case "showAllModels":
         $("#starterSearch").value=""; filterStarter(); return $("#starterSearch").focus();
@@ -2865,6 +3035,7 @@
       case "welcomeRefresh": return route(true);
       case "sidebar": return showSide("left");
       case "overview": closeDetail(); return showSide("right");
+      case "planStep": location.hash=tabLink(v,"plan"); return;
       case "goto": await wholeTalk(v); return goTo(value);
       case "lane":
         if (S.tab!=="talk") await wholeTalk(v);
@@ -2877,7 +3048,7 @@
         localStorage.setItem("gs.theme",theme()==="dark"?"light":"dark");
         setTheme(); chrome();
         if (S.page==="settings"&&S.tab==="appearance") refreshConfig();
-        stage?.repaint(); strip?.repaint();
+        repaintBeams();
         (inConfig?$("#config [data-act=theme]"):$("#bar [data-act=theme]"))?.focus();
         return;
       }
@@ -2885,10 +3056,11 @@
         refreshUpdates().catch(()=>{});
         if (creating()) { dismiss(); newPage(); return $("#title").focus(); }
         return route();
+      case "foldAct": return foldAct(el.closest(".act"),!folded.has(value));
       case "phase": {
         await wholeTalk(v);
         const target=$$(".act").find(e=>e.dataset.stage===value);
-        if (target) { $("header",target).focus({preventScroll:true}); glide(topOf(target)-72); }
+        if (target) { foldAct(target,false); $(".actToggle",target).focus({preventScroll:true}); glide(topOf(target)-72); }
         return;
       }
       case "latest": return glide(scroll.scrollHeight);
@@ -2898,7 +3070,9 @@
         $$("#detailBody .kv-item").find(x=>x.dataset.field===el.dataset.field)?.scrollIntoView({block:"start"});
         return;
       case "absence": dismiss(); return inspect({type:"absence",id:value});
-      case "resetFilters": filters={}; return filterTimeline();
+      case "resetFilters":
+        filters={}; filterTimeline();
+        return $(".actToggle")?.focus({preventScroll:true});
       case "docTop": scroll.scrollTop=0; $("#chapters").selectedIndex=0; return;
       case "result": return inspect({type:"result",key:value});
       case "task": dismiss(); return inspect({type:"task",tid:value});
@@ -2910,7 +3084,9 @@
         return;
       }
       case "close": return closeDetail();
-      case "full": return app.classList.toggle("full");
+      case "full":
+        $("#bar").inert=$("main").inert=app.classList.toggle("full");
+        return;
       case "copy": await navigator.clipboard.writeText(el.dataset.copy); el.textContent=L("已复制","Copied"); return;
       case "snapshot": return snapshot();
       case "revive": return confirmDecision("revive",value);
@@ -2982,10 +3158,10 @@
     }
   }
   document.addEventListener("click",async e=>{
-    if (e.target.closest("a")) dismiss();
+    if (e.target.closest("a")&&!$("#veil").hidden) dismiss();
     const el=e.target.closest("[data-act]");
     if (!el||el.disabled||writing) return;
-    const lock=["reportPreview","reportSave","verify","keySwitch","keySave","keyRemove","keyReplace","starterTeam","teamReview","teamSave","addInstalled","updateAction","mpReview","setupReview","reloadTeams","renameTeam","saveTeam","confirmTeamDelete","restore","match","preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
+    const lock=["reportPreview","reportSave","verify","keySwitch","keySave","keyRemove","keyReplace","starterTeam","starterCatalog","teamReview","teamSave","addInstalled","updateAction","mpReview","setupReview","reloadTeams","renameTeam","saveTeam","confirmTeamDelete","restore","match","preview","previewSave","create","save","send","check","refresh","validate"].includes(el.dataset.act);
     if (lock) {
       el.disabled=true;
       if (modal.open) $("#error").textContent="";
@@ -2995,9 +3171,9 @@
   });
   modal.oncancel=e=>{if (writing) e.preventDefault();};
   document.addEventListener("keydown",e=>{
-    if (e.key==="Tab"&&!modal.open&&!$("#veil").hidden) {
-      const pane=$(app.classList.contains("show-left")?"#sidebar":"#rail");
-      const controls=$$("button:enabled,a[href],summary,input:enabled,select:enabled,textarea:enabled",pane).filter(x=>x.getClientRects().length);
+    if (e.key==="Tab"&&!modal.open&&(!$("#veil").hidden||app.classList.contains("full"))) {
+      const pane=$(app.classList.contains("full")?"#detail":app.classList.contains("show-left")?"#sidebar":"#rail");
+      const controls=$$("button:enabled,a[href],summary,input:enabled,select:enabled,textarea:enabled,[tabindex]",pane).filter(x=>x.tabIndex>=0&&x.getClientRects().length);
       if (document.activeElement===(e.shiftKey?controls[0]:controls.at(-1))) {
         e.preventDefault(); (e.shiftKey?controls.at(-1):controls[0])?.focus();
       }
@@ -3005,12 +3181,13 @@
     if ((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&!modal.open) {
       e.preventDefault();
       if (!app.classList.contains("show-left")) showSide("left");
+      else $("#q").focus();
     }
     if (e.target.id==="ask"&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing) { e.preventDefault(); submitAsk(); }
     if (e.target.id==="q"&&e.key==="Enter"&&!e.isComposing) $("#topics a")?.click();
     if (e.key==="Escape"&&!modal.open) { if (!$("#veil").hidden) dismiss(); else closeDetail(); }
   });
-  addEventListener("resize",dismiss);
+  addEventListener("resize",()=>{ if (!$("#veil").hidden) dismiss(); });
   $("#strip").addEventListener("click",e=>{
     if (!e.target.closest("#mini")||!strip) return;
     const key=strip.near(e.clientX-$("#mini").getBoundingClientRect().left);

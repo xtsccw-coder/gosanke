@@ -14,9 +14,10 @@ window.Beam = (() => {
       const t0 = Math.min(...a.items.map((i) => i.t0)), t1 = Math.max(...a.items.map((i) => i.t1));
       return { ...a, t0, t1, w: clamp(Math.sqrt(Math.max(1, t1 - t0)), 9, 34) };
     });
-    const gap = clamp(W * 0.016, 6, 26);
+    const available = Math.max(1, W - pad.left - pad.right);
+    const gap = Math.min(clamp(W * 0.016, 6, 26), available * 0.22 / Math.max(1, acts.length - 1));
     const total = acts.reduce((s, a) => s + a.w, 0) || 1;
-    const unit = (W - pad.left - pad.right - gap * Math.max(0, acts.length - 1)) / total;
+    const unit = (available - gap * Math.max(0, acts.length - 1)) / total;
     const n = Math.max(1, model.members.length), room = H - pad.top - pad.bottom;
     const lane = new Map(model.members.map((m, i) => [m.id, pad.top + (i + 0.5) * room / n]));
     const mid = pad.top + room / 2;
@@ -26,7 +27,7 @@ window.Beam = (() => {
       const span = Math.max(1, a.t1 - a.t0);
       a.items = a.items.map((i) => {
         const p = a.x0 + (i.t0 - a.t0) / span * (a.x1 - a.x0), q = a.x0 + (i.t1 - a.t0) / span * (a.x1 - a.x0);
-        const wide = Math.max(q - p, Math.min(16, a.x1 - a.x0));
+        const wide = Math.min(a.x1 - a.x0, Math.max(q - p, 16));
         const from = Math.min(p, a.x1 - wide);
         return { ...i, x0: from, x1: from + wide };
       });
@@ -52,10 +53,10 @@ window.Beam = (() => {
         } else if (a.kind === "synth") {
           const lead = a.items.find((i) => i.phase === "synthesize") || a.items[0];
           if (before?.kind === "synth") keys.push([a.x0 + w * 0.08, Math.abs(lane.get(id) - mid) < 4 ? mid : part(id, 0.5)]); else keys.push([a.x0, last]);
-          keys.push([a.x0 + Math.max(10, (lead.x1 - a.x0) * 0.86), mid]);
+          keys.push([a.x0 + Math.min(w, Math.max(Math.min(10, w * 0.4), (lead.x1 - a.x0) * 0.86)), mid]);
           const vote = own.find((i) => i.phase === "vote");
           if (vote && vote.x1 > keys.at(-1)[0]) {
-            const f = vote.ok === false ? 0 : { dissent: 0.62, amend: 0.24 }[vote.vote] || 0;
+            const f = vote.ok === false ? 0 : vote.vote === 'dissent' ? 0.62 : vote.vote === 'amend' ? 0.24 : 0;
             keys.push([Math.max(vote.x0, keys.at(-1)[0] + 1), mid], [vote.x0 + (vote.x1 - vote.x0) * 0.7, part(id, f)], [a.x1 + 2, part(id, f)]);
           }
         } else if (a.kind === "task") {
@@ -80,8 +81,8 @@ window.Beam = (() => {
     return !b || b[0] <= a[0] ? (b || a)[1] : a[1] + (b[1] - a[1]) * ease(clamp((x - a[0]) / (b[0] - a[0]), 0, 1));
   }
 
-  function paint(ctx, model, L, W, H, dark, mini) {
-    const tint = dark ? LIGHT : INK, trail = paths(model, L), step = mini ? 4 : 3;
+  function paint(ctx, model, L, W, H, dark, mini, trail) {
+    const tint = dark ? LIGHT : INK, step = mini ? 4 : 3;
     const count = Math.max(mini ? 4 : 7, Math.round((mini ? 16 : 45) / L.n));
     const swell = clamp(L.room / L.n * 0.3, 2, mini ? 4 : 24);
     const done = !model.live && !model.gate;
@@ -138,34 +139,40 @@ window.Beam = (() => {
     host.append(canvas, layer);
     const ctx = canvas.getContext("2d"), cache = document.createElement("canvas"), haze = document.createElement("canvas");
     let model = null, L = null, W = 0, H = 0, dpr = 1, frame = 0, start = 0, head = null, signature = "";
+    let disposed = false, trail = null, active = [];
     const dark = () => document.documentElement.dataset.theme !== "light";
 
     function render(force = false) {
-      if (!model) return;
+      if (disposed || !model) return;
       const w = host.clientWidth, h = host.clientHeight;
-      if (!w || !h) return;
+      if (!w || !h) { signature = ""; return; }
+      const pad = mini ? { left: 2, right: 2, top: 3, bottom: 3 } : options.pad(w,h,model);
+      // Keep stage labels and hit targets reachable on long timelines. The mini map always fits.
+      const width = mini ? w : Math.max(w, Math.min(6000, pad.left + pad.right + model.acts.length * 76));
       const next = JSON.stringify([w, h, dark(), devicePixelRatio, model]);
       if (!force && next === signature) return;
-      signature = next; W = w; H = h; dpr = Math.min(2, devicePixelRatio || 1);
-      const pad = mini ? { left: 2, right: 2, top: 3, bottom: 3 } : { ...options.pad?.(w) };
+      signature = next; W = width; H = h; dpr = Math.min(2, devicePixelRatio || 1);
+      canvas.style.width = layer.style.width = W + "px";
       L = arrange(model, W, H, pad);
       for (const c of [canvas, cache]) { c.width = W * dpr; c.height = H * dpr; }
       const c = cache.getContext("2d");
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      paint(c, model, L, W, H, dark(), mini);
+      trail = paths(model, L);
+      active = L.acts.flatMap(a => a.items.filter(i => i.live));
+      paint(c, model, L, W, H, dark(), mini, trail);
       if (!mini) {
         haze.width = W / 2; haze.height = H / 2;
         const z = haze.getContext("2d");
         z.filter = "blur(7px)";
         z.drawImage(cache, 0, 0, W / 2, H / 2);
       }
-      options.overlay?.(layer, L, W, H, model);
+      options.overlay?.(layer, L, w, H, model);
       cancelAnimationFrame(frame); frame = 0;
       loop(performance.now());
     }
     function loop(now) {
       frame = 0;
-      if (!host.isConnected) return;
+      if (disposed || !host.isConnected || !L) return;
       start ||= now;
       const quick = mini || still.matches;
       const grow = quick ? 1 : clamp((now - start) / 1300, 0, 1);
@@ -178,8 +185,7 @@ window.Beam = (() => {
       ctx.restore();
       const fg = dark() ? "255,255,255" : "18,20,28";
       if (model.live && !still.matches) {
-        const trail = paths(model, L);
-        for (const i of L.acts.flatMap((a) => a.items.filter((x) => x.live))) {
+        for (const i of active) {
           for (let k = 0; k < 3; k++) {
             const u = ((now / 2600 + k / 3) % 1), x = i.x0 + (i.x1 - i.x0) * u;
             ctx.fillStyle = `rgba(${fg},${(Math.sin(Math.PI * u) * 0.95).toFixed(2)})`;
@@ -188,12 +194,27 @@ window.Beam = (() => {
         }
       }
       if (mini && head !== null) { ctx.fillStyle = `rgb(${fg})`; ctx.fillRect(Math.round(head) - 1, 0, 2, H); }
-      if (!document.hidden && (grow < 1 || model.live && !still.matches)) frame = requestAnimationFrame(loop);
+      if (!document.hidden && host.clientWidth && (grow < 1 || model.live && active.length && !still.matches)) frame = requestAnimationFrame(loop);
     }
     const watch = new ResizeObserver(() => render());
     watch.observe(host);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && L && !frame) loop(performance.now()); });
+    function resume() {
+      cancelAnimationFrame(frame); frame = 0;
+      if (!disposed && !document.hidden && host.clientWidth && L) loop(performance.now());
+    }
+    document.addEventListener("visibilitychange", resume);
+    still.addEventListener("change", resume);
     return {
+      host,
+      destroy() {
+        disposed = true;
+        cancelAnimationFrame(frame);
+        watch.disconnect();
+        document.removeEventListener("visibilitychange", resume);
+        still.removeEventListener("change", resume);
+        model = L = trail = null; active = [];
+        for (const c of [canvas, cache, haze]) c.width = c.height = 0;
+      },
       set(next) { model = next; render(); },
       repaint() { render(true); },
       // 播放头跟着正在读的那条发言走。
@@ -206,7 +227,7 @@ window.Beam = (() => {
       },
       // 小条上点哪里，就回到那一刻的发言。
       near(x) {
-        const all = L?.acts.flatMap((a) => a.items) || [];
+        const all = L?.acts.flatMap((a) => a.items.filter(i => !i.live)) || [];
         return all.sort((a, b) => Math.abs((a.x0 + a.x1) / 2 - x) - Math.abs((b.x0 + b.x1) / 2 - x))[0]?.key;
       },
       get model() { return model; }
