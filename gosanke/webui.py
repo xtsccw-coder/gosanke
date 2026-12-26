@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -24,7 +25,7 @@ from .orchestrator import KIND_TEXT, reply_hint
 from .protocol import PHASE_INFO, canonical_id
 from .registry import ModelRegistry
 from .services.settings import public_config
-from .topic import Topic, list_topics, read_running_pid
+from .topic import Topic, read_running_pid, topic_candidates
 from .winutil import expand
 
 APP_ID = "gosanke-observer"
@@ -176,9 +177,8 @@ def _still_running(flight: list[dict], results: list[dict]) -> list[dict]:
 STAMP_FILES = ("state.json", "run.log", "账本.md", "结论.md", ".run.lock", "议题.md", "config.json", "config.snapshot.json", "计划")
 
 
-def _file_stamp(path: Path) -> tuple[int, int, int, int]:
+def _file_stamp(st: os.stat_result) -> tuple[int, int, int, int]:
     # 原子替换可能保留原文件的大小和时间；列表、详情都要核对文件身份。
-    st = path.stat()
     return st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size
 
 
@@ -187,7 +187,7 @@ def topic_stamp(t: Topic, pid: int | None = None) -> str:
     parts = []
     for name in STAMP_FILES:
         try:
-            parts.append(_file_stamp(t.dir / name))
+            parts.append(_file_stamp((t.dir / name).stat()))
         except OSError:
             parts.append(None)
     parts.append(t.running_pid() if pid is None else pid)
@@ -407,9 +407,10 @@ class ObserverServer(ThreadingHTTPServer):
     def topic_list(self) -> list[dict]:
         """缓存未变的议题摘要，运行状态每次单独核对。"""
         summaries = {}
-        for name, p in sorted(self.topics().items(), reverse=True):
+        for p, state in self._topic_entries(newest_first=True):
+            name = p.name
             try:
-                key = (p, _file_stamp(p / "state.json"))
+                key = (p, _file_stamp(state))
                 hit = self._summaries.get(name)
                 if hit and hit[0] == key:
                     summary = dict(hit[1], running=bool(read_running_pid(p / ".run.lock")))
@@ -423,9 +424,17 @@ class ObserverServer(ThreadingHTTPServer):
         self._summaries = summaries
         return [summary for _, summary in summaries.values()]
 
+    def _topic_entries(self, *, name: str | None = None, newest_first: bool = False):
+        paths = topic_candidates(self.cfg, name=name)
+        for path in reversed(paths) if newest_first else paths:
+            if not materials._plain(path):
+                continue
+            state = materials.plain_stat(path / "state.json")
+            if state and stat.S_ISREG(state.st_mode):
+                yield path, state
+
     def topics(self, *, name: str | None = None) -> dict[str, Path]:
-        return {p.name: p for p in list_topics(self.cfg, name=name)
-                if materials._plain(p) and materials._plain(p / "state.json")}
+        return {p.name: p for p, _ in self._topic_entries(name=name)}
 
     def find_topic(self, name: str) -> Topic | None:
         p = self.topics(name=name).get(name)
@@ -488,7 +497,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/ping":
                 return self._json({"app": APP_ID, "instance": _instance(self.server.cfg, self.server.api.local_path)})
             if path == "/api/topics":
-                return self._json({"app": APP_ID, "topics": self.server.topic_list()})
+                topics = self.server.topic_list()
+                # 摘要已包含实时运行状态；详情中的日志变化不必重传整个侧栏。
+                stamp = hashlib.sha256(json.dumps(topics, ensure_ascii=False).encode("utf-8")).hexdigest()
+                if q.get("stamp") == stamp:
+                    return self._json({"unchanged": True})
+                return self._json({"app": APP_ID, "topics": topics, "stamp": stamp})
             t = self.server.find_topic(q.get("name", ""))
             if t is None:
                 return self._json({"error": "找不到这个议题"}, 404)

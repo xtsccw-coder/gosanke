@@ -1180,6 +1180,29 @@ class TestWebUiCorruptStateFixes(TestWebUiHttp):
         status, _, _ = self._get_json(f"/api/topic?name={urllib.parse.quote(t.dir.name)}")
         self.assertEqual(status, 200)  # 观察台照样能看
 
+    def test_unchanged_topic_list_checks_running_state_and_membership(self) -> None:
+        def listing(stamp=""):
+            status, _, data = self._get_json("/api/topics?" + urllib.parse.urlencode({"stamp": stamp}))
+            self.assertEqual(status, 200)
+            return data
+
+        empty = listing()
+        self.assertEqual(empty["topics"], [])
+        self.assertEqual(listing(empty["stamp"]), {"unchanged": True})
+        t = self._make_topic("正在看的议题")
+        initial = listing(empty["stamp"])
+        self.assertEqual(initial["topics"][0]["title"], "正在看的议题")
+        self.assertEqual(listing(initial["stamp"]), {"unchanged": True})
+        t.lock_file.write_text('{"pid": 123}', encoding="utf-8")
+        with patch("gosanke.topic.pid_alive", return_value=True):
+            running = listing(initial["stamp"])
+            self.assertTrue(running["topics"][0]["running"])
+            self.assertEqual(listing(running["stamp"]), {"unchanged": True})
+        t.lock_file.unlink()
+        self.assertFalse(listing(running["stamp"])["topics"][0]["running"])
+        t.state_file.unlink()
+        self.assertEqual(listing(initial["stamp"])["topics"], [])
+
     def test_topic_list_and_detail_detect_same_size_atomic_replacement(self) -> None:
         t = self._make_topic("题目甲")
         self.assertEqual(self.srv.topic_list()[0]["title"], "题目甲")
@@ -1232,10 +1255,12 @@ class TestWebUiCorruptStateFixes(TestWebUiHttp):
         other = self._make_topic("其他记录")
         self.srv.topic_list()
         q = urllib.parse.urlencode({"name": t.dir.name, "stamp": webui.topic_stamp(t)})
-        with patch.object(webui.materials, "_plain", wraps=webui.materials._plain) as checked:
+        with patch.object(webui.materials, "plain_stat", wraps=webui.materials.plain_stat) as checked:
             self.assertEqual(self._get_json(f"/api/topic?{q}")[2], {"unchanged": True})
             self.assertEqual(self.srv.api.topic(t.dir.name).dir, t.dir)
-        self.assertNotIn(other.state_file, [call.args[0].resolve() for call in checked.call_args_list])
+        paths = [call.args[0].resolve() for call in checked.call_args_list]
+        self.assertIn(t.state_file, paths)
+        self.assertNotIn(other.state_file, paths)
         (self.tmp / "linked.json").hardlink_to(t.state_file)
         self.assertEqual(self._get_json(f"/api/topic?{q}")[0], 404)
         name = urllib.parse.quote(t.dir.name)

@@ -256,13 +256,16 @@ def append_index(cfg: dict, topic: Topic, stage: str, mode: str, status: str, pr
         pass
 
 
-def list_topics(cfg: dict, *, name: str | None = None) -> list[Path]:
+def topic_candidates(cfg: dict, *, name: str | None = None) -> list[Path]:
     root = Path(expand(cfg["record_root"]))
     if not root.exists():
         return []
     # 先按实际目录名精确匹配；查单个议题时，不访问其他议题的状态文件。
-    candidates = (p for p in root.iterdir() if name is None or p.name == name)
-    return sorted((p for p in candidates if (p / "state.json").exists()), key=lambda p: p.name)
+    return sorted((p for p in root.iterdir() if name is None or p.name == name), key=lambda p: p.name)
+
+
+def list_topics(cfg: dict, *, name: str | None = None) -> list[Path]:
+    return [p for p in topic_candidates(cfg, name=name) if (p / "state.json").exists()]
 
 
 def resolve_topic(arg: str | None, cfg: dict) -> Topic:

@@ -64,14 +64,22 @@ def allowed(rel, patterns):
             and any(snapshot._matches(rel, pat) for pat in patterns))
 
 
-def _plain(path):
+def plain_stat(path: Path) -> os.stat_result | None:
+    """返回已通过普通文件或目录检查的元数据，供调用者直接复用。"""
     # 包括 Windows 目录联接。硬链接也不能作为已授权路径指向另一份敏感文件。
     try:
         st = path.lstat()
-        return (not stat.S_ISLNK(st.st_mode) and not getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                and (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode) and st.st_nlink == 1))
     except OSError:
-        return False
+        return None
+    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return None
+    if stat.S_ISDIR(st.st_mode) or (stat.S_ISREG(st.st_mode) and st.st_nlink == 1):
+        return st
+    return None
+
+
+def _plain(path):
+    return plain_stat(path) is not None
 
 
 def _safe_path(root, rel, topic, *, deletion=False):

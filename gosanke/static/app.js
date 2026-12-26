@@ -426,7 +426,7 @@
   }
   const L = (zh, en) => lang === "zh" ? zh : en;
   const count = (n, zh, en) => L(`${n} ${zh}`, `${n} ${en}${n===1?"":"s"}`);
-  const S = {topics: [], current: "", view: null, page: "", tab: "talk", filter: "", route: 0,
+  const S = {topics: [], topicsStamp: "", current: "", view: null, page: "", tab: "talk", filter: "", route: 0,
     render: 0, detail: 0, planPath: "", online: true, unread: 0};
   const app = $("#app"), scroll = $("#scroll"), modal = $("#modal");
   const system = matchMedia("(prefers-color-scheme: dark)");
@@ -598,11 +598,12 @@
   // 议题索引。首页和 Ctrl+K 面板用同一份列表。
   function topicGroups(filter) {
     const groups=new Map([["pending",[]],["running",[]]]);
+    const query=filter.trim().toLowerCase();
     const today=new Date(), yesterday=new Date();
     yesterday.setDate(today.getDate()-1);
     const labels=new Map([["pending",L("待决定","Needs decision")],["running",T("st_running")]]);
     for (const t of S.topics) {
-      if (!(t.name+" "+t.title).toLowerCase().includes(filter.toLowerCase())) continue;
+      if (query&&!(t.name+" "+t.title).toLowerCase().includes(query)) continue;
       const day=t.created.slice(0,10);
       const key=t.phase==="await_human"?"pending":t.running?"running":day;
       if (!groups.has(key)) {
@@ -621,9 +622,15 @@
         <small>${esc([t.created.slice(11,16),took>0&&fmtDur(took),count(Number(t.calls)||0,"次调用","call")].filter(Boolean).join(" · "))}</small></a>`;
     }).join("")+"</div></section>").join("");
   }
-  function topics() {
-    $("#topics").innerHTML=topicGroups(S.filter)||empty(S.filter?L("没找到相关讨论","No matching discussions"):L("讨论记录会出现在这里","Your discussions will appear here"));
-    if ($("#homeList")) $("#homeList").innerHTML=topicGroups("");
+  function topics(filterOnly=false) {
+    const sidebar=$("#topics"), home=$("#homeList"), active=document.activeElement;
+    const pane=home?.contains(active)?home:sidebar;
+    const html=topicGroups(S.filter);
+    sidebar.innerHTML=html||empty(S.filter?L("没找到相关讨论","No matching discussions"):L("讨论记录会出现在这里","Your discussions will appear here"));
+    if (home&&!filterOnly) home.innerHTML=S.filter?topicGroups(""):html;
+    if (active?.matches("a.topic")&&!active.isConnected) {
+      $$("a.topic",pane).find(a=>a.hash===active.hash)?.focus({preventScroll:true});
+    }
   }
 
   // ---------- 光轨舞台 ----------
@@ -2466,11 +2473,43 @@
     event.classList.toggle("unfolded",!body.hidden);
     $('[data-act="unfold"]',event).innerHTML=icon(body.hidden?"down":"up")+(body.hidden?L("展开方案","Show proposal"):L("收起方案","Hide proposal"));
   }
+  function unavailableTopic(status) {
+    // 记录可能正在移动或写入。撤下旧操作，但保留地址和对话框里的未提交文字。
+    const message=status===404?
+      L("找不到这场讨论。请检查记录目录，或从左侧选择其他议题。","Discussion not found. Check the records folder or choose another topic."):
+      L("暂时读不到这场讨论，请检查记录文件。","This discussion could not be read. Check the saved files.");
+    if (S.topicError===status) return;
+    S.topicError=status;
+    S.view=null; S.unread=0; S.render++; S.planPath="";
+    if (app.classList.contains("show-right")) dismiss();
+    if (S.ref) closeDetail();
+    disposeBeams();
+    delete $("#head").dataset.name;
+    app.classList.remove("reading");
+    for (const id of ["#head","#strip","#banner","#rail"]) $(id).replaceChildren();
+    $("#latest").hidden=true;
+    document.title=T("app_name");
+    $("#view").innerHTML=empty(message+L(" 文件恢复后会自动重试。"," The view will refresh automatically."));
+    const submit=modal.open&&$('[data-act="send"],[data-act="reportSave"]',modal);
+    if (submit) {
+      submit.disabled=true;
+      $("#error").textContent=message+L(" 请保留输入，恢复后重新确认。"," Keep your input and confirm again after recovery.");
+    }
+  }
   async function loadTopic(name,keep) {
     const seq=++S.fetchNo;
     const old=keep?S.view:null;
-    const v=await api(`/api/topic?name=${enc(name)}&stamp=${enc(old?.stamp||"")}`);
-    if (seq!==S.fetchNo||S.page!=="topic"||name!==S.current||v.unchanged) return;
+    const stale=()=>seq!==S.fetchNo||S.page!=="topic"||name!==S.current;
+    let v;
+    try {
+      v=await api(`/api/topic?name=${enc(name)}&stamp=${enc(old?.stamp||"")}`);
+    } catch (e) {
+      if (stale()) return;
+      if (e.http===404||e.http===500) return unavailableTopic(e.http);
+      throw e;
+    }
+    if (stale()||v.unchanged) return;
+    S.topicError=0;
     if (old) S.unread+=Math.max(0,v.results.length-old.results.length);
     const finished=old&&old.phase!=="done"&&v.phase==="done"&&S.tab==="talk";
     const following=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
@@ -2478,15 +2517,24 @@
     await renderTopic(v,!!old);
     if (finished&&following&&S.view===v&&S.tab==="talk") scroll.scrollTop=0;
   }
+  async function loadTopics() {
+    const data=await api(S.topicsStamp?"/api/topics?stamp="+enc(S.topicsStamp):"/api/topics");
+    if (data.unchanged) return false;
+    S.topicsStamp=data.stamp||"";
+    if (!S.topicsStamp&&same(data.topics,S.topics)) return false;
+    S.topics=data.topics;
+    return true;
+  }
   async function poll() {
     if (S.polling) return;
     S.polling=true;
     try {
-      const {topics:list}=await api("/api/topics");
-      if (!same(list,S.topics)) {
-        const first=!S.topics.length&&S.page==="welcome"&&!location.hash&&!modal.open;
-        S.topics=list;
-        if (first||(!list.length&&S.page==="home")) await route(); else topics();
+      const wasEmpty=!S.topics.length;
+      const changed=await loadTopics();
+      if (!S.page) await route();
+      else if (changed) {
+        const first=wasEmpty&&S.topics.length&&S.page==="welcome"&&!location.hash&&!modal.open;
+        if (first||(!S.topics.length&&S.page==="home")) await route(); else topics();
       }
       if (S.page==="home") await refreshRecent();
       if (S.page==="topic") {
@@ -2789,7 +2837,7 @@
     S.page=next;
     S.tab=next==="settings"?(Object.hasOwn(sections(),tab)?tab:"models"):tabs.includes(args.get("tab"))?args.get("tab"):"talk";
     S.current=name;
-    S.planPath=""; S.unread=0;
+    S.planPath=""; S.unread=0; S.topicError=0;
     app.dataset.page=next; here();
     $("#latest").hidden=true;
     if (!sameTopic) {
@@ -2919,7 +2967,7 @@
       $("#probe").replaceChildren(); $("#error").textContent="";
     }
     if (el.id==="ask") homeText=el.value;
-    if (el.id==="q") { S.filter=el.value; topics(); }
+    if (el.id==="q") { S.filter=el.value; topics(true); }
     if (el.closest("#config")) changeConfig(el);
     if (creating()&&["title","brief_text","project_dir","launch"].includes(el.id)) {
       if (el.id==="launch") form.start=el.checked;
@@ -3184,7 +3232,11 @@
       else $("#q").focus();
     }
     if (e.target.id==="ask"&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing) { e.preventDefault(); submitAsk(); }
-    if (e.target.id==="q"&&e.key==="Enter"&&!e.isComposing) $("#topics a")?.click();
+    if (e.target.id==="q"&&e.key==="Enter"&&!e.isComposing) {
+      // 关闭搜索会把焦点还给原输入框，不能把同一次回车也交给草稿。
+      e.preventDefault();
+      $("#topics a")?.click();
+    }
     if (e.key==="Escape"&&!modal.open) { if (!$("#veil").hidden) dismiss(); else closeDetail(); }
   });
   addEventListener("resize",()=>{ if (!$("#veil").hidden) dismiss(); });
@@ -3197,7 +3249,7 @@
   chrome();
   refreshUpdates().catch(()=>{});
   (async()=>{
-    try {S.topics=(await api("/api/topics")).topics; await route();}
+    try {await loadTopics(); await route();}
     catch(e) {connection(false);routeError(e);}
     setInterval(poll,2500);
     setInterval(tick,1000);
