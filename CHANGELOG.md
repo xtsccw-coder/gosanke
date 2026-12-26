@@ -1,3 +1,11 @@
+# 尚未发布 · 历史议题与工作台刷新
+
+- 历史议题没有变化时只返回简短确认。损坏的记录不会拖住整张列表，恢复后会重新显示。
+- 记录移走或暂时损坏时，撤下旧操作，保留原议题地址。首页搜索不会重建整页，也不会把回车带回原草稿。
+- [中文说明、实测条件与复查步骤](docs/OPTIMIZATIONS_ZH.md)
+
+The workbench now avoids resending unchanged lists, retires stale actions when a topic is unavailable, and keeps search from editing the home draft.
+
 # gosanke v0.5.10 · 光轨工作台与自由组队
 
 - 上手页支持从本机工具、Ollama 和 magpie 中转站混选成员，可分别担任大脑、力工或兼任。新建讨论时可以直接调整分工，添加其他 API 或命令行模型。御三家只作推荐。

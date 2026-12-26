@@ -30,7 +30,7 @@ Start.cmd gosanke.cmd observer.pyw config.local.example.json
 README.md README_EN.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md docs/usage.md docs/design.md docs/roadmap.md claude-skill/SKILL.md
 docs/assets/gosanke.svg docs/assets/gosanke-en.svg docs/assets/flow.svg docs/assets/flow-en.svg
 docs/assets/topic.png docs/assets/topic-en.png docs/assets/catalog.png docs/assets/catalog-en.png
-tools/start_windows.py tools/save-key.ps1
+docs/OPTIMIZATIONS_ZH.md tools/benchmark_workbench.py tools/start_windows.py tools/save-key.ps1
 """.split()
 
 

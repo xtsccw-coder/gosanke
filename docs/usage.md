@@ -221,6 +221,8 @@ gosanke init --api openai-api MODEL_A https://example.invalid/v1 MY_KEY --api op
 
 ## 本地工作台
 
+按 `Ctrl+K` 查找讨论，回车打开第一条匹配记录。记录暂时读不到时，工作台会保留原地址并重试。若确认框仍开着，先保留里面的文字，等记录恢复后重新确认。详见[工作台优化说明](OPTIMIZATIONS_ZH.md)。
+
 运行 `gosanke web`，或使用安装后的 `gosanke-observer`。`--browser` 用默认浏览器，`--no-open` 只启动服务。默认端口为 8770，被占用时会换端口。
 
 1. **设置**里编辑清单、角色、阶段强度和预算，预览差异后保存。全局默认写入本机配置，影响后续议题。保存前核对版本，有旧文件时先备份，再原子替换。网页新建 magpie 初始为纯文本。

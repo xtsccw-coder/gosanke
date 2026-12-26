@@ -59,6 +59,8 @@
 
 ## 想了解更多
 
+[工作台优化说明与实测数据](docs/OPTIMIZATIONS_ZH.md) · 开发分支，尚未随安装包发布。
+
 [使用手册](docs/usage.md)：命令行、配置、自动更新和故障恢复 · [更新记录](CHANGELOG.md) · [设计说明](docs/design.md) · [路线图](docs/roadmap.md) · [参与贡献](CONTRIBUTING.md) · [报告安全问题](SECURITY.md)
 
 代码按 [MIT 许可证](LICENSE)开源，可以自由使用、修改和商用，保留版权声明即可。附带组件见[第三方声明](THIRD_PARTY_NOTICES.md)。
