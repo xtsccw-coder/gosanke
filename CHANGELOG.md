@@ -2,6 +2,7 @@
 
 - 历史议题没有变化时只返回简短确认。损坏的记录不会拖住整张列表，恢复后会重新显示。
 - 记录移走或暂时损坏时，撤下旧操作，保留原议题地址。首页搜索不会重建整页，也不会把回车带回原草稿。
+- 新建讨论、预览和确认时，同一份近期目录列表不再反复检查同一项目。每次操作仍重新核实目录是否有效。
 - [中文说明、实测条件与复查步骤](docs/OPTIMIZATIONS_ZH.md)
 
 The workbench now avoids resending unchanged lists, retires stale actions when a topic is unavailable, and keeps search from editing the home draft.
