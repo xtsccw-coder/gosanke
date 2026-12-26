@@ -125,8 +125,9 @@ class Topic:
         inc = self.include_local if include_local is None else include_local
         return load_config(self.dir, include_local=inc)
 
-    def load_state(self) -> dict:
-        for delay in (0.02, 0.05, 0.1, 0.2, 0):
+    def load_state(self, *, retry: bool = True) -> dict:
+        delays = (0.02, 0.05, 0.1, 0.2, 0) if retry else (0,)
+        for delay in delays:
             try:
                 st = json.loads(self.state_file.read_text(encoding="utf-8"))
                 if not isinstance(st, dict):
@@ -218,11 +219,16 @@ class Topic:
                 _held.names.remove(self._mutex_name)
 
     def running_pid(self) -> int:
-        try:
-            pid = int(json.loads(self.lock_file.read_text(encoding="utf-8")).get("pid", 0))
-            return pid if pid_alive(pid) else 0
-        except Exception:  # noqa: BLE001
-            return 0
+        return read_running_pid(self.lock_file)
+
+
+def read_running_pid(lock_file: Path) -> int:
+    """只看运行锁，不必为工作台列表中的每个议题初始化互斥量。"""
+    try:
+        pid = int(json.loads(lock_file.read_text(encoding="utf-8")).get("pid", 0))
+        return pid if pid_alive(pid) else 0
+    except Exception:  # noqa: BLE001
+        return 0
 
 
 def append_index(cfg: dict, topic: Topic, stage: str, mode: str, status: str, project_dir: str) -> None:
@@ -250,11 +256,13 @@ def append_index(cfg: dict, topic: Topic, stage: str, mode: str, status: str, pr
         pass
 
 
-def list_topics(cfg: dict) -> list[Path]:
+def list_topics(cfg: dict, *, name: str | None = None) -> list[Path]:
     root = Path(expand(cfg["record_root"]))
     if not root.exists():
         return []
-    return sorted((p for p in root.iterdir() if (p / "state.json").exists()), key=lambda p: p.name)
+    # 先按实际目录名精确匹配；查单个议题时，不访问其他议题的状态文件。
+    candidates = (p for p in root.iterdir() if name is None or p.name == name)
+    return sorted((p for p in candidates if (p / "state.json").exists()), key=lambda p: p.name)
 
 
 def resolve_topic(arg: str | None, cfg: dict) -> Topic:

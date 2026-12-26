@@ -24,7 +24,7 @@ from .orchestrator import KIND_TEXT, reply_hint
 from .protocol import PHASE_INFO, canonical_id
 from .registry import ModelRegistry
 from .services.settings import public_config
-from .topic import Topic, list_topics
+from .topic import Topic, list_topics, read_running_pid
 from .winutil import expand
 
 APP_ID = "gosanke-observer"
@@ -176,17 +176,22 @@ def _still_running(flight: list[dict], results: list[dict]) -> list[dict]:
 STAMP_FILES = ("state.json", "run.log", "账本.md", "结论.md", ".run.lock", "议题.md", "config.json", "config.snapshot.json", "计划")
 
 
+def _file_stamp(path: Path) -> tuple[int, int, int, int]:
+    # 原子替换可能保留原文件的大小和时间；列表、详情都要核对文件身份。
+    st = path.stat()
+    return st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size
+
+
 def topic_stamp(t: Topic, pid: int | None = None) -> str:
     """页面据此判断要不要重新拉数据：展示用到的文件和调度器是否还活着，变了都要算。"""
     parts = []
     for name in STAMP_FILES:
         try:
-            st = (t.dir / name).stat()
-            parts.append(f"{st.st_mtime_ns}:{st.st_size}")
+            parts.append(_file_stamp(t.dir / name))
         except OSError:
-            parts.append("-")
-    parts.append(str(t.running_pid() if pid is None else pid))
-    return "|".join(parts)
+            parts.append(None)
+    parts.append(t.running_pid() if pid is None else pid)
+    return hashlib.sha256(json.dumps(parts).encode("ascii")).hexdigest()
 
 
 def topic_summary(t: Topic, st: dict, pid: int | None = None) -> dict:
@@ -400,32 +405,31 @@ class ObserverServer(ThreadingHTTPServer):
         self._summaries: dict[str, tuple] = {}
 
     def topic_list(self) -> list[dict]:
-        """议题列表按 state.json 的修改时间和运行状态缓存，没变的议题不重读。坏议题跳过。"""
-        out = []
+        """缓存未变的议题摘要，运行状态每次单独核对。"""
+        summaries = {}
         for name, p in sorted(self.topics().items(), reverse=True):
-            t = Topic(p, include_local=self.include_local)
             try:
-                s = (p / "state.json").stat()
-                pid = t.running_pid()
-                key = (s.st_mtime_ns, s.st_size, pid)
-            except OSError:
+                key = (p, _file_stamp(p / "state.json"))
+                hit = self._summaries.get(name)
+                if hit and hit[0] == key:
+                    summary = dict(hit[1], running=bool(read_running_pid(p / ".run.lock")))
+                else:
+                    t = Topic(p, include_local=self.include_local)
+                    # 列表定期轮询，临时读失败留到下一次，不逐个等待坏记录重试。
+                    summary = topic_summary(t, t.load_state(retry=False))
+            except Exception:  # noqa: BLE001 - 一个坏议题不能拖垮整个列表
                 continue
-            hit = self._summaries.get(name)
-            if not hit or hit[0] != key:
-                try:
-                    summary = topic_summary(t, t.load_state(), pid)
-                except Exception:  # noqa: BLE001 - 一个坏议题不能拖垮整个列表
-                    summary = None
-                if summary is None:  # 读失败可能只是暂时的（被占用、正在写），不缓存，下一轮重读
-                    self._summaries.pop(name, None)
-                    continue
-                hit = self._summaries[name] = (key, summary)
-            out.append(hit[1])
-        return out
+            summaries[name] = (key, summary)
+        self._summaries = summaries
+        return [summary for _, summary in summaries.values()]
 
-    def topics(self) -> dict[str, Path]:
-        return {p.name: p for p in list_topics(self.cfg)
+    def topics(self, *, name: str | None = None) -> dict[str, Path]:
+        return {p.name: p for p in list_topics(self.cfg, name=name)
                 if materials._plain(p) and materials._plain(p / "state.json")}
+
+    def find_topic(self, name: str) -> Topic | None:
+        p = self.topics(name=name).get(name)
+        return Topic(p, include_local=self.include_local) if p else None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -485,7 +489,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"app": APP_ID, "instance": _instance(self.server.cfg, self.server.api.local_path)})
             if path == "/api/topics":
                 return self._json({"app": APP_ID, "topics": self.server.topic_list()})
-            t = self._topic(q.get("name", ""))
+            t = self.server.find_topic(q.get("name", ""))
             if t is None:
                 return self._json({"error": "找不到这个议题"}, 404)
             if path == "/api/topic":
@@ -517,10 +521,6 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.startswith("/api/v1/") or "?" in self.path or "#" in self.path:
             return self._refuse()
         return web_api.handle(self, self.path)
-
-    def _topic(self, name: str) -> Topic | None:
-        p = self.server.topics().get(name)
-        return Topic(p, include_local=self.server.include_local) if p else None
 
     def _static(self, name: str) -> None:
         if name not in STATIC_FILES:

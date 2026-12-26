@@ -20,7 +20,7 @@ from .labor import LaborPool
 from .registry import KINDS, ModelRegistry
 from .winutil import expand, run_process, usable_script
 from .services import settings, teams
-from .topic import Topic, TopicLocked
+from .topic import TopicLocked
 from .web_security import (PREVIEW_TTL, Conflict, Previews, RequestError, audit, check_audit, idempotency_key,
                            read_request, validate_project_dir)
 
@@ -368,10 +368,10 @@ class Workbench:
         return sorted(recent, key=recent.get, reverse=True)[:50]
 
     def topic(self, name):
-        path = self.server.topics().get(name)
-        if path is None:
+        topic = self.server.find_topic(name)
+        if topic is None:
             raise RequestError(404, "找不到这个议题")
-        return Topic(path, include_local=self.server.include_local)
+        return topic
 
     def get(self, route):
         if route == "updates":

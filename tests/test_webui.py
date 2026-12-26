@@ -1180,17 +1180,78 @@ class TestWebUiCorruptStateFixes(TestWebUiHttp):
         status, _, _ = self._get_json(f"/api/topic?name={urllib.parse.quote(t.dir.name)}")
         self.assertEqual(status, 200)  # 观察台照样能看
 
+    def test_topic_list_and_detail_detect_same_size_atomic_replacement(self) -> None:
+        t = self._make_topic("题目甲")
+        self.assertEqual(self.srv.topic_list()[0]["title"], "题目甲")
+        q = urllib.parse.urlencode({"name": t.dir.name, "stamp": webui.topic_stamp(t)})
+        original = t.state_file.stat()
+        t.save_state(dict(t.load_state(), title="题目乙"))
+        os.utime(t.state_file, ns=(original.st_atime_ns, original.st_mtime_ns))
+        updated = t.state_file.stat()
+        self.assertEqual((updated.st_size, updated.st_mtime_ns), (original.st_size, original.st_mtime_ns))
+        self.assertEqual(self.srv.topic_list()[0]["title"], "题目乙")
+        status, _, detail = self._get_json(f"/api/topic?{q}")
+        self.assertEqual(status, 200)
+        self.assertNotIn("unchanged", detail)
+        self.assertEqual(detail["title"], "题目乙")
+
+    def test_topic_list_reuses_summaries_but_checks_live_processes(self) -> None:
+        t = self._make_topic("历史议题")
+        initial, = self.srv.topic_list()
+        self.assertFalse(initial["running"])
+        with patch.object(webui, "Topic", wraps=Topic) as constructor:
+            self.assertEqual(self.srv.topic_list(), [initial])
+            t.lock_file.write_text('{"pid": 123}', encoding="utf-8")
+            with patch("gosanke.topic.pid_alive", side_effect=[True, False]):
+                self.assertTrue(self.srv.topic_list()[0]["running"])
+                self.assertFalse(self.srv.topic_list()[0]["running"])
+            constructor.assert_not_called()
+        self.assertFalse(initial["running"])
+
+        state = t.load_state()
+        state["phase"] = "await_human"
+        t.save_state(state)
+        self.assertEqual(self.srv.topic_list()[0]["phase"], "await_human")
+        t.state_file.unlink()
+        self.assertEqual(self.srv.topic_list(), [])
+        self.assertNotIn(t.dir.name, self.srv._summaries)
+
+    def test_topic_list_skips_corrupt_state_without_delaying_other_topics(self) -> None:
+        self._make_topic("正常议题")
+        bad = self._make_topic("待恢复")
+        saved = bad.load_state()
+        bad.state_file.write_text("{", encoding="utf-8")
+        with patch("gosanke.topic.time.sleep") as sleep:
+            self.assertEqual([row["title"] for row in self.srv.topic_list()], ["正常议题"])
+            sleep.assert_not_called()
+        bad.save_state(saved)
+        self.assertCountEqual([row["title"] for row in self.srv.topic_list()], ["正常议题", "待恢复"])
+
+    def test_single_topic_checks_only_named_record_and_rechecks_links(self) -> None:
+        t = self._make_topic("正在查看")
+        other = self._make_topic("其他记录")
+        self.srv.topic_list()
+        q = urllib.parse.urlencode({"name": t.dir.name, "stamp": webui.topic_stamp(t)})
+        with patch.object(webui.materials, "_plain", wraps=webui.materials._plain) as checked:
+            self.assertEqual(self._get_json(f"/api/topic?{q}")[2], {"unchanged": True})
+            self.assertEqual(self.srv.api.topic(t.dir.name).dir, t.dir)
+        self.assertNotIn(other.state_file, [call.args[0].resolve() for call in checked.call_args_list])
+        (self.tmp / "linked.json").hardlink_to(t.state_file)
+        self.assertEqual(self._get_json(f"/api/topic?{q}")[0], 404)
+        name = urllib.parse.quote(t.dir.name)
+        self.assertEqual(self._get_json(f"/api/v1/topics/{name}/actions")[0], 404)
+
     def test_topic_list_does_not_cache_transient_failure(self) -> None:
         # Astra 复审 N7①：一次读失败（被占用）不能被缓存，文件没变也要在下一轮重读
         t = self._make_topic("暂时读不了")
         orig = Topic.load_state
         calls: list[int] = []
 
-        def flaky(self_: Topic) -> dict:
+        def flaky(self_: Topic, **kwargs) -> dict:
             calls.append(1)
             if len(calls) == 1:
                 raise PermissionError("被占用")
-            return orig(self_)
+            return orig(self_, **kwargs)
 
         with patch.object(Topic, "load_state", autospec=True, side_effect=flaky):
             _, _, first = self._get_json("/api/topics")
