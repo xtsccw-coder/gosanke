@@ -3251,7 +3251,11 @@
   (async()=>{
     try {await loadTopics(); await route();}
     catch(e) {connection(false);routeError(e);}
-    setInterval(poll,2500);
-    setInterval(tick,1000);
+    // 只暂停页面自己的定时刷新。讨论调度、提交后的主动检查不依赖页面可见性。
+    const refresh=()=>!document.hidden&&poll();
+    const clock=()=>!document.hidden&&tick();
+    setInterval(refresh,2500);
+    setInterval(clock,1000);
+    document.addEventListener("visibilitychange",()=>{clock();refresh();});
   })();
 })();

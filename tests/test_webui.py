@@ -6,7 +6,9 @@ import io
 import json
 import math
 import os
+import shutil
 import socket
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -24,6 +26,17 @@ from gosanke.config import load_config
 from gosanke.topic import Topic
 
 _DEFAULT_HOST = object()
+
+
+class TestWorkbenchBrowser(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js 运行工作台脚本")
+    def test_hidden_polling_and_search_key(self) -> None:
+        result = subprocess.run(
+            [shutil.which("node"), str(Path(__file__).with_name("workbench_polling.cjs"))],
+            capture_output=True, text=True, encoding="utf-8", timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("WORKBENCH_OK", result.stdout)
 
 
 class TestWebUiHttp(unittest.TestCase):
