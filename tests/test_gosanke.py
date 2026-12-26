@@ -34,6 +34,10 @@ from gosanke.topic import Topic  # noqa: E402
 
 QUIET = lambda s: None  # noqa: E731
 
+# 临时仓库不继承启动器注入的 Git 配置。Windows 恢复模拟环境时可能丢失空值，
+# 留下非零的 GIT_CONFIG_COUNT，导致后续 git init 在读取配置时退出。
+GIT_FIXTURE_ENV = dict(GIT_CONFIG_COUNT="0", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
 PLAN = {
     "summary": "两步计划", "goal": "写两个文件", "approach": "先 T1 后 T2",
     "tasks": [
@@ -1195,6 +1199,7 @@ class TestSecondBatch(Base):
         self.assertTrue(s["truncated"])
         self.assertEqual(set(s["files"]), {"first", "last"})
 
+    @patch.dict(os.environ, GIT_FIXTURE_ENV)
     def test_git_subdir_watch_diff(self):
         def git(*args):
             subprocess.run(["git", "-C", str(self.project), *args], check=True, capture_output=True)
@@ -2021,6 +2026,7 @@ class TestBatchTwoReview(Base):
         self.assertIn("完结", out.getvalue())
         self.assertNotIn("PID 23456", out.getvalue())
 
+    @patch.dict(os.environ, GIT_FIXTURE_ENV)
     def test_git_index_prefix_case_rename(self):
         def git(*args):
             return subprocess.run(["git", "-C", str(self.project), *args], capture_output=True, check=True).stdout
@@ -2326,6 +2332,7 @@ class TestSnapshot(unittest.TestCase):
         self.assertEqual(out, ["README.md"])
 
     @unittest.skipUnless(shutil.which("git"), "没有 git")
+    @patch.dict(os.environ, GIT_FIXTURE_ENV)
     def test_git_repo(self):
         run = lambda *a: subprocess.run(["git", "-C", str(self.d), *a], capture_output=True, check=True)  # noqa: E731
         run("init", "-q")
@@ -2532,6 +2539,7 @@ class TestThirdBatch(Base):
         for bad in ({"checked": 123}, {"checked": [1]}, {"residual_risk": []}):
             self.assertTrue(normalize("vote", dict(base, **bad))[1])
 
+    @patch.dict(os.environ, GIT_FIXTURE_ENV)
     def test_git_safe_point_clean_dirty_and_non_git(self):
         self.assertIsNone(snapshot.git_safe_point(self.project))
 

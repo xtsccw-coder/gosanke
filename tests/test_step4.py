@@ -54,7 +54,7 @@ class Offline(unittest.TestCase):
         self.project.mkdir()
         self.base = self.root / "config.json"
         self.enterContext(patch.dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root), STEP4_KEY=KEY,
-                                     GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                                     GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_COUNT="0",
                                      GIT_AUTHOR_NAME="test", GIT_AUTHOR_EMAIL="test@example.invalid",
                                      GIT_COMMITTER_NAME="test", GIT_COMMITTER_EMAIL="test@example.invalid"))
         self.enterContext(patch.object(config, "DEFAULT_CONFIG", self.base))
