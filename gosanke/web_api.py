@@ -357,15 +357,22 @@ class Workbench:
         return settings.revision(self.cfg, settings._read(self.local_path) if self.local_path else None)
 
     def projects(self):
-        recent = {}
-        for path in self.server.topics().values():
+        # 先按议题更新时间排序。每次请求单独核对目录，不跨请求复用许可或路径解析结果。
+        entries = sorted(self.server.topic_entries(), key=lambda item: item[1].st_mtime_ns, reverse=True)
+        checked, recent = set(), {}
+        for path, _ in entries:
             try:
-                state = path / "state.json"
-                project = validate_project_dir(config.read_json(state)["project_dir"], ())["path"]
-                recent[project] = max(recent.get(project, 0), state.stat().st_mtime_ns)
+                raw = config.read_json(path / "state.json")["project_dir"]
+                if not isinstance(raw, str) or raw in checked:
+                    continue
+                checked.add(raw)
+                project = validate_project_dir(raw, ())["path"]
+                recent[project] = None
+                if len(recent) == 50:
+                    break
             except (OSError, KeyError, ValueError, TypeError, RecursionError):
                 continue
-        return sorted(recent, key=recent.get, reverse=True)[:50]
+        return list(recent)
 
     def topic(self, name):
         topic = self.server.find_topic(name)

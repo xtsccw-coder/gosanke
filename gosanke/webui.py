@@ -407,7 +407,7 @@ class ObserverServer(ThreadingHTTPServer):
     def topic_list(self) -> list[dict]:
         """缓存未变的议题摘要，运行状态每次单独核对。"""
         summaries = {}
-        for p, state in self._topic_entries(newest_first=True):
+        for p, state in self.topic_entries(newest_first=True):
             name = p.name
             try:
                 key = (p, _file_stamp(state))
@@ -424,7 +424,7 @@ class ObserverServer(ThreadingHTTPServer):
         self._summaries = summaries
         return [summary for _, summary in summaries.values()]
 
-    def _topic_entries(self, *, name: str | None = None, newest_first: bool = False):
+    def topic_entries(self, *, name: str | None = None, newest_first: bool = False):
         paths = topic_candidates(self.cfg, name=name)
         for path in reversed(paths) if newest_first else paths:
             if not materials._plain(path):
@@ -434,7 +434,7 @@ class ObserverServer(ThreadingHTTPServer):
                 yield path, state
 
     def topics(self, *, name: str | None = None) -> dict[str, Path]:
-        return {p.name: p for p, _ in self._topic_entries(name=name)}
+        return {p.name: p for p, _ in self.topic_entries(name=name)}
 
     def find_topic(self, name: str) -> Topic | None:
         p = self.topics(name=name).get(name)

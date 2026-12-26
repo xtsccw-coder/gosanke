@@ -918,6 +918,40 @@ class Workbench(unittest.TestCase):
         self.assertFalse(p["requires_new_dir_confirmation"])
         self.post("topics", {"preview_id": p["preview_id"]}, "create-001")
 
+    def test_recent_projects_check_each_directory_once_and_revalidate_next_time(self):
+        other = self.tmp / "other-project"
+        other.mkdir()
+        root = Path(self.cfg["record_root"])
+        for n, project in enumerate((self.project, other, self.project, other, self.project)):
+            path = root / f"history-{n}" / "state.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"project_dir": str(project)}), encoding="utf-8")
+            os.utime(path, (1_700_000_000 + n, 1_700_000_000 + n))
+        with patch("gosanke.web_api.validate_project_dir", wraps=web_security.validate_project_dir) as check:
+            self.assertEqual(self.get("projects")["projects"], [str(self.project), str(other)])
+            self.assertEqual(check.call_count, 2)
+            other.rmdir()
+            self.assertEqual(self.get("projects")["projects"], [str(self.project)])
+            self.assertEqual(check.call_count, 4)
+        # 同一目录删除后又恢复，不把上次的检查结果当作长期许可。
+        other.mkdir()
+        self.assertEqual(self.get("projects")["projects"], [str(self.project), str(other)])
+
+    def test_recent_projects_limit_counts_valid_unique_paths(self):
+        root = Path(self.cfg["record_root"])
+        for n in range(55):
+            project = self.tmp / f"project-{n:02d}"
+            if n < 53:
+                project.mkdir()
+            file = root / f"history-{n:02d}" / "state.json"
+            file.parent.mkdir(parents=True)
+            file.write_text(json.dumps({"project_dir": str(project)}), encoding="utf-8")
+            os.utime(file, (1_700_000_000 + n, 1_700_000_000 + n))
+        with patch("gosanke.web_api.validate_project_dir", wraps=web_security.validate_project_dir) as check:
+            found = self.get("projects")["projects"]
+            self.assertEqual(found, [str(self.tmp / f"project-{i:02d}") for i in range(52, 2, -1)])
+            self.assertEqual(check.call_count, 52)
+
     def test_create_start_audit_and_snapshot(self):
         preview = self.post("topics/preview", self.draft(mode="discuss", max_calls=18))
         self.assertIn("gosanke new", preview["cli_command"])

@@ -22,11 +22,15 @@ from gosanke.webui import ObserverServer
 def benchmark(folder: Path, count: int, rounds: int) -> None:
     cfg = load_config(include_local=False)
     cfg.update(record_root=str(folder), index_file="", runtime_dir=str(folder.parent / "runtime"))
+    projects = [folder.parent / f"project-{i}" for i in range(min(5, count))]
+    for project in projects:
+        project.mkdir()
     for i in range(count):
         path = folder / f"sample-{i:04d}"
         path.mkdir(parents=True)
         state = dict(title=f"讨论记录 {i:04d}", created="2026-01-01 12:00:00", phase="propose",
-                     mode="discuss", counters={"total": i % 40, "members": {}}, max_calls=40)
+                     mode="discuss", counters={"total": i % 40, "members": {}}, max_calls=40,
+                     project_dir=str(projects[i % len(projects)]))
         (path / "state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     with ObserverServer(("127.0.0.1", 0), cfg, include_local=False) as server:
         worker = threading.Thread(target=server.serve_forever, daemon=True)
@@ -48,6 +52,13 @@ def benchmark(folder: Path, count: int, rounds: int) -> None:
             assert len(listing["topics"]) == count
             name = listing["topics"][0]["name"]
             view, _ = get("/api/topic", name=name)
+            recents = []
+            for _ in range(rounds):
+                start = time.perf_counter()
+                choices, _ = get("/api/v1/projects")
+                recents.append((time.perf_counter() - start) * 1000)
+                assert set(choices["projects"]) == set(map(str, projects))
+            print(f"{len(projects)} 个项目，读取近期目录 {rounds} 次中位数 {statistics.median(recents):.2f} ms")
             for broken in (0, 3):
                 for i in range(broken):
                     bad = folder / f"broken-{i}"
