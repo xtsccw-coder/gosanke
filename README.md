@@ -59,7 +59,7 @@
 
 ## 想了解更多
 
-[工作台优化说明与实测数据](docs/OPTIMIZATIONS_ZH.md) · 开发分支，尚未随安装包发布。
+[v0.5.11 更新说明](https://github.com/xtsccw-coder/gosanke/releases/tag/v0.5.11) · [工作台优化说明与实测数据](docs/OPTIMIZATIONS_ZH.md)
 
 [使用手册](docs/usage.md)：命令行、配置、自动更新和故障恢复 · [更新记录](CHANGELOG.md) · [设计说明](docs/design.md) · [路线图](docs/roadmap.md) · [参与贡献](CONTRIBUTING.md) · [报告安全问题](SECURITY.md)
 

@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [使用手册](usage.md) · [变更记录](../CHANGELOG.md)
 
-这些改动在开发分支上。下载页的正式版不会随分支更新。
+这些改动已包含在 [gosanke v0.5.11](https://github.com/xtsccw-coder/gosanke/releases/tag/v0.5.11) 中。升级前请先保留未提交的草稿，退出旧版后再打开新版。
 
 ## 使用时有什么变化
 
